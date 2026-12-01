@@ -211,7 +211,8 @@ label { font-weight: 600; font-size: 13px; }
 .ledger-sync-dialog h2 { margin: 0 0 10px; font-size: 19px; color: var(--navy); }
 .ledger-sync-dialog p { margin: 0; font-size: 14px; line-height: 1.5; }
 .ledger-sync-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
-.ledger-sync-dialog :focus-visible { outline-color: var(--navy); }
+.ledger-sync-dialog-actions .btn { width: auto; min-height: 34px; padding: 6px 14px; }
+.reports-shell .topbar .ledger-sync-dialog :focus-visible { outline-color: var(--navy); }
 .ledger-sync-button { white-space: nowrap; }
 .ledger-sync-button .is-spinning { animation: refresh-spin 0.8s linear infinite; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
