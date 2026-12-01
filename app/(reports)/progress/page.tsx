@@ -1,7 +1,10 @@
 import { ProgressWorkspace } from "@/components/ProgressWorkspace";
+import { expenseMaintenanceEnabled } from "@/lib/progress/expense-issues";
 
-export const metadata = { title: "Progress - Chicago Brass Finance" };
+export function generateMetadata() {
+  return { title: expenseMaintenanceEnabled() ? "Maintenance - Chicago Brass Finance" : "Progress - Chicago Brass Finance" };
+}
 
 export default function ProgressPage() {
-  return <ProgressWorkspace />;
+  return <ProgressWorkspace maintenance={expenseMaintenanceEnabled()} />;
 }
