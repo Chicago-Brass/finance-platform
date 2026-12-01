@@ -119,12 +119,12 @@ function exportReview(details: ReviewDetails) {
   const currency = { width: 16, currency: true };
   if (item.kind === "reversal") {
     downloadTableExcel("Review reversal", context, [
-      { label: "Original journal", width: 40 }, { label: "Account", width: 35 },
+      { label: "Original journal", width: 40 }, { label: "Account", width: 35, wrap: true },
       { label: "Debit", ...currency }, { label: "Credit", ...currency },
     ], details.lines.map(line => [line.entry_id, line.account_code, Number(line.credit), Number(line.debit)]));
   } else {
     downloadTableExcel("Review journal entries", context, [
-      { label: "Rule", width: 16 }, { label: "Debit account", width: 35 }, { label: "Credit account", width: 35 }, { label: "Amount", ...currency },
+      { label: "Rule", width: 16 }, { label: "Debit account", width: 35, wrap: true }, { label: "Credit account", width: 35, wrap: true }, { label: "Amount", ...currency },
     ], item.payload.categories?.flatMap(category => category.postings.map(posting => [
       category.ruleCode, reviewAccount(posting.debitAccount, details.accounts), reviewAccount(posting.creditAccount, details.accounts), Number(posting.amount),
     ])) ?? []);

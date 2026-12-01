@@ -89,13 +89,13 @@ const esc = (s: string) =>
 class Styles {
   private xfs: string[] = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
   private index = new Map<string, number>();
-  get(o: { font?: number; fill?: number; border?: number; numFmt?: number; indent?: number; right?: boolean; wrap?: boolean }) {
+  get(o: { font?: number; fill?: number; border?: number; numFmt?: number; indent?: number; right?: boolean; center?: boolean; wrap?: boolean; middle?: boolean }) {
     const key = JSON.stringify(o);
     const hit = this.index.get(key);
     if (hit !== undefined) return hit;
     const align =
-      o.indent || o.right || o.wrap
-        ? `<alignment${o.right ? ' horizontal="right"' : ""}${o.indent ? ` indent="${o.indent}"` : ""}${o.wrap ? ' wrapText="1" vertical="bottom"' : ""}/>`
+      o.indent || o.right || o.center || o.wrap || o.middle
+        ? `<alignment${o.right ? ' horizontal="right"' : o.center ? ' horizontal="center"' : ""}${o.indent ? ` indent="${o.indent}"` : ""}${o.wrap ? ' wrapText="1"' : ""}${o.middle ? ' vertical="center"' : o.wrap ? ' vertical="bottom"' : ""}/>`
         : "";
     const xf =
       `<xf numFmtId="${o.numFmt ?? 0}" fontId="${o.font ?? 0}" fillId="${o.fill ?? 0}" borderId="${o.border ?? 0}" xfId="0"` +
@@ -108,9 +108,10 @@ class Styles {
   xml() {
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="2">
+<numFmts count="3">
 <numFmt numFmtId="165" formatCode="&quot;$&quot;#,##0.00;(&quot;$&quot;#,##0.00);&quot;$0.00&quot;"/>
 <numFmt numFmtId="166" formatCode="0.0%;(0.0%);0.0%"/>
+<numFmt numFmtId="167" formatCode="mmm d, yyyy"/>
 </numFmts>
 <fonts count="8">
 <font><sz val="10"/><color rgb="FF1F2A37"/><name val="Arial"/><family val="2"/></font>
@@ -122,11 +123,12 @@ class Styles {
 <font><b/><sz val="11"/><color rgb="${NAVY}"/><name val="Arial"/><family val="2"/></font>
 <font><u/><sz val="10"/><color rgb="FF245C92"/><name val="Arial"/><family val="2"/></font>
 </fonts>
-<fills count="4">
+<fills count="5">
 <fill><patternFill patternType="none"/></fill>
 <fill><patternFill patternType="gray125"/></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="${NAVY}"/><bgColor indexed="64"/></patternFill></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="${TINT}"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFF5F8FB"/><bgColor indexed="64"/></patternFill></fill>
 </fills>
 <borders count="4">
 <border><left/><right/><top/><bottom/><diagonal/></border>
@@ -244,49 +246,81 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
   return workbook(report.title, sheet, headRow, st);
 }
 
-type ExportColumn = { label: string; width: number; currency?: boolean; linkLabel?: string };
+type ExportColumn = { label: string; width: number; currency?: boolean; date?: boolean; wrap?: boolean; linkLabel?: string };
 type WorkbookLink = { cell: string; id: string; url: string };
 type ExportCell = string | number | null | undefined;
 
+function excelDate(value: ExportCell) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value
+    ? timestamp / 86_400_000 + 25_569 : null;
+}
+
+function wrappedLines(value: string, width: number) {
+  return value.split("\n").reduce((lines, part) => lines + Math.max(1, Math.ceil(part.length / Math.max(1, Math.floor(width * 0.85)))), 0);
+}
+
 export function tableToXlsx(title: string, context: string[], columns: ExportColumn[], rows: ExportCell[][], totals: ExportCell[][] = []) {
   const st = new Styles();
-  const r = context.length + 6;
-  const headRow = r;
+  const headRow = context.length + 6;
   const last = headRow + rows.length + totals.length;
+  const lastColumn = col(columns.length - 1);
+  const sheetWidth = columns.reduce((width, column) => width + column.width, 0);
   const text = (column: number, row: number, value: string, style: number) =>
     `<c r="${col(column)}${row}" t="inlineStr" s="${style}"><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
-  const titleStyle = st.get({ font: 2 });
-  const contextStyle = st.get({ font: 3 });
-  const headerStyle = st.get({ font: 4, fill: 2 });
+  const titleStyle = st.get({ font: 2, middle: true });
+  const contextStyle = st.get({ font: 3, wrap: true, middle: true });
   const rowXml = (row: number, cells: string, height?: number) =>
     `<row r="${row}"${height ? ` ht="${height}" customHeight="1"` : ""}>${cells}</row>`;
   const links: WorkbookLink[] = [];
-  const dataRow = (values: ExportCell[], row: number, total = false) => rowXml(row, columns.map((column, i) => {
-    const value = values[i];
-    if (column.linkLabel) {
-      let url: URL | null = null;
-      if (typeof value === "string") {
-        try { url = new URL(value); } catch { /* Empty or invalid source URL. */ }
+  const dataRow = (values: ExportCell[], row: number, total = false) => {
+    const fill = total ? 3 : (row - headRow) % 2 === 0 ? 4 : 0;
+    const height = total ? 22 : Math.min(409, Math.max(18, ...columns.map((column, i) => {
+      const value = values[i];
+      return column.wrap && typeof value === "string" ? 5 + 13 * wrappedLines(value, column.width) : 18;
+    })));
+    const cells = columns.map((column, i) => {
+      const value = values[i];
+      const style = st.get({
+        fill, middle: true, wrap: column.wrap, right: column.currency, center: column.date || !!column.linkLabel,
+        font: total ? 5 : undefined, border: total ? 1 : undefined,
+        numFmt: column.currency ? 165 : column.date ? 167 : undefined,
+      });
+      if (column.linkLabel) {
+        let url: URL | null = null;
+        if (typeof value === "string") {
+          try { url = new URL(value); } catch { /* Empty or invalid source URL. */ }
+        }
+        if (!url || url.protocol !== "https:" || url.username || url.password) return text(i, row, "", style);
+        links.push({ cell: `${col(i)}${row}`, id: `rIdAudit${links.length + 1}`, url: url.href });
+        return text(i, row, column.linkLabel, st.get({ fill, font: 7, center: true, middle: true }));
       }
-      if (!url || url.protocol !== "https:" || url.username || url.password) return text(i, row, "", 0);
-      links.push({ cell: `${col(i)}${row}`, id: `rIdAudit${links.length + 1}`, url: url.href });
-      return text(i, row, column.linkLabel, st.get({ font: 7 }));
-    }
-    const style = st.get({ numFmt: column.currency ? 165 : undefined, font: total ? 5 : undefined, fill: total ? 3 : undefined });
-    if (typeof value === "number" && Number.isFinite(value)) return `<c r="${col(i)}${row}" s="${style}"><v>${value}</v></c>`;
-    return text(i, row, typeof value === "string" ? value : "", style);
-  }).join(""));
+      const number = column.date ? excelDate(value) : value;
+      if (typeof number === "number" && Number.isFinite(number)) return `<c r="${col(i)}${row}" s="${style}"><v>${number}</v></c>`;
+      return text(i, row, typeof value === "string" ? value : "", style);
+    });
+    return rowXml(row, cells.join(""), height);
+  };
+  const topRows = [4, ...context.map((_, i) => i + 5)];
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<dimension ref="A1:${col(columns.length - 1)}${last}"/>
-<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+<dimension ref="A1:${lastColumn}${last}"/>
+<sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="${columns.length > 8 ? 90 : 100}"><pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/>
+<selection pane="bottomLeft" activeCell="A${headRow + 1}" sqref="A${headRow + 1}"/></sheetView></sheetViews>
 <cols>${columns.map((column, i) => `<col min="${i + 1}" max="${i + 1}" width="${column.width}" customWidth="1"/>`).join("")}</cols>
-<sheetData>${rowXml(1, "", 22)}${rowXml(2, "", 22)}${rowXml(3, "", 8)}${rowXml(4, text(0, 4, title, titleStyle), 24)}
-${context.map((value, i) => rowXml(i + 5, text(0, i + 5, value, contextStyle))).join("")}
-${rowXml(headRow, columns.map((column, i) => text(i, headRow, column.label, headerStyle)).join(""), 19)}
+<sheetData>${rowXml(1, "", 22)}${rowXml(2, "", 22)}${rowXml(3, "", 8)}${rowXml(4, text(0, 4, title, titleStyle), 26)}
+${context.map((value, i) => rowXml(i + 5, text(0, i + 5, value, contextStyle), 4 + 13 * wrappedLines(value, sheetWidth))).join("")}
+${rowXml(headRow, columns.map((column, i) => text(i, headRow, column.label, st.get({
+  font: 4, fill: 2, right: column.currency, center: column.date || !!column.linkLabel, middle: true,
+}))).join(""), 24)}
 ${rows.map((values, i) => dataRow(values, headRow + i + 1)).join("")}
 ${totals.map((values, i) => dataRow(values, headRow + rows.length + i + 1, true)).join("")}</sheetData>
+${columns.length > 1 ? `<mergeCells count="${topRows.length}">${topRows.map(row => `<mergeCell ref="A${row}:${lastColumn}${row}"/>`).join("")}</mergeCells>` : ""}
 ${links.length ? `<hyperlinks>${links.map(link => `<hyperlink ref="${link.cell}" r:id="${link.id}"/>`).join("")}</hyperlinks>` : ""}
+<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
+<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>
 <drawing r:id="rId1"/>
 </worksheet>`;
   return workbook(title, sheet, headRow, st, links);
