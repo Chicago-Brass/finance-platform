@@ -66,6 +66,35 @@ export async function countPostedEntries(asOf: string, from: string | null, bran
   });
 }
 
+type SalesTaxPaymentLine = {
+  debit: number | string;
+  credit: number | string;
+  state_ref: string[] | null;
+  journal_entries: { entry_date: string };
+};
+
+export async function getSalesTaxPaymentLines(from: string, to: string, branch?: string) {
+  return ledgerRead(async supabase => {
+    const lines: SalesTaxPaymentLine[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      // Use the AP side once per payment, including signed corrections and reversals.
+      let query = supabase.from("journal_lines")
+        .select("debit,credit,state_ref,journal_entries!inner(entry_date)")
+        .eq("account_code", "211.100").eq("journal_entries.rule_code", "EXP-34")
+        .eq("journal_entries.status", "posted")
+        .gte("journal_entries.entry_date", from).lte("journal_entries.entry_date", to);
+      if (branch === NO_BRANCH) query = query.is("branch", null);
+      else if (branch) query = query.eq("branch", branch);
+      const { data, error } = await query.order("id").range(offset, offset + pageSize - 1)
+        .overrideTypes<SalesTaxPaymentLine[], { merge: false }>();
+      if (error) throw new Error(`Sales tax payment query failed: ${error.message}`);
+      lines.push(...(data ?? []));
+      if ((data?.length ?? 0) < pageSize) return lines;
+    }
+  });
+}
+
 export type LedgerRow = {
   date: string;
   account_number: string;

@@ -2,9 +2,18 @@ import { branchLabel, branchParam } from "./branch";
 import { todayChicago } from "../dates";
 import type { Report, ReportCheck, ReportLine } from "./types";
 import { accountGroup, amountLine, formatDate, monthEnd, monthStart, one, periodHeading, section, subtractAmounts, sumAmounts } from "./report-utils";
-import type { Period, Snapshot } from "./report-utils";
+import type { Amounts, Period, Snapshot } from "./report-utils";
 
 export type IncomeStatementOptions = { branch?: string; year: number; from: number; to: number; grain: "month" | "quarter" | "year"; summary: boolean };
+
+// FIN States & Sales Tax Rates record IDs on the EXP-34 journal lines.
+export const SALES_TAX_STATES = [
+  { code: "212.100", name: "Illinois", stateRef: "recBmKx69AVyxG2zq" },
+  { code: "212.200", name: "Wisconsin", stateRef: "recXE4yWfx0BOo2r8" },
+  { code: "212.300", name: "Minnesota", stateRef: "recVTQDzEPNrhDfze" },
+] as const;
+
+export type SalesTaxPaid = { byState: Record<string, Amounts>; unassigned: number };
 
 export function parseIncomeStatementParams(sp: Record<string, string | string[] | undefined>, today = todayChicago()): IncomeStatementOptions {
   const year = Number(one(sp.year));
@@ -34,7 +43,7 @@ export function incomeStatementPeriods(options: IncomeStatementOptions): Period[
   return result;
 }
 
-export function getIncomeStatement(options: IncomeStatementOptions, snapshots: Snapshot[], posted: number): Report {
+export function getIncomeStatement(options: IncomeStatementOptions, snapshots: Snapshot[], posted: number, salesTaxPaid?: SalesTaxPaid): Report {
   const accounts = snapshots[snapshots.length - 1].accounts;
   const includeTotal = snapshots.length > 1;
   const keys = snapshots.map(snapshot => snapshot.period.key).concat(includeTotal ? ["total"] : []);
@@ -62,6 +71,16 @@ export function getIncomeStatement(options: IncomeStatementOptions, snapshots: S
   const operatingIncome = subtractAmounts(keys, grossProfit, operatingExpenses);
   const pretax = sumAmounts(keys, operatingIncome, other.total);
   const netIncome = subtractAmounts(keys, pretax, taxes.total);
+  const salesTaxRows = salesTaxPaid ? SALES_TAX_STATES.map(({ code, name }) => {
+    const monthly = Object.entries(salesTaxPaid.byState[code] ?? {});
+    const values = Object.fromEntries(snapshots.map(({ period }) => [
+      period.key,
+      monthly.filter(([month]) => month >= period.from.slice(0, 7) && month <= period.to.slice(0, 7))
+        .reduce((total, [, amount]) => total + amount, 0),
+    ]));
+    if (includeTotal) values.total = Object.values(values).reduce((total, amount) => total + amount, 0);
+    return amountLine(`sales-tax-paid-${code}`, `${name} Sales Tax Expense`, values, "account", 1);
+  }) : [];
   const lines: ReportLine[] = [
     ...sales.lines, ...cogs.lines,
     amountLine("gross-profit", "Gross profit", grossProfit, "total", 0, true),
@@ -70,9 +89,14 @@ export function getIncomeStatement(options: IncomeStatementOptions, snapshots: S
     amountLine("operating-income", "Operating income (loss)", operatingIncome, "total", 0, true),
     ...other.lines,
     amountLine("pretax", "Income (loss) before income taxes", pretax, "total", 0, true),
-    ...taxes.lines, amountLine("net-income", "Net income (loss)", netIncome, "grandTotal", 0, true),
+    ...taxes.lines, ...salesTaxRows,
+    amountLine("net-income", "Net income (loss)", netIncome, "grandTotal", 0, true),
   ];
   const checks: ReportCheck[] = [{ label: "Posted entries", ok: true, detail: `${posted} in this range` }];
+  if (salesTaxPaid?.unassigned) {
+    const count = salesTaxPaid.unassigned;
+    checks.push({ label: "Sales tax paid", ok: false, detail: `State assignment needed for ${count} payment ${count === 1 ? "line" : "lines"}` });
+  }
   const totalKey = includeTotal ? "total" : keys[0];
   if (sales.total[totalKey]) checks.push({ label: "Gross margin", ok: true, detail: `${(grossProfit[totalKey] / sales.total[totalKey] * 100).toFixed(1)}% for the selected period` });
   return {

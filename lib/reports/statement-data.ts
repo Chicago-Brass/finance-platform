@@ -2,7 +2,7 @@ import { balanceAnalyticsDates, getBalanceAnalytics, getIncomeAnalytics, previou
 import { balanceSheetPeriods, getBalanceSheet } from "./balance-sheet";
 import type { BalanceSheetOptions } from "./balance-sheet";
 import { getIncomeStatement, incomeStatementPeriods } from "./income-statement";
-import type { IncomeStatementOptions } from "./income-statement";
+import type { IncomeStatementOptions, SalesTaxPaid } from "./income-statement";
 import { cents, formatDate } from "./report-utils";
 import type { AccountBalance, Period, Snapshot } from "./report-utils";
 
@@ -16,7 +16,7 @@ export type IncomeGrain = IncomeStatementOptions["grain"];
 export type BalanceGrain = BalanceSheetOptions["grain"];
 export type IncomeRange = Pick<IncomeStatementOptions, "year" | "from" | "to" | "branch">;
 
-export type IncomeStatementData = IncomeRange & { months: Snapshot[]; previous: AccountBalance[]; posted: number };
+export type IncomeStatementData = IncomeRange & { months: Snapshot[]; previous: AccountBalance[]; posted: number; salesTaxPaid: SalesTaxPaid };
 export type BalanceSheetData = { branch?: string; asOf: string; balances: Record<string, AccountBalance[]>; posted: number };
 
 /** One period per calendar month in the range. Quarters and years are sums of these. */
@@ -56,7 +56,7 @@ export function combineMonths(months: Snapshot[], periods: Period[]): Snapshot[]
 
 export function buildIncomeStatementView(data: IncomeStatementData, grain: IncomeGrain, summary: boolean) {
   const options: IncomeStatementOptions = { year: data.year, from: data.from, to: data.to, branch: data.branch, grain, summary };
-  const report = getIncomeStatement(options, combineMonths(data.months, incomeStatementPeriods(options)), data.posted);
+  const report = getIncomeStatement(options, combineMonths(data.months, incomeStatementPeriods(options)), data.posted, data.salesTaxPaid);
   const previousOptions: IncomeStatementOptions = { ...options, year: data.year - 1, grain: "year" };
   const previousReport = getIncomeStatement(previousOptions, [{ period: previousIncomePeriod(data), accounts: data.previous }], 0);
   return { options, report, analytics: getIncomeAnalytics(report, previousReport) };
