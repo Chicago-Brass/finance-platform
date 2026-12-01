@@ -861,12 +861,12 @@ export function PeriodManagement() {
       {action && (
         <DetailDrawer
           titleId="period-action-title"
+          descriptionId="period-action-month"
           onClose={() => !busy && setAction(null)}
         >
           <header className="drill-header">
             <div className="drill-heading">
               <h2 id="period-action-title">{action.label}</h2>
-              <p>{monthLabel(action.month ?? month)}</p>
             </div>
             <button
               data-drawer-close
@@ -885,6 +885,7 @@ export function PeriodManagement() {
               void submit(action, reason);
             }}
           >
+            <p id="period-action-month"><strong>{monthLabel(action.month ?? month)}</strong></p>
             <p>
               {action.repairLinks
                 ? "Retry updating the source record’s Airtable links for this decision."

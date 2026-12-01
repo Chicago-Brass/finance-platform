@@ -207,7 +207,7 @@ test('Statement account rows open their drawer from amount cells and keep the ac
   }
 });
 
-test('Account cards scroll with the table and capped counts are disclosed', () => {
+test('Account cards scroll with the table and capped counts are disclosed', async () => {
   const source = fs.readFileSync(path.join(__dirname, 'AccountDrawer.tsx'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const texts = node => !React.isValidElement(node) ? typeof node === 'string' || typeof node === 'number' ? String(node) : '' : React.Children.toArray(node.props.children).map(texts).join('');
@@ -216,19 +216,22 @@ test('Account cards scroll with the table and capped counts are disclosed', () =
     const lines = [{ id: 'line', date: '2026-01-09', entry: 8680, lineNo: 1, offsetCode: '211.100', offsetName: 'Payable', offsetSplit: false, debit: 100, credit: 0, auditLink: 'https://airtable.com/source', clientNames: ['both', 'client'].includes(parties) ? ['Example Client With a Longer Name'] : [], vendorNames: ['both', 'vendor'].includes(parties) ? ['Example Vendor With a Longer Name'] : [], referenceNumber: parties === 'none' ? null : 'INV.42', sourceRecordName: 'Example source record with an unusually long display name' }];
     const loaded = { key: `112.100|${mode}|${range.from}|${range.to}|0`, cache, lines: { lines, truncated }, summary: { ...range, account: { code: '112.100', name: 'Bank', normalBalance: 'debit' }, debit: truncated ? 10000 : 100, credit: 0, opening: mode === 'balance' ? 200 : null, previous: null } };
     let stateIndex = 0, exportArgs, drawerParams = "";
-    const hooks = { ...React, useId: () => 'test', useEffect() {}, useMemo: fn => fn(), useState: initial => [stateIndex++ === 0 ? loaded : initial, () => {}] };
+    const hooks = { ...React, useRef: () => ({ current: null }), useId: () => 'test', useEffect() {}, useMemo: fn => fn(), useState: initial => [stateIndex++ === 0 ? loaded : initial, () => {}] };
     const module = { exports: {} };
-    new Function('require', 'module', 'exports', code)(specifier => specifier === 'react' ? hooks : specifier === './useDrawerUrl' ? {useDrawerUrl:()=>({params:new URLSearchParams(drawerParams),update(){}})} : specifier === '@/lib/reports/export-excel' ? {downloadTableExcel:(...args)=>{exportArgs=args;}} : specifier.startsWith('@/') ? load(path.join(root, specifier.slice(2))) : specifier.startsWith('.') ? load(path.join(__dirname, specifier)) : require(specifier), module, module.exports);
+    new Function('require', 'module', 'exports', code)(specifier => specifier === 'react' ? hooks : specifier === '@/lib/reports/account-activity-client' ? { readAccountActivityExport: async () => [...lines, { ...lines[0], id: 'outside-display-limit', entry: 2, debit: 0, credit: 731 }] } : specifier === './useDrawerUrl' ? {useDrawerUrl:()=>({params:new URLSearchParams(drawerParams),update(){}})} : specifier === '@/lib/reports/export-excel' ? {downloadTableExcel:(...args)=>{exportArgs=args;}} : specifier.startsWith('@/') ? load(path.join(root, specifier.slice(2))) : specifier.startsWith('.') ? load(path.join(__dirname, specifier)) : require(specifier), module, module.exports);
     const render = () => {
       stateIndex = 0;
       return module.exports.AccountDrawer({ target: { code: '112.100', label: 'Bank' }, range, cache, onClose() {}, onSelect() {} });
     };
     drawerParams = "detailSide=credit";
     const header = React.Children.toArray(render().props.children).find(child => child.type === 'header');
-    React.Children.toArray(header.props.children).find(child => child.type?.name === 'DrawerExportButton').props.onClick();
+    const originalWindow = global.window;
+    global.window = { location: { origin: 'https://finance.example.test' } };
+    try { await React.Children.toArray(header.props.children).find(child => child.type?.name === 'DrawerExportButton').props.onClick(); }
+    finally { global.window = originalWindow; }
     assert.match(exportArgs[1].join(' '), /Side - credit/);
-    assert.deepEqual(exportArgs[3], [], 'the selected credits-only filter omits the debit row from Excel');
-    assert.deepEqual(exportArgs[4], [['Visible totals', null, 0, 0]]);
+    assert.deepEqual(exportArgs[3].map(row => row[3]), truncated ? [7.31] : [], 'export applies the credits filter even beyond the drawer limit');
+    assert.deepEqual(exportArgs[4], [['Total', null, 0, truncated ? 7.31 : 0]]);
     drawerParams = "";
     const tree = render();
     const text = texts(tree);

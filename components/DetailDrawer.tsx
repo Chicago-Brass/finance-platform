@@ -32,8 +32,8 @@ export function DetailDrawer({ titleId, descriptionId, className = "", onClose, 
   </div>;
 }
 
-export function DrawerExportButton({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
+export function DrawerExportButton({ disabled, exporting = false, onClick }: { disabled?: boolean; exporting?: boolean; onClick: () => void }) {
   return <button type="button" className="btn btn-quiet drill-export" disabled={disabled} onClick={onClick}>
-    <ReportIcon name="excel" />Export Current View
+    <ReportIcon name="excel" />{exporting ? "Preparing export..." : "Export Current View"}
   </button>;
 }
