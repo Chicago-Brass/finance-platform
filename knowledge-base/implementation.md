@@ -112,10 +112,11 @@ and an owning-report cache. The drawer shows compact totals followed by searchab
 with Month, Offsetting account and Entry side dropdowns, without account activity charts.
 Lines are capped at 2,000 and disclose truncation; totals cover the
 whole range. Ledger rows instead open the complete journal entry, unaffected by report filters.
-Both drawers inherit the shared responsive 640px width and modal focus/dismissal behavior.
+The account drawer uses about three quarters of the viewport. Journals use up to 768px.
+Both share modal focus and dismissal behavior.
 
 The journal drawer contains Entry details (source, table, record, date, transaction type), Journal
-lines (account, debit, credit, source icon) and Posting information (rule, created/posted dates,
+lines (account, debit, credit, branch, source icon) and Posting information (rule, created/posted dates,
 journal ID). Detailed line references remain in read data but are hidden. Header/table borders
 remain; section separators and routine balanced captions are absent. Vertical wheel movement over
 the table chains into the drawer; horizontal movement stays in the table.

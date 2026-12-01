@@ -35,20 +35,21 @@ export function JournalEntryDetails({ entry, selectedLineId }: { entry: JournalE
       <h3>Entry details</h3>
       <p className="journal-description">{entry.description}</p>
       {entry.reverses_entry_id && <p>{entry.reversed_entry_number ? `Reverses ${formatJournalNumber(entry.reversed_entry_number)}` : "Reversal entry"}</p>}
-      <Fields items={[["Source", entry.source_system], ["Table", entry.source_table], ["Record", entry.source_record_id], ["Accounting date", formatDate(entry.entry_date)], ["Source date", entry.source_date ? formatDate(entry.source_date) : null], ["Transaction type", entry.transaction_type]]} />
+      <Fields items={[["Source", entry.source_system], ["Table", entry.source_table], ["Record", entry.source_record_id], ["Record name", entry.source_record_name ?? null], ["Accounting date", formatDate(entry.entry_date)], ["Source date", entry.source_date ? formatDate(entry.source_date) : null], ["Transaction type", entry.transaction_type], ["Client", entry.client_names?.join(", ") ?? null], ["Vendor", entry.vendor_names?.join(", ") ?? null], ["Reference number", entry.reference_number ?? null]]} />
       {entry.notes && <div className="journal-notes"><h4>Notes</h4><p>{entry.notes}</p></div>}
     </section>
     <section className="journal-section" aria-label="Journal lines">
       <div className="journal-section-heading"><h3>Journal lines</h3><span>{entry.lines.length} lines</span></div>
       <div className="journal-lines-scroll" tabIndex={0} role="region" aria-label="All lines in this journal entry">
         <table className="journal-lines">
-          <thead><tr><th scope="col">Account</th><th scope="col" className="journal-money">Debit</th><th scope="col" className="journal-money">Credit</th><th scope="col"><span className="sr-only">Source</span></th></tr></thead>
+          <thead><tr><th scope="col">Account</th><th scope="col" className="journal-money">Debit</th><th scope="col" className="journal-money">Credit</th><th scope="col">Branch</th><th scope="col"><span className="sr-only">Source</span></th></tr></thead>
           <tbody>{entry.lines.map(line => <tr key={line.id} aria-selected={String(line.id) === selectedLineId} className={String(line.id) === selectedLineId ? "journal-selected-line" : undefined}>
-            <th scope="row" className="journal-account" title={`${line.account_code} ${line.account?.name ?? ""}`}><AccountPill code={line.account_code} name={line.account?.name ?? null} /></th>
-            <td className="journal-money">{formatReportAmount(Number(line.debit))}</td><td className="journal-money">{formatReportAmount(Number(line.credit))}</td>
+            <th scope="row" className="journal-account" title={`${line.account_code} ${line.account?.name ?? ""}`}><AccountPill code={line.account_code} name={line.account?.name ?? null} />{line.notes && <small className="journal-line-note">{line.notes}</small>}</th>
+            <td className="journal-money">{Number(line.debit) ? formatReportAmount(Number(line.debit)) : <span className="drill-muted">-</span>}</td><td className="journal-money">{Number(line.credit) ? formatReportAmount(Number(line.credit)) : <span className="drill-muted">-</span>}</td>
+            <td>{line.branch || "No branch"}</td>
             <td className="journal-source-cell"><SourceLink url={line.audit_link} label={`Open source for ${line.account_code}`} /></td>
           </tr>)}</tbody>
-          <tfoot><tr><th scope="row">Entry totals</th><td className="journal-money">{formatReportAmount(debit)}</td><td className="journal-money">{formatReportAmount(credit)}</td><td /></tr></tfoot>
+          <tfoot><tr><th scope="row">Entry totals</th><td className="journal-money">{formatReportAmount(debit)}</td><td className="journal-money">{formatReportAmount(credit)}</td><td colSpan={2} /></tr></tfoot>
         </table>
       </div>
       {!balanced && <p className="journal-warning" role="alert">Debit and credit totals differ by {formatReportAmount(Math.abs(debit - credit))}.</p>}
@@ -66,10 +67,13 @@ export function exportJournalEntry(entry: JournalEntry) {
     [entry.entry_date, entry.description, entry.rule_code ?? ""].filter(Boolean),
     [
       { label: "Account", width: 42, wrap: true }, { label: "Debit", width: 16, currency: true },
-      { label: "Credit", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
+      { label: "Credit", width: 16, currency: true }, { label: "Branch", width: 17 },
+      { label: "Notes", width: 36, wrap: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
       { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
     ],
-    entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit), Number(line.credit), safeAuditLink(line.audit_link), journalLedgerUrl(entry.entry_number, entry.entry_date)]),
+    entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit),
+      Number(line.credit), line.branch || "No branch", line.notes, safeAuditLink(line.audit_link),
+      journalLedgerUrl(entry.entry_number, entry.entry_date)]),
     [["Entry totals", moneyTotal(entry.lines.map(line => line.debit)), moneyTotal(entry.lines.map(line => line.credit))]],
   );
 }
