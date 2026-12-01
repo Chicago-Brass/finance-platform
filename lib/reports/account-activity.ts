@@ -44,8 +44,14 @@ export type AccountActivity = DrillRange & {
   previous: { from: string; to: string; net: number } | null;
 };
 
-export type AccountActivitySummary = Omit<AccountActivity, "lines" | "truncated">;
-export type AccountActivityLines = Pick<AccountActivity, "lines" | "truncated">;
+export type AccountActivityFacets = {
+  lineCount: number;
+  debitLines: number;
+  creditLines: number;
+  offsets: { key: string; label: string }[];
+};
+export type AccountActivitySummary = Omit<AccountActivity, "lines" | "truncated"> & { facets: AccountActivityFacets };
+export type AccountActivityLines = { lines: AccountActivityLine[]; nextCursor: string | null };
 export type AccountActivityParts = { summary: AccountActivitySummary; lines: AccountActivityLines };
 
 export function toActivityLine(row: LedgerRow, details?: JournalPartyDetails): AccountActivityLine {
