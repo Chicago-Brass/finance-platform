@@ -66,7 +66,7 @@ export function exportJournalEntry(entry: JournalEntry) {
     [entry.entry_date, entry.description, entry.rule_code ?? ""].filter(Boolean),
     [
       { label: "Account", width: 42 }, { label: "Debit", width: 16, currency: true },
-      { label: "Credit", width: 16, currency: true }, { label: "Audit link", width: 56 },
+      { label: "Credit", width: 16, currency: true }, { label: "Audit link", width: 16, auditLink: true },
     ],
     entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit), Number(line.credit), safeAuditLink(line.audit_link)]),
     [["Entry totals", moneyTotal(entry.lines.map(line => line.debit)), moneyTotal(entry.lines.map(line => line.credit))]],

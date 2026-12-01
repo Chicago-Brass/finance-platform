@@ -156,4 +156,5 @@ after reload or navigation.
 **Export Current View** writes the existing drawer data to an Excel workbook. Account export
 uses the filtered rows, lists active filters and totals those rows. The workbook calls out
 the existing account line limit when the list is truncated. Journal exports use the selected
-journal's lines. Maintenance exports use the selected activity tab and journal page.
+journal's lines. Maintenance exports use the selected activity tab and journal page. Each
+export has fixed columns. Empty fields remain blank, and audit URLs use an Open source hyperlink.
