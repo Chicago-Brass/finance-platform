@@ -515,7 +515,9 @@ export function PeriodManagement() {
                 </thead>
                 <tbody>
                   {(data.rows as Posted[]).map((row) => (
-                    <tr key={row.id}>
+                    <tr key={row.id} className="period-review-row" onClick={event => {
+                      if (!(event.target as HTMLElement).closest("button, a")) setJournal(row.entry_number);
+                    }}>
                       <td>{formatDate(row.entry_date)}</td>
                       <td>
                         <button

@@ -76,7 +76,7 @@ test('Full Ledger rows open the journal with pointer, Enter or Space while audit
 test('Journal drawer header renders immediately; loading and error states do not show stale details',()=>{
   for(const failed of [false,true]) {
     const query={data:undefined,pending:!failed,error:failed,retry(){}};
-    const {JournalEntryDrawer}=loader({'./ReportData':{useReportQuery:url=>{assert.equal(url,'/api/reports/journal-entry?entry=42');return query;}}})('JournalEntryDrawer.tsx');
+    const {JournalEntryDrawer}=loader({'./ReportData':{useReportRefresh:()=>()=>{},useReportQuery:url=>{assert.equal(url,'/api/reports/journal-entry?entry=42');return query;}}})('JournalEntryDrawer.tsx');
     const html=renderToStaticMarkup(React.createElement(JournalEntryDrawer,{entryNumber:42,onClose(){}}));
     assert.match(html,/role="dialog"/);assert.match(html,/Journal entry 000042/);
     assert.ok(html.includes(failed?'Journal entry could not be loaded.':'Loading journal entry...'));
@@ -85,11 +85,12 @@ test('Journal drawer header renders immediately; loading and error states do not
 });
 
 test('Loaded journal uses a single header row with an icon source link and no repeated subtitle',()=>{
-  const {JournalEntryDrawer}=loader({'./ReportData':{useReportQuery:()=>({data:entry,pending:false,error:false,retry(){}})}})('JournalEntryDrawer.tsx');
+  const {JournalEntryDrawer}=loader({'./ReportData':{useReportRefresh:()=>()=>{},useReportQuery:()=>({data:{...entry,canReverse:true},pending:false,error:false,retry(){}})}})('JournalEntryDrawer.tsx');
   const html=renderToStaticMarkup(React.createElement(JournalEntryDrawer,{entryNumber:42,onClose(){}}));
   const header=html.match(/<header[\s\S]*?<\/header>/)[0];
   assert.match(header,/Journal entry 000042/);
   assert.match(header,/aria-label="Open source record"/);
+  assert.match(header,/class="btn journal-reverse-button"[^>]*>Reverse entry/);
   assert.match(header,/href="https:\/\/airtable.com\/source"/);
   assert.doesNotMatch(header,/<p(?:\s|>)|General Ledger|Complete entry|>Open source record</);
 });
@@ -127,7 +128,7 @@ test('Shared drawer traps keyboard focus, closes outside or on Escape and restor
 
 test('reversals display their REV number and the original journal number', () => {
   const reversal = {...entry, entry_number:235, reverses_entry_id:'original-id', reversed_entry_number:234};
-  const {JournalEntryDrawer}=loader({'./ReportData':{useReportQuery:()=>({data:reversal,pending:false})}})('JournalEntryDrawer.tsx');
+  const {JournalEntryDrawer}=loader({'./ReportData':{useReportRefresh:()=>()=>{},useReportQuery:()=>({data:reversal,pending:false})}})('JournalEntryDrawer.tsx');
   const html=renderToStaticMarkup(React.createElement(JournalEntryDrawer,{entryNumber:235,onClose(){}}));
   assert.match(html,/Journal entry R000235/);
   assert.match(html,/Reverses 000234/);

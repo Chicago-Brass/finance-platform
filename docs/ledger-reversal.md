@@ -218,3 +218,13 @@ See [Ledger status](ledger-current-status.md) for the enabled scope and remainin
 Manual journals reuse Cancel Entry instead of adding Reverse Ledger. They own the three ledger
 metadata fields and stable Reverse Date on the parent. Cancellation also withdraws a pending
 closed-period posting request. See [manual journals](manual-journals.md).
+
+## Dashboard journal reversal
+
+The shared journal drawer on General Ledger and Periods shows **Reverse entry** for eligible
+posted originals when the signed-in user can manage periods. Confirmation reverses that journal
+on the current Chicago date. A closed period routes it to Periods for review.
+
+The dashboard sends the original journal UUID and server-resolved FIN source to the same Edge
+receiver. It synchronizes the Airtable journal references. Source-wide cancellation and the
+Airtable reversal checkbox are handled by the existing native workflow.

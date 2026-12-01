@@ -1,6 +1,6 @@
 .journal-drawer .drill-header{align-items:center;padding:12px 18px}
 .journal-drawer .drill-close{font-size:22px;line-height:1}
-.journal-drawer .drill-heading h2{font-size:20px;line-height:26px;margin:0;white-space:nowrap}
+.journal-drawer .drill-heading h2{font-size:20px;line-height:26px;margin:0}
 .journal-content{flex:1;min-height:0;overflow:auto;overscroll-behavior:none;scrollbar-width:none}
 .journal-content::-webkit-scrollbar{display:none}
 .journal-section{padding:14px 18px}
@@ -33,3 +33,9 @@
 .general-ledger-table .ledger-entry-row:focus-visible{outline:2px solid var(--steel);outline-offset:-2px}
 @media(max-width:640px){.journal-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.journal-section{padding:12px}.journal-drawer .drill-header{padding:10px 12px}.journal-drawer .drill-heading h2{font-size:18px}.journal-fields{grid-template-columns:1fr}}
+
+.journal-reverse-button{background:#a12c29;border:1px solid #a12c29;color:#fff;font-size:13px;min-height:32px;padding:5px 10px;white-space:nowrap}
+.journal-reverse-button:hover:not(:disabled){background:#81211e;border-color:#81211e;color:#fff}
+.journal-reverse-button:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.journal-reversal-feedback{margin:0;padding:8px 18px;border-bottom:1px solid var(--rule);font-size:13px}
+.journal-reversal-feedback[role="alert"]{color:#a12c29}

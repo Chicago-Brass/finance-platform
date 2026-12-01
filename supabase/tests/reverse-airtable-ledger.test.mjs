@@ -214,3 +214,34 @@ test("vendor return credits reduce AP and inventory, replay once and reverse on 
   const after=await journals(recordId);assert.equal(after.length,2);assert(after.every(row=>row.source_table===INVOICES));
   assert.equal(after.find(row=>row.reverses_entry_id)?.reverses_entry_id,first.journalEntryIds[0]);
 });
+
+test("dashboard reversal targets one journal and leaves the rest available for native cancellation", async () => {
+  const recordId = id(9120);
+  const { journalEntryIds: [first, second] } = await postPayment(sql, event(recordId, ["10.00", "2.50"]));
+  const { source } = request(recordId);
+  const dashboard = { source, journalEntryId: first, reversalDate: "2026-11-09" };
+  assert.equal((await reverseJournals(sql, dashboard)).reversedCount, 1);
+  assert.equal((await reverseJournals(sql, dashboard)).duplicateCount, 1);
+  assert.deepEqual((await journals(recordId)).filter(row => row.reverses_entry_id).map(row => row.reverses_entry_id), [first]);
+  const native = await reverseJournals(sql, { source, reversalDate: "2026-11-10" });
+  assert.equal(native.reversedCount, 1);
+  assert.equal(native.duplicateCount, 1);
+  assert.equal(native.results.find(row => row.status === "reversed").journalEntryId, second);
+});
+
+test("separate dashboard reversals wait independently without replacing one another", async () => {
+  const recordId = id(9121), { source } = request(recordId);
+  const { journalEntryIds } = await postPayment(sql, event(recordId, ["10.00", "2.50"]));
+  const reversalDate = "2098-02-15";
+  await sql`update public.accounting_periods set status='closed' where period_month='2098-02-01'`;
+  const reviewIds = [];
+  for (const journalEntryId of journalEntryIds) {
+    const result = await reverseJournals(sql, { source, journalEntryId, reversalDate });
+    assert.equal(result.status, "pending_review");
+    reviewIds.push(result.requestId);
+  }
+  assert.equal(new Set(reviewIds).size, 2);
+  const reviews = await sql`select status,target_journal_ids from public.ledger_posting_requests where id=any(${reviewIds}::uuid[])`;
+  assert(reviews.every(row => row.status === "pending" && row.target_journal_ids.length === 1));
+  await assert.rejects(reverseJournals(sql, { source, reversalDate }), /overlapping reversal/);
+});
