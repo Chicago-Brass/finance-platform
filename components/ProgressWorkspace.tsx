@@ -156,7 +156,7 @@ function RuleDrawer({ code, range, controls, onClose }: { code: string; range: R
       downloadTableExcel(`${data.rule.displayCode} Journals`, [...context, `Journal page ${data.page}`], [
         { label: "Entry #", width: 12 }, { label: "Date", width: 14 }, { label: "Description", width: 48 },
         { label: "Account", width: 35 }, { label: "Debit", width: 16, currency: true },
-        { label: "Credit", width: 16, currency: true }, { label: "Audit link", width: 54 },
+        { label: "Credit", width: 16, currency: true }, { label: "Audit link", width: 16, auditLink: true },
       ], data.journals.flatMap(journal => journal.lines.map(line => [
         formatJournalNumber(journal.entryNumber, journal.isReversal), journal.entryDate, journal.description,
         `${line.accountCode} ${line.accountName}`, Number(line.debit), Number(line.credit), safeAuditLink(line.auditLink ?? journal.auditLink),
@@ -164,7 +164,7 @@ function RuleDrawer({ code, range, controls, onClose }: { code: string; range: R
     } else {
       downloadTableExcel(`${data.rule.displayCode} Attempts`, [...context, `Latest ${data.attempts.length} attempts`], [
         { label: "Date and time", width: 27 }, { label: "Outcome", width: 16 }, { label: "Source record", width: 24 },
-        { label: "Error", width: 58 }, { label: "Audit link", width: 54 },
+        { label: "Error", width: 58 }, { label: "Audit link", width: 16, auditLink: true },
       ], data.attempts.map(attempt => [timestamp(attempt.occurredAt), attempt.outcome, attempt.sourceRecordId, attempt.error, safeAuditLink(attempt.auditLink)]));
     }
   };

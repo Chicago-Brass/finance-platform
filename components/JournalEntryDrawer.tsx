@@ -68,7 +68,7 @@ export function exportJournalEntry(entry: JournalEntry) {
     [
       { label: "Account", width: 42 }, { label: "Debit", width: 16, currency: true },
       { label: "Credit", width: 16, currency: true }, { label: "Branch", width: 17 },
-      { label: "Notes", width: 36 }, { label: "Audit link", width: 56 },
+      { label: "Notes", width: 36 }, { label: "Audit link", width: 16, auditLink: true },
     ],
     entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit), Number(line.credit), line.branch || "No branch", line.notes, safeAuditLink(line.audit_link)]),
     [["Entry totals", moneyTotal(entry.lines.map(line => line.debit)), moneyTotal(entry.lines.map(line => line.credit))]],

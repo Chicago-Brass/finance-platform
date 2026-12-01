@@ -112,7 +112,7 @@ class Styles {
 <numFmt numFmtId="165" formatCode="&quot;$&quot;#,##0.00;(&quot;$&quot;#,##0.00);&quot;$0.00&quot;"/>
 <numFmt numFmtId="166" formatCode="0.0%;(0.0%);0.0%"/>
 </numFmts>
-<fonts count="7">
+<fonts count="8">
 <font><sz val="10"/><color rgb="FF1F2A37"/><name val="Arial"/><family val="2"/></font>
 <font><b/><sz val="10"/><color rgb="FF1F2A37"/><name val="Arial"/><family val="2"/></font>
 <font><b/><sz val="16"/><color rgb="${NAVY}"/><name val="Arial"/><family val="2"/></font>
@@ -120,6 +120,7 @@ class Styles {
 <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/><family val="2"/></font>
 <font><b/><sz val="10"/><color rgb="${NAVY}"/><name val="Arial"/><family val="2"/></font>
 <font><b/><sz val="11"/><color rgb="${NAVY}"/><name val="Arial"/><family val="2"/></font>
+<font><u/><sz val="10"/><color rgb="FF245C92"/><name val="Arial"/><family val="2"/></font>
 </fonts>
 <fills count="4">
 <fill><patternFill patternType="none"/></fill>
@@ -243,7 +244,8 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
   return workbook(report.title, sheet, headRow, st);
 }
 
-type ExportColumn = { label: string; width: number; currency?: boolean };
+type ExportColumn = { label: string; width: number; currency?: boolean; auditLink?: boolean };
+type WorkbookLink = { cell: string; id: string; url: string };
 type ExportCell = string | number | null | undefined;
 
 export function tableToXlsx(title: string, context: string[], columns: ExportColumn[], rows: ExportCell[][], totals: ExportCell[][] = []) {
@@ -258,8 +260,18 @@ export function tableToXlsx(title: string, context: string[], columns: ExportCol
   const headerStyle = st.get({ font: 4, fill: 2 });
   const rowXml = (row: number, cells: string, height?: number) =>
     `<row r="${row}"${height ? ` ht="${height}" customHeight="1"` : ""}>${cells}</row>`;
+  const links: WorkbookLink[] = [];
   const dataRow = (values: ExportCell[], row: number, total = false) => rowXml(row, columns.map((column, i) => {
     const value = values[i];
+    if (column.auditLink) {
+      let url: URL | null = null;
+      if (typeof value === "string") {
+        try { url = new URL(value); } catch { /* Empty or invalid source URL. */ }
+      }
+      if (!url || url.protocol !== "https:" || url.username || url.password) return text(i, row, "", 0);
+      links.push({ cell: `${col(i)}${row}`, id: `rIdAudit${links.length + 1}`, url: url.href });
+      return text(i, row, "Open source", st.get({ font: 7 }));
+    }
     const style = st.get({ numFmt: column.currency ? 165 : undefined, font: total ? 5 : undefined, fill: total ? 3 : undefined });
     if (typeof value === "number" && Number.isFinite(value)) return `<c r="${col(i)}${row}" s="${style}"><v>${value}</v></c>`;
     return text(i, row, typeof value === "string" ? value : "", style);
@@ -274,12 +286,13 @@ ${context.map((value, i) => rowXml(i + 5, text(0, i + 5, value, contextStyle))).
 ${rowXml(headRow, columns.map((column, i) => text(i, headRow, column.label, headerStyle)).join(""), 19)}
 ${rows.map((values, i) => dataRow(values, headRow + i + 1)).join("")}
 ${totals.map((values, i) => dataRow(values, headRow + rows.length + i + 1, true)).join("")}</sheetData>
+${links.length ? `<hyperlinks>${links.map(link => `<hyperlink ref="${link.cell}" r:id="${link.id}"/>`).join("")}</hyperlinks>` : ""}
 <drawing r:id="rId1"/>
 </worksheet>`;
-  return workbook(title, sheet, headRow, st);
+  return workbook(title, sheet, headRow, st, links);
 }
 
-function workbook(title: string, sheet: string, headRow: number, st: Styles) {
+function workbook(title: string, sheet: string, headRow: number, st: Styles, links: WorkbookLink[] = []) {
   const emu = (px: number) => Math.round(px * 9525);
   const drawing = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -326,7 +339,8 @@ function workbook(title: string, sheet: string, headRow: number, st: Styles) {
 </Relationships>`),
     t("xl/worksheets/sheet1.xml", sheet),
     t("xl/worksheets/_rels/sheet1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`),
+<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/>${links.map(link =>
+  `<Relationship Id="${link.id}" Type="${REL}/hyperlink" Target="${esc(link.url)}" TargetMode="External"/>`).join("")}</Relationships>`),
     t("xl/drawings/drawing1.xml", drawing),
     t("xl/drawings/_rels/drawing1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/image" Target="../media/logo.png"/></Relationships>`),
