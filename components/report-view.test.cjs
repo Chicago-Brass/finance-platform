@@ -178,11 +178,16 @@ test('Capped account lines disclose their scope separately from complete summary
     const cache = new Map(), range = { mode, from: '2026-01-01', to: '2026-01-31' };
     const lines = [{ id: 'line', date: '2026-01-09', entry: 1, lineNo: 1, offsetCode: '211.100', offsetName: 'Payable', offsetSplit: false, debit: 100, credit: 0 }];
     const loaded = { key: `112.100|${mode}|${range.from}|${range.to}|0`, cache, lines: { lines, truncated }, summary: { ...range, account: { code: '112.100', name: 'Bank', normalBalance: 'debit' }, debit: truncated ? 10000 : 100, credit: 0, opening: mode === 'balance' ? 200 : null, previous: null } };
-    let stateIndex = 0;
+    let stateIndex = 0, exportArgs;
     const hooks = { ...React, useId: () => 'test', useEffect() {}, useMemo: fn => fn(), useState: initial => [stateIndex++ === 0 ? loaded : initial, () => {}] };
     const module = { exports: {} };
-    new Function('require', 'module', 'exports', code)(specifier => specifier === 'react' ? hooks : specifier.startsWith('@/') ? load(path.join(root, specifier.slice(2))) : specifier.startsWith('.') ? load(path.join(__dirname, specifier)) : require(specifier), module, module.exports);
+    new Function('require', 'module', 'exports', code)(specifier => specifier === 'react' ? hooks : specifier === './useDrawerUrl' ? {useDrawerUrl:()=>({params:new URLSearchParams('detailSide=credit'),update(){}})} : specifier === '@/lib/reports/export-excel' ? {downloadTableExcel:(...args)=>{exportArgs=args;}} : specifier.startsWith('@/') ? load(path.join(root, specifier.slice(2))) : specifier.startsWith('.') ? load(path.join(__dirname, specifier)) : require(specifier), module, module.exports);
     const tree = module.exports.AccountDrawer({ target: { code: '112.100', label: 'Bank' }, range, cache, onClose() {}, onSelect() {} });
+    const header = React.Children.toArray(tree.props.children).find(child => child.type === 'header');
+    React.Children.toArray(header.props.children).find(child => child.type?.name === 'DrawerExportButton').props.onClick();
+    assert.match(exportArgs[1].join(' '), /Side - credit/);
+    assert.deepEqual(exportArgs[3], [], 'the selected credits-only filter omits the debit row from Excel');
+    assert.deepEqual(exportArgs[4], [['Visible totals', null, 0, 0]]);
     const text = texts(tree);
     if (truncated) {
       assert.match(text, /Line counts use the first 1 lines. Summary amounts include all posted lines./);

@@ -240,6 +240,46 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
 <drawing r:id="rId1"/>
 </worksheet>`;
 
+  return workbook(report.title, sheet, headRow, st);
+}
+
+type ExportColumn = { label: string; width: number; currency?: boolean };
+type ExportCell = string | number | null | undefined;
+
+export function tableToXlsx(title: string, context: string[], columns: ExportColumn[], rows: ExportCell[][], totals: ExportCell[][] = []) {
+  const st = new Styles();
+  const r = context.length + 6;
+  const headRow = r;
+  const last = headRow + rows.length + totals.length;
+  const text = (column: number, row: number, value: string, style: number) =>
+    `<c r="${col(column)}${row}" t="inlineStr" s="${style}"><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
+  const titleStyle = st.get({ font: 2 });
+  const contextStyle = st.get({ font: 3 });
+  const headerStyle = st.get({ font: 4, fill: 2 });
+  const rowXml = (row: number, cells: string, height?: number) =>
+    `<row r="${row}"${height ? ` ht="${height}" customHeight="1"` : ""}>${cells}</row>`;
+  const dataRow = (values: ExportCell[], row: number, total = false) => rowXml(row, columns.map((column, i) => {
+    const value = values[i];
+    const style = st.get({ numFmt: column.currency ? 165 : undefined, font: total ? 5 : undefined, fill: total ? 3 : undefined });
+    if (typeof value === "number" && Number.isFinite(value)) return `<c r="${col(i)}${row}" s="${style}"><v>${value}</v></c>`;
+    return text(i, row, typeof value === "string" ? value : "", style);
+  }).join(""));
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<dimension ref="A1:${col(columns.length - 1)}${last}"/>
+<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<cols>${columns.map((column, i) => `<col min="${i + 1}" max="${i + 1}" width="${column.width}" customWidth="1"/>`).join("")}</cols>
+<sheetData>${rowXml(1, "", 22)}${rowXml(2, "", 22)}${rowXml(3, "", 8)}${rowXml(4, text(0, 4, title, titleStyle), 24)}
+${context.map((value, i) => rowXml(i + 5, text(0, i + 5, value, contextStyle))).join("")}
+${rowXml(headRow, columns.map((column, i) => text(i, headRow, column.label, headerStyle)).join(""), 19)}
+${rows.map((values, i) => dataRow(values, headRow + i + 1)).join("")}
+${totals.map((values, i) => dataRow(values, headRow + rows.length + i + 1, true)).join("")}</sheetData>
+<drawing r:id="rId1"/>
+</worksheet>`;
+  return workbook(title, sheet, headRow, st);
+}
+
+function workbook(title: string, sheet: string, headRow: number, st: Styles) {
   const emu = (px: number) => Math.round(px * 9525);
   const drawing = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -251,7 +291,7 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
 <xdr:clientData/></xdr:oneCellAnchor>
 </xdr:wsDr>`;
 
-  const sheetName = esc(report.title.replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
+  const sheetName = esc(title.replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
   const enc = new TextEncoder();
   const t = (name: string, s: string) => ({ name, data: enc.encode(s) });
   const logo = Uint8Array.from(atob(LOGO_PNG_BASE64), (ch) => ch.charCodeAt(0));
@@ -296,11 +336,18 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
 }
 
 export function downloadExcel(report: Report, lines?: ReportLine[]) {
-  const bytes = reportToXlsx(report, lines);
+  downloadWorkbook(reportToXlsx(report, lines), `${report.title} ${report.entity.replace("Chicago Brass Inc.", "")} ${report.periodLabel}`);
+}
+
+export function downloadTableExcel(...args: Parameters<typeof tableToXlsx>) {
+  downloadWorkbook(tableToXlsx(...args), args[0]);
+}
+
+function downloadWorkbook(bytes: Uint8Array, title: string) {
   const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  const slug = `chicago-brass ${report.title} ${report.entity.replace("Chicago Brass Inc.", "")} ${report.periodLabel}`
+  const slug = `chicago-brass ${title}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")

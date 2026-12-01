@@ -3,10 +3,11 @@
 import { useId, useRef, useState } from "react";
 import type { JournalEntry } from "@/lib/reports/journal-entry";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
+import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
 import { moneyTotal, safeAuditLink } from "./ledger-table-utils";
 import { AccountPill } from "./AccountPill";
-import { DetailDrawer } from "./DetailDrawer";
+import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import { useReportQuery, useReportRefresh } from "./ReportData";
 import { ReportDataBoundary } from "./ReportNavigation";
 import { ReportIcon } from "./ReportIcons";
@@ -59,6 +60,19 @@ export function JournalEntryDetails({ entry, selectedLineId }: { entry: JournalE
   </>;
 }
 
+export function exportJournalEntry(entry: JournalEntry) {
+  downloadTableExcel(
+    `Journal entry ${formatJournalNumber(entry.entry_number, !!entry.reverses_entry_id)}`,
+    [entry.entry_date, entry.description, entry.rule_code ?? ""].filter(Boolean),
+    [
+      { label: "Account", width: 42 }, { label: "Debit", width: 16, currency: true },
+      { label: "Credit", width: 16, currency: true }, { label: "Audit link", width: 56 },
+    ],
+    entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit), Number(line.credit), safeAuditLink(line.audit_link)]),
+    [["Entry totals", moneyTotal(entry.lines.map(line => line.debit)), moneyTotal(entry.lines.map(line => line.credit))]],
+  );
+}
+
 export function JournalEntryDrawer({ entryNumber, selectedLineId, onClose }: { entryNumber: number; selectedLineId?: string; onClose: () => void }) {
   const id = useId();
   const url = `/api/reports/journal-entry?entry=${entryNumber}`;
@@ -92,6 +106,7 @@ export function JournalEntryDrawer({ entryNumber, selectedLineId, onClose }: { e
   }
   return <DetailDrawer titleId={`${id}-title`} className="journal-drawer" onClose={onClose}>
     <header className="drill-header"><div className="drill-heading"><h2 id={`${id}-title`}>Journal entry {formatJournalNumber(entryNumber, !!query.data?.reverses_entry_id)}</h2></div>
+      <DrawerExportButton disabled={query.pending || !query.data} onClick={() => query.data && exportJournalEntry(query.data)} />
       <SourceLink url={query.data?.audit_link ?? null} label="Open source record" />
       {query.data?.canReverse && (!feedback || feedback.failed) &&
         <button type="button" className="btn journal-reverse-button" disabled={reversing} onClick={() => confirm.current?.showModal()}>

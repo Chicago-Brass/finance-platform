@@ -145,7 +145,7 @@ function loadWorkspace(react, navigate=()=>{}) {
   const file=path.join(__dirname,'LedgerWorkspaces.tsx'), module={exports:{}};
   const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   const nav={...navigation,useReportNavigate:()=>navigate,ReportDataRegion:({children})=>children,ReportDataBoundary:({children})=>children,ReportDataLoading:({label})=>React.createElement('p',null,label)};
-  const localRequire=name=>name==='react'?react:name.endsWith('ReportDataPanel')?{ReportDataPanel:({query,label,children})=>query.error?React.createElement('div',{role:'alert'},'Read failed'):query.pending?React.createElement('p',null,label):children}:name.endsWith('ReportNavigation')?nav:name.startsWith('@/')?load(path.join(root,name.slice(2))):name.startsWith('.')?load(path.resolve(path.dirname(file),name)):require(name);
+  const localRequire=name=>name==='react'?react:name==='./useDrawerUrl'?{useDrawerUrl:()=>({params:new URLSearchParams(),update(){}})}:name.endsWith('ReportDataPanel')?{ReportDataPanel:({query,label,children})=>query.error?React.createElement('div',{role:'alert'},'Read failed'):query.pending?React.createElement('p',null,label):children}:name.endsWith('ReportNavigation')?nav:name.startsWith('@/')?load(path.join(root,name.slice(2))):name.startsWith('.')?load(path.resolve(path.dirname(file),name)):require(name);
   new Function('require','module','exports',code)(localRequire,module,module.exports);
   return module.exports;
 }

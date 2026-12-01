@@ -53,10 +53,10 @@ function find(node,predicate){
 }
 
 test('Full Ledger rows open the journal with pointer, Enter or Space while audit links stay independent',()=>{
-  const updates=[],hooks={...React,useState:()=>[null,value=>updates.push(value)]};
-  const {GeneralLedgerTable}=loader({react:hooks})('LedgerTable.tsx');
+  const updates=[];
+  const {GeneralLedgerTable}=loader()('LedgerTable.tsx');
   const row={line_id:'2',line_no:2,date:entry.entry_date,entry_number:42,account_number:'232.100',account_name:'Auto Loan',offsetting_account_number:'112.100',offsetting_account_name:'Bank',debit:'700.00',credit:'0.00',notes:null,audit_link:'https://airtable.com/source',offset_is_split:false};
-  const tree=GeneralLedgerTable({rows:[row],from:'2026-01-01',to:'2026-01-31',page:1,pageSize:100,hasNext:false});
+  const tree=GeneralLedgerTable({rows:[row],from:'2026-01-01',to:'2026-01-31',page:1,pageSize:100,hasNext:false,onOpenJournal:(entryNumber,lineId)=>updates.push({entryNumber,lineId})});
   const tableRow=find(tree,node=>node.type==='tr'&&node.props.className?.includes('ledger-entry-row'));
   assert.equal(tableRow.props.tabIndex,0); assert.equal(tableRow.props['aria-haspopup'],'dialog');
   let focused=0;const current={focus(){focused++;}};

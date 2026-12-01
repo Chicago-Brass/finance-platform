@@ -12,6 +12,7 @@ import type { AccountActivityCache } from "@/lib/reports/account-activity-client
 import { AccountDrawer } from "./AccountDrawer";
 import type { DrillTarget } from "./AccountDrawer";
 import { ReportAnalytics } from "./ReportAnalytics";
+import { useDrawerUrl } from "./useDrawerUrl";
 import { ReportIcon } from "./ReportIcons";
 import { SearchField } from "./FilterControls";
 
@@ -113,9 +114,15 @@ export function ReportView({ report, analytics, drill, display }: {
   drill?: DrillRange;
   display: ReportDisplayState;
 }) {
-  const [drillTarget, setDrillTarget] = useState<DrillTarget | null>(null);
+  const { params, update } = useDrawerUrl();
   const activityCache = useMemo<AccountActivityCache>(() => new Map(), [report, drill]);
   const targets = useMemo(() => drill ? drillTargets(report) : [], [drill, report]);
+  const drillTarget = targets.find(target => target.code === params.get("detailAccount"));
+  const setDrillTarget = (target: DrillTarget | null) => {
+    const period = target && drill ? drill.mode === "balance" ? { asof: drill.to }
+      : { year: drill.from.slice(0, 4), from: Number(drill.from.slice(5, 7)), to: Number(drill.to.slice(5, 7)) } : {};
+    update({ ...period, detailAccount: target?.code, detailQuery: null, detailMonth: null, detailOffset: null, detailSide: null }, !target);
+  };
   const { collapsed, setCollapsed, query, hideZero } = display;
   const canCollapse = useMemo(() => collapsibleIds(report.lines), [report.lines]);
   const collapsedIds = collapsed === "all" ? canCollapse : collapsed;
@@ -168,7 +175,7 @@ export function ReportView({ report, analytics, drill, display }: {
         </section>
         {analytics && <ReportAnalytics analytics={analytics} />}
       </div>
-      {drill && drillTarget && <AccountDrawer target={drillTarget} range={drill} cache={activityCache} accounts={targets} onSelect={setDrillTarget} onClose={() => setDrillTarget(null)} />}
+      {drill && drillTarget && <AccountDrawer key={drillTarget.code} target={drillTarget} range={drill} cache={activityCache} accounts={targets} onSelect={setDrillTarget} onClose={() => setDrillTarget(null)} />}
     </div>
   );
 }

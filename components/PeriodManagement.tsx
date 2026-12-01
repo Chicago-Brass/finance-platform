@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { todayChicago } from "@/lib/dates";
+import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
 import { formatReportAmount } from "@/lib/format";
 import { useReportQuery, useReportRefresh, useReportRevision } from "./ReportData";
@@ -11,9 +12,11 @@ import { FilterBar, FilterField } from "./FilterControls";
 import { DismissibleMenu } from "./DismissibleMenu";
 import { CalendarMark } from "./ReportViewControls";
 import { periodGroups, periodPresets, periodRange, type PeriodGrouping, type PeriodOverview, type PeriodRange } from "@/lib/periods/ranges";
-import { DetailDrawer } from "./DetailDrawer";
+import { ledgerEntryParam } from "./ledger-table-utils";
+import { useDrawerUrl } from "./useDrawerUrl";
+import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import type { JournalEntry } from "@/lib/reports/journal-entry";
-import { JournalEntryDrawer, JournalEntryDetails } from "./JournalEntryDrawer";
+import { exportJournalEntry, JournalEntryDrawer, JournalEntryDetails } from "./JournalEntryDrawer";
 import "./period-management.css";
 
 type Period = PeriodOverview & {
@@ -102,6 +105,34 @@ type Action = {
   month?: string;
   postingDate?: string;
 };
+const periodMonthParam = (value: string | null) => value && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(value) ? value : undefined;
+function reviewAccount(ref: Posting["debitAccount"], accounts: ReviewDetails["accounts"]) {
+  const code = ref.number === "0747" ? "112.300" : ref.number;
+  const account = accounts.find(value => (ref.recordId && value.airtable_record_id === ref.recordId) || value.code === code);
+  return account ? `${account.code} ${account.name}` : ref.number || ref.recordId;
+}
+
+function exportReview(details: ReviewDetails) {
+  const item = details.item;
+  const source = item.payload.source?.recordName || item.payload.paymentName || item.source_record_id;
+  const context = [source, item.accounting_date, titleCase(item.status)];
+  const currency = { width: 16, currency: true };
+  if (item.kind === "reversal") {
+    downloadTableExcel("Review reversal", context, [
+      { label: "Original journal", width: 40 }, { label: "Account", width: 35 },
+      { label: "Debit", ...currency }, { label: "Credit", ...currency },
+    ], details.lines.map(line => [line.entry_id, line.account_code, Number(line.credit), Number(line.debit)]));
+  } else {
+    downloadTableExcel("Review journal entries", context, [
+      { label: "Rule", width: 16 }, { label: "Debit account", width: 35 }, { label: "Credit account", width: 35 }, { label: "Amount", ...currency },
+    ], item.payload.categories?.flatMap(category => category.postings.map(posting => [
+      category.ruleCode, reviewAccount(posting.debitAccount, details.accounts), reviewAccount(posting.creditAccount, details.accounts), Number(posting.amount),
+    ])) ?? []);
+  }
+}
+
+const requestParam = (value: string | null) => value && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : undefined;
+
 const monthLabel = (month: string) =>
   new Intl.DateTimeFormat("en-US", {
     month: "long",
@@ -180,11 +211,15 @@ export function ReviewPostingControls({ originalDate, today, busy, error, onAppr
 
 function ReviewJournalPreview({ journals }: { journals: ReviewJournal[] }) {
   const entries = journals.filter(journal => journal.status !== "rejected").sort((a, b) => a.entry_number - b.entry_number);
-  const [active, setActive] = useState(entries[0]?.entry_number);
+  const { params, update } = useDrawerUrl();
+  const entry = Number(params.get("reviewEntry"));
+  const active = entries.find(journal => journal.entry_number === entry)?.entry_number ?? entries[0]?.entry_number;
+  const setActive = (reviewEntry: number) => update({ reviewEntry }, true);
   const query = useReportQuery<JournalEntry>(active ? `/api/reports/journal-entry?entry=${active}` : null);
   return <section className="period-review-entry" aria-label="Saved journal entries">
     <h3>Journal entries</h3>
     <div className="period-review-journals" role="group" aria-label="Select a journal">
+      <DrawerExportButton disabled={query.pending || !query.data} onClick={() => query.data && exportJournalEntry(query.data)} />
       {entries.map(entry => <button key={entry.id} type="button" className="btn btn-quiet" aria-pressed={active === entry.entry_number}
         onClick={() => setActive(entry.entry_number)}>Entry #{entry.entry_number}</button>)}
     </div>
@@ -196,11 +231,12 @@ function ReviewJournalPreview({ journals }: { journals: ReviewJournal[] }) {
 }
 
 export function PeriodManagement() {
-  const today = todayChicago(), initial = today.slice(0, 7) + "-01";
+  const { params, update } = useDrawerUrl();
+  const today = todayChicago(), initial = periodMonthParam(params.get("periodMonth")) ?? today.slice(0, 7) + "-01";
   const [range, setRange] = useState<PeriodRange>({from: initial.slice(0, 4) + "-01-01", to: initial.slice(0, 4) + "-12-31"});
   const [grouping, setGrouping] = useState<PeriodGrouping>("month");
   const [month, setMonth] = useState(initial),
-    [tab, setTab] = useState("posted"),
+    [tab, setTab] = useState(params.has("review") ? "pending" : "posted"),
     [page, setPage] = useState(1),
     [reviewFilter, setReviewFilter] = useState("pending"),
     [version, reload] = useState(0);
@@ -208,15 +244,30 @@ export function PeriodManagement() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
   const [overview, setOverview] = useState<Pick<Data, "periods" | "canManage"> | null>(null);
-  const [action, setAction] = useState<Action | null>(null),
-    [reason, setReason] = useState(""),
+  const [reason, setReason] = useState(""),
     [defer, setDefer] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
-  const [journal, setJournal] = useState<number | null>(null),
-    [selected, setSelected] = useState<string | null>(null),
-    [details, setDetails] = useState<ReviewDetails | null>(null),
+  const [details, setDetails] = useState<ReviewDetails | null>(null),
     [detailError, setDetailError] = useState("");
+  const journal = ledgerEntryParam(params.get("entry") ?? undefined) ?? null;
+  const selected = requestParam(params.get("review"));
+  const actionType = params.get("periodAction"), actionMonth = periodMonthParam(params.get("actionMonth"));
+  const requestId = requestParam(params.get("actionRequest"));
+  const repairLinks = params.get("repairLinks") === "1";
+  const action: Action | null = overview?.canManage && actionMonth && (
+    actionType === "open" || actionType === "close" || (requestId && (actionType === "approve" || actionType === "reject"))
+  ) ? { action: actionType, month: actionMonth, requestId, repairLinks, label: repairLinks ? "Repair Airtable links"
+    : actionType === "open" ? "Reopen period" : actionType === "close" ? "Close period" : actionType === "approve" ? "Approve posting" : "Reject posting" } : null;
+  const clearAction = { reviewEntry: null, periodAction: null, actionMonth: null, actionRequest: null, repairLinks: null };
+  const setAction = (value: Action | null) => value
+    ? update({ entry: null, review: null, periodMonth: month, periodAction: value.action, actionMonth: value.month ?? month, actionRequest: value.requestId, repairLinks: value.repairLinks ? 1 : null })
+    : update({ ...clearAction, periodMonth: null }, true);
+  const setJournal = (entry: number | null) => update({ ...clearAction, entry, review: null, periodMonth: entry ? month : null }, !entry);
+  const setSelected = (review: string | null) => {
+    if (review || params.has("review")) update({ ...clearAction, entry: null, review, periodMonth: review ? month : null }, !review);
+  };
+  useEffect(() => { setReason(""); setDefer(false); }, [actionType, actionMonth, requestId, selected]);
   const refreshReports = useReportRefresh();
   const revision = useReportRevision();
   const selectedMonthButton = useRef<HTMLButtonElement>(null);
@@ -331,8 +382,7 @@ export function PeriodManagement() {
                 ? "Period closed."
                 : "Period opened. Pending requests still require approval."),
       );
-      setAction(null);
-      setSelected(null);
+      update({ ...clearAction, entry: null, review: null, periodMonth: null }, true);
       reload((n) => n + 1);
       refreshReports();
     } catch (e) {
@@ -659,19 +709,22 @@ export function PeriodManagement() {
           </footer>
         </section>
       </div>
-      {journal !== null && (
+      {!action && !selected && journal !== null && (
         <JournalEntryDrawer
+          key={journal}
           entryNumber={journal}
           onClose={() => setJournal(null)}
         />
       )}
-      {selected && (
+      {!action && selected && (
         <DetailDrawer titleId="review-title" onClose={() => !busy && setSelected(null)}>
           <header className="drill-header">
             <div className="drill-heading">
               <p className="drill-eyebrow">Period exception</p>
               <h2 id="review-title">Review journal entries</h2>
             </div>
+            {details?.item.id === selected && !details.item.journals?.length &&
+              <DrawerExportButton onClick={() => exportReview(details)} />}
             <button
               data-drawer-close
               className="drill-icon-button"
@@ -747,23 +800,10 @@ export function PeriodManagement() {
                       </thead>
                       <tbody>
                         {category.postings.map((posting, j) => {
-                          const account = (ref: Posting["debitAccount"]) => {
-                            const a = details.accounts.find(
-                              (a) =>
-                                a.airtable_record_id === ref.recordId ||
-                                a.code ===
-                                  (ref.number === "0747"
-                                    ? "112.300"
-                                    : ref.number),
-                            );
-                            return a
-                              ? `${a.code} ${a.name}`
-                              : ref.number || ref.recordId;
-                          };
                           return (
                             <tr key={j}>
-                              <td>{account(posting.debitAccount)}</td>
-                              <td>{account(posting.creditAccount)}</td>
+                              <td>{reviewAccount(posting.debitAccount, details.accounts)}</td>
+                              <td>{reviewAccount(posting.creditAccount, details.accounts)}</td>
                               <td>
                                 {formatReportAmount(Number(posting.amount))}
                               </td>
@@ -807,7 +847,6 @@ export function PeriodManagement() {
                     <button
                       className="btn btn-primary"
                       onClick={() => {
-                        setSelected(null);
                         begin(reviewAction(details.item));
                       }}
                     >

@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import type { ReportAnalytics as AnalyticsData } from "@/lib/reports/analytics";
 import { formatReportAmount } from "@/lib/format";
+import { useDrawerUrl } from "./useDrawerUrl";
 import { ReportIcon } from "./ReportIcons";
 import "./report-analytics.css";
 
@@ -78,8 +79,11 @@ function Trend({ title, points }: { title: string; points: AnalyticsData["moveme
 }
 
 export function ReportAnalytics({ analytics }: { analytics: AnalyticsData }) {
-  const [tab, setTab] = useState<"position" | "movement">("position");
-  const [collapsed, setCollapsed] = useState(false);
+  const { params, update } = useDrawerUrl();
+  const tab = params.get("analytics") === "movement" ? "movement" : "position";
+  const collapsed = params.get("analyticsHidden") === "1";
+  const setTab = (value: "position" | "movement") => update({ analytics: value === "position" ? null : value }, true);
+  const setCollapsed = (value: boolean) => update({ analyticsHidden: value ? 1 : null }, true);
   const id = useId();
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const tabNames = ["position", "movement"] as const;
