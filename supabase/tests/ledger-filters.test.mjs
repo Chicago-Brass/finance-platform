@@ -8,11 +8,13 @@ const sql = postgres(url, { prepare: false, max: 1, onnotice() {} });
 after(() => sql.end());
 const filter = (db, options = {}) => db`select * from public.filter_ledger(
   '2032-01-01','2032-12-31',${options.query ?? ''},${options.account ?? null},${options.offset ?? null},${options.side ?? 'all'},
-  ${options.type ?? null},${options.category ?? null},${options.min ?? null},${options.max ?? null},${options.skip ?? 0},${options.take ?? 101},${options.branch ?? null})`;
+  ${options.type ?? null},${options.category ?? null},${options.min ?? null},${options.max ?? null},${options.skip ?? 0},${options.take ?? 101},
+  ${options.branch ?? null},${options.includePending ?? false})`;
 
 const count = async (db, options = {}) => Number((await db`select public.count_ledger(
   '2032-01-01','2032-12-31',${options.query ?? ''},${options.account ?? null},${options.offset ?? null},${options.side ?? 'all'},
-  ${options.type ?? null},${options.category ?? null},${options.min ?? null},${options.max ?? null},${options.branch ?? null}) as total`)[0].total);
+  ${options.type ?? null},${options.category ?? null},${options.min ?? null},${options.max ?? null},
+  ${options.branch ?? null},${options.includePending ?? false}) as total`)[0].total);
 
 test("all ledger filters combine before pagination, preserve cents and remain caller-scoped", async () => {
   await sql.begin(async tx => {
@@ -84,36 +86,54 @@ test("ledger filter bounds reject malformed inputs and do not permit anonymous a
   for (const options of [{type:'unknown'},{category:"PAY-08' OR true"},{min:-1},{max:'NaN'},{min:'Infinity'},{max:'1.001'},{min:'999999999999999999'},{take:502},{skip:-1}]) {
     await assert.rejects(()=>filter(sql,options),error=>error.code==='22023');
   }
-  const [rights] = await sql`select has_function_privilege('anon','public.filter_ledger(date,date,text,text,text,text,text,text,numeric,numeric,bigint,integer,text)','execute') as anon,
-    (select prosecdef from pg_proc where oid='public.filter_ledger(date,date,text,text,text,text,text,text,numeric,numeric,bigint,integer,text)'::regprocedure) as definer`;
+  const [rights] = await sql`select has_function_privilege('anon','public.filter_ledger(date,date,text,text,text,text,text,text,numeric,numeric,bigint,integer,text,boolean)','execute') as anon,
+    (select prosecdef from pg_proc where oid='public.filter_ledger(date,date,text,text,text,text,text,text,numeric,numeric,bigint,integer,text,boolean)'::regprocedure) as definer`;
   assert.equal(rights.anon,false);assert.equal(rights.definer,false);
 });
 
 test("record counts validate filters and deny anonymous execution",async()=>{
   for(const scope of [{type:'unknown'},{min:-1},{max:'1.001'},{query:'x'.repeat(201)}])await assert.rejects(()=>count(sql,scope),error=>error.code==='22023');
-  const [rights]=await sql`select has_function_privilege('anon','public.count_ledger(date,date,text,text,text,text,text,text,numeric,numeric,text)','execute') as anon,
-    (select prosecdef from pg_proc where oid='public.count_ledger(date,date,text,text,text,text,text,text,numeric,numeric,text)'::regprocedure) as definer`;
+  const [rights]=await sql`select has_function_privilege('anon','public.count_ledger(date,date,text,text,text,text,text,text,numeric,numeric,text,boolean)','execute') as anon,
+    (select prosecdef from pg_proc where oid='public.count_ledger(date,date,text,text,text,text,text,text,numeric,numeric,text,boolean)'::regprocedure) as definer`;
   assert.equal(rights.anon,false);assert.equal(rights.definer,false);
 });
 
-test("No branch isolates unassigned posted lines in all report RPCs", async () => {
+test("Unassigned, branch and consolidated runs agree across report RPCs", async () => {
   await sql.begin(async tx => {
-    const [entry] = await tx`insert into public.journal_entries(entry_date,description)
-      values ('2032-05-10','Branch scope fixture') returning id`;
+    const entries = await tx`insert into public.journal_entries(entry_date,description)
+      values ('2032-05-10','Branch scope posted'),('2032-05-10','Branch scope pending')
+      returning id,description`;
+    const posted = entries.find(entry => entry.description.endsWith('posted'));
+    const pending = entries.find(entry => entry.description.endsWith('pending'));
     await tx`insert into public.journal_lines(entry_id,line_no,account_code,debit,credit,branch) values
-      (${entry.id},1,'211.100',10,0,null),(${entry.id},2,'112.100',0,10,null),
-      (${entry.id},3,'211.100',4,0,'Chicago'),(${entry.id},4,'112.100',0,4,'Chicago')`;
-    await tx`update public.journal_entries set status='posted' where id=${entry.id}`;
-    for (const [branch, countExpected, debit] of [['no-branch',2,10],['Chicago',2,4],[null,4,14]]) {
-      const matching = await filter(tx, {branch,query:'Branch scope fixture'});
-      assert.equal(matching.length,countExpected);
-      assert.equal(await count(tx,{branch,query:'Branch scope fixture'}),countExpected);
-      assert.equal(await count(tx,{branch}),countExpected);
+      (${posted.id},1,'211.100',10,0,null),(${posted.id},2,'112.100',0,10,null),
+      (${posted.id},3,'211.100',4,0,'Chicago'),(${posted.id},4,'112.100',0,4,'Chicago'),
+      (${pending.id},1,'211.100',20,0,null),(${pending.id},2,'112.100',0,20,null)`;
+    await tx`update public.journal_entries set status = 'posted' where id = ${posted.id}`;
+    const [request] = await tx`insert into public.ledger_posting_requests
+      (kind,source_table,source_record_id,event_type,accounting_date,fingerprint,payload)
+      values ('posting','branch-fixture','pending-entry','sent','2032-05-10','unassigned-test',
+        '{"categories":[{"ruleCode":"PAY-09"}]}') returning id`;
+    await tx`set local role service_role`;
+    await tx`update public.journal_entries set status = 'pending', posting_request_id = ${request.id},
+      source_table = 'branch-fixture', source_record_id = 'pending-entry', source_event_type = 'sent',
+      source_entry_key = '', rule_code = 'PAY-09' where id = ${pending.id}`;
+    await tx`reset role`;
+
+    for (const [branch, expectedCount, expectedDebit] of [['no-branch', 2, 10], ['Chicago', 2, 4], [null, 4, 14]]) {
+      const filterOptions = { branch, query: 'Branch scope' };
+      assert.equal((await filter(tx, filterOptions)).length, expectedCount);
+      assert.equal(await count(tx, filterOptions), expectedCount);
+      assert.equal(await count(tx, { branch }), expectedCount);
       const [single] = await tx`select total_debit from public.get_trial_balance('2032-05-10','2032-05-10',${branch}) where account_number='211.100'`;
       const [batch] = await tx`select accounts from public.get_trial_balances(array['2032-05-10'::date],array['2032-05-10'::date],${branch})`;
-      assert.equal(Number(single.total_debit),debit);
-      assert.equal(Number(batch.accounts.find(account=>account.account_number==='211.100').total_debit),debit);
+      assert.equal(Number(single.total_debit), expectedDebit);
+      assert.equal(Number(batch.accounts.find(account => account.account_number === '211.100').total_debit), expectedDebit);
     }
+    const reviewOptions = { branch: 'no-branch', includePending: true };
+    assert.equal((await filter(tx, reviewOptions)).length, 4);
+    assert.equal(await count(tx, reviewOptions), 4);
+    assert.equal(await count(tx, { ...reviewOptions, query: 'Branch scope pending' }), 2);
     throw new Error('rollback');
-  }).catch(error=>{if(error.message!=='rollback')throw error;});
+  }).catch(error => { if (error.message !== 'rollback') throw error; });
 });
