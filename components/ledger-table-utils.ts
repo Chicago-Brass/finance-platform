@@ -68,6 +68,10 @@ export function journalLedgerHref(entryNumber: number, date: string) {
   return `/general-ledger?${new URLSearchParams({ from: date, to: date, entry: String(entryNumber) })}`;
 }
 
+export function journalLedgerUrl(entryNumber: number, date: string) {
+  return new URL(journalLedgerHref(entryNumber, date), window.location.origin).href;
+}
+
 /** General Ledger for one account, from the start of the as-of year through the as-of date. */
 export function accountLedgerHref(account: string, asOf: string, branch?: string) {
   return `/general-ledger${ledgerHref({ from: startOfYear(asOf), to: asOf, account, branch })}`;

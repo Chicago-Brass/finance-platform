@@ -12,7 +12,7 @@ import { formatDate } from "@/lib/reports/report-utils";
 import { ReportLink } from "./ReportNavigation";
 import { SearchableSelect } from "./SearchableSelect";
 import { FilterBar, SearchField } from "./FilterControls";
-import { journalLedgerHref, ledgerHref, safeAuditLink } from "./ledger-table-utils";
+import { journalLedgerHref, journalLedgerUrl, ledgerHref, safeAuditLink } from "./ledger-table-utils";
 import { useDrawerUrl } from "./useDrawerUrl";
 import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 
@@ -96,10 +96,11 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
       { label: "Entry #", width: 12 }, { label: "Source record name", width: 52 },
       { label: "Debit", width: 16, currency: true }, { label: "Credit", width: 16, currency: true },
       { label: "Client", width: 28 }, { label: "Vendor", width: 28 }, { label: "Reference #", width: 20 },
-      { label: "Date", width: 14 }, { label: "Audit link", width: 16, auditLink: true },
+      { label: "Date", width: 14 }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
+      { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
     ], visible.map(line => [
       formatJournalNumber(line.entry, line.isReversal), line.sourceRecordName, line.debit / 100, line.credit / 100,
-      line.clientNames?.join(", "), line.vendorNames?.join(", "), line.referenceNumber, line.date, safeAuditLink(line.auditLink),
+      line.clientNames?.join(", "), line.vendorNames?.join(", "), line.referenceNumber, line.date, safeAuditLink(line.auditLink), journalLedgerUrl(line.entry, line.date),
     ]), [["Visible totals", null, totals.debit / 100, totals.credit / 100]]);
   };
 

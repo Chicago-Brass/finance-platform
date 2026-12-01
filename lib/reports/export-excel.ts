@@ -244,7 +244,7 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
   return workbook(report.title, sheet, headRow, st);
 }
 
-type ExportColumn = { label: string; width: number; currency?: boolean; auditLink?: boolean };
+type ExportColumn = { label: string; width: number; currency?: boolean; linkLabel?: string };
 type WorkbookLink = { cell: string; id: string; url: string };
 type ExportCell = string | number | null | undefined;
 
@@ -263,14 +263,14 @@ export function tableToXlsx(title: string, context: string[], columns: ExportCol
   const links: WorkbookLink[] = [];
   const dataRow = (values: ExportCell[], row: number, total = false) => rowXml(row, columns.map((column, i) => {
     const value = values[i];
-    if (column.auditLink) {
+    if (column.linkLabel) {
       let url: URL | null = null;
       if (typeof value === "string") {
         try { url = new URL(value); } catch { /* Empty or invalid source URL. */ }
       }
       if (!url || url.protocol !== "https:" || url.username || url.password) return text(i, row, "", 0);
       links.push({ cell: `${col(i)}${row}`, id: `rIdAudit${links.length + 1}`, url: url.href });
-      return text(i, row, "Open source", st.get({ font: 7 }));
+      return text(i, row, column.linkLabel, st.get({ font: 7 }));
     }
     const style = st.get({ numFmt: column.currency ? 165 : undefined, font: total ? 5 : undefined, fill: total ? 3 : undefined });
     if (typeof value === "number" && Number.isFinite(value)) return `<c r="${col(i)}${row}" s="${style}"><v>${value}</v></c>`;

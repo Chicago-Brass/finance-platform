@@ -5,7 +5,7 @@ import type { JournalEntry } from "@/lib/reports/journal-entry";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
-import { moneyTotal, safeAuditLink } from "./ledger-table-utils";
+import { journalLedgerUrl, moneyTotal, safeAuditLink } from "./ledger-table-utils";
 import { AccountPill } from "./AccountPill";
 import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import { useReportQuery, useReportRefresh } from "./ReportData";
@@ -66,9 +66,10 @@ export function exportJournalEntry(entry: JournalEntry) {
     [entry.entry_date, entry.description, entry.rule_code ?? ""].filter(Boolean),
     [
       { label: "Account", width: 42 }, { label: "Debit", width: 16, currency: true },
-      { label: "Credit", width: 16, currency: true }, { label: "Audit link", width: 16, auditLink: true },
+      { label: "Credit", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
+      { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
     ],
-    entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit), Number(line.credit), safeAuditLink(line.audit_link)]),
+    entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit), Number(line.credit), safeAuditLink(line.audit_link), journalLedgerUrl(entry.entry_number, entry.entry_date)]),
     [["Entry totals", moneyTotal(entry.lines.map(line => line.debit)), moneyTotal(entry.lines.map(line => line.credit))]],
   );
 }
