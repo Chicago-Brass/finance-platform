@@ -143,3 +143,17 @@ Consolidated, Chicago, Minneapolis, Milwaukee and Overhead. Consolidated has no 
 Named branches match `journal_lines.branch` exactly. Totals, comparative analytics, exports, account
 drill-downs and ledger pagination preserve the selected branch. Full journal detail continues to
 show every line in the journal. Branch choices are static and require no metadata request.
+
+### Detail drawer links and exports
+
+Statements keep the analytics tab and collapsed state in the URL. Trial Balance uses the same account drawer parameters. They use `detailAccount` and the account drawer's `detailQuery`, `detailMonth`,
+`detailOffset` and `detailSide` parameters. General Ledger uses `entry` and optional
+`line`. Periods uses `entry`, `review` or `periodAction` with the corresponding month and
+request identifiers. Maintenance Progress uses `rule` and optional journal page, activity tab
+and date range. Opening a drawer adds a history entry. The URL can restore its detail view
+after reload or navigation.
+
+**Export Current View** writes the existing drawer data to an Excel workbook. Account export
+uses the filtered rows, lists active filters and totals those rows. The workbook calls out
+the existing account line limit when the list is truncated. Journal exports use the selected
+journal's lines. Maintenance exports use the selected activity tab and journal page.

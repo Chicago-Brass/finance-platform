@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { ProgressData, ProgressDetail, ProgressJournal, ProgressRule, ImplementationStatus } from "@/lib/progress/types";
+import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { todayChicago } from "@/lib/dates";
 import { formatDate } from "@/lib/reports/report-utils";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
@@ -10,7 +11,8 @@ import { AccountPill } from "./AccountPill";
 import { FilterBar, FilterField, SearchField } from "./FilterControls";
 import { SearchableSelect } from "./SearchableSelect";
 import { DismissibleMenu } from "./DismissibleMenu";
-import { DetailDrawer } from "./DetailDrawer";
+import { useDrawerUrl } from "./useDrawerUrl";
+import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import { MaintenanceTabs } from "./MaintenanceTabs";
 import { ReportPageHeader } from "./ReportPageHeader";
 import { ReportDataPanel } from "./ReportDataPanel";
@@ -134,15 +136,40 @@ export function ProgressJournalList({ journals }: { journals: ProgressJournal[] 
 }
 
 function RuleDrawer({ code, range, controls, onClose }: { code: string; range: Range; controls: ToggleProps; onClose: () => void }) {
-  const id = useId(), [page, setPage] = useState(1), [tab, setTab] = useState("journals");
+  const id = useId();
+  const { params: drawerParams, update } = useDrawerUrl();
+  const rawPage = Number(drawerParams.get("rulePage"));
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 10000) : 1;
+  const tab = drawerParams.get("ruleTab") === "attempts" ? "attempts" : "journals";
+  const setPage = (value: number) => update({ rulePage: value === 1 ? null : value }, true);
+  const setTab = (value: string) => update({ ruleTab: value === "journals" ? null : value }, true);
   const params = new URLSearchParams({ rule: code, page: String(page) });
   if (range.from) params.set("from", range.from);
   if (range.to) params.set("to", range.to);
   const url = `/api/progress?${params}`, query = useReportQuery<ProgressDetail>(url), retained = useRef<{ url: string; data: ProgressDetail } | null>(null);
   if (query.data) retained.current = { url, data: query.data };
   const data = query.data ?? (retained.current?.url === url ? retained.current.data : undefined);
+  const exportView = () => {
+    if (!data) return;
+    const context = [data.rule.name, `${range.from ?? "Earliest date"} to ${range.to ?? "Latest date"}`];
+    if (tab === "journals") {
+      downloadTableExcel(`${data.rule.displayCode} Journals`, [...context, `Journal page ${data.page}`], [
+        { label: "Entry #", width: 12 }, { label: "Date", width: 14 }, { label: "Description", width: 48 },
+        { label: "Account", width: 35 }, { label: "Debit", width: 16, currency: true },
+        { label: "Credit", width: 16, currency: true }, { label: "Audit link", width: 54 },
+      ], data.journals.flatMap(journal => journal.lines.map(line => [
+        formatJournalNumber(journal.entryNumber, journal.isReversal), journal.entryDate, journal.description,
+        `${line.accountCode} ${line.accountName}`, Number(line.debit), Number(line.credit), safeAuditLink(line.auditLink ?? journal.auditLink),
+      ])));
+    } else {
+      downloadTableExcel(`${data.rule.displayCode} Attempts`, [...context, `Latest ${data.attempts.length} attempts`], [
+        { label: "Date and time", width: 27 }, { label: "Outcome", width: 16 }, { label: "Source record", width: 24 },
+        { label: "Error", width: 58 }, { label: "Audit link", width: 54 },
+      ], data.attempts.map(attempt => [timestamp(attempt.occurredAt), attempt.outcome, attempt.sourceRecordId, attempt.error, safeAuditLink(attempt.auditLink)]));
+    }
+  };
   return <DetailDrawer titleId={`${id}-title`} className="progress-drawer" onClose={onClose}>
-    <header className="drill-header"><div className="drill-heading"><div className="progress-drawer-status"><span className="tchart-rule-code">{data?.rule.displayCode ?? "Rule activity"}</span>{data && <Implementation rule={data.rule} />}</div><h2 id={`${id}-title`}>{data?.rule.name ?? "Rule activity"}</h2></div><button type="button" className="drill-icon-button drill-close" data-drawer-close aria-label="Close rule activity" onClick={onClose}><span aria-hidden="true">×</span></button></header>
+    <header className="drill-header"><div className="drill-heading"><div className="progress-drawer-status"><span className="tchart-rule-code">{data?.rule.displayCode ?? "Rule activity"}</span>{data && <Implementation rule={data.rule} />}</div><h2 id={`${id}-title`}>{data?.rule.name ?? "Rule activity"}</h2></div><DrawerExportButton disabled={query.pending || !data} onClick={exportView} /><button type="button" className="drill-icon-button drill-close" data-drawer-close aria-label="Close rule activity" onClick={onClose}><span aria-hidden="true">×</span></button></header>
     <div className="progress-drawer-body" aria-busy={query.pending}>
       {query.pending && !data ? <div className="drill-state drill-loading" role="status"><span className="report-spinner" aria-hidden="true" />Loading rule activity...</div> : query.error || !data ? <div className="drill-state" role="alert"><p>Rule activity could not be loaded.</p><button className="btn btn-quiet" type="button" onClick={query.retry}>Try again</button></div> : <>
         <section className="progress-rule-overview" aria-label="Rule details"><div className="progress-overview-top"><div><span className="progress-source-pill">{data.rule.sourceLabel}</span><span className="progress-overview-category">{categoryLabel(data.rule.category)}{data.rule.family ? ` / ${data.rule.family}` : ""}</span></div><div className="progress-posting-control"><span>Posting</span><RuleToggle rule={data.rule} controls={controls} /></div></div><div className="progress-overview-activity"><span className="progress-activity-legend">Succeeded / Failed / Posted</span><Activity rule={data.rule} /></div><dl className="progress-mapping"><div><dt>Debit</dt><dd aria-label="Debit accounts"><Accounts text={data.rule.debitLabel} /></dd></div><div><dt>Credit</dt><dd aria-label="Credit accounts"><Accounts text={data.rule.creditLabel} /></dd></div></dl></section>
@@ -165,7 +192,10 @@ function RuleDrawer({ code, range, controls, onClose }: { code: string; range: R
 }
 
 export function ProgressWorkspace({ maintenance = false }: { maintenance?: boolean } = {}) {
-  const [search, setSearch] = useState(""), [draft, setDraft] = useState(""), [category, setCategory] = useState(""), [implementation, setImplementation] = useState(""), [enabled, setEnabled] = useState("all"), [range, setRange] = useState<Range>({}), [page, setPage] = useState(1), [selected, setSelected] = useState<string | null>(null);
+  const [search, setSearch] = useState(""), [draft, setDraft] = useState(""), [category, setCategory] = useState(""), [implementation, setImplementation] = useState(""), [enabled, setEnabled] = useState("all"), [range, setRange] = useState<Range>({}), [page, setPage] = useState(1);
+  const { params: drawerParams, update: updateDrawer } = useDrawerUrl();
+  const selected = drawerParams.get("rule");
+  const setSelected = (rule: string | null) => updateDrawer({ rule, ruleTab: null, rulePage: null, ruleFrom: rule && range.from, ruleTo: rule && range.to }, !rule);
   const params = new URLSearchParams({ page: String(page) });
   for (const [key, value] of Object.entries({ q: search, category, implementation, enabled: enabled === "all" ? "" : enabled, ...range })) if (value) params.set(key, value);
   const url = `/api/progress?${params}`, query = useReportQuery<ProgressData>(url), refresh = useReportRefresh();
@@ -202,6 +232,6 @@ export function ProgressWorkspace({ maintenance = false }: { maintenance?: boole
     </FilterBar>
     <div className="progress-context" aria-live="polite"><span>{data ? `${count(data.summary.enabled)} enabled / ${count(data.summary.rules)} rules` : "Rule activity"}</span><span>{data ? `Attempt tracking since ${timestamp(data.trackingSince)}. Earlier attempts are unavailable.` : "Posted counts include original journals; reversals are shown separately."}</span></div>
     <ReportDataPanel query={{ ...query, data, pending: query.pending && !data }} label="Loading rule progress">{data && <ProgressRulesTable data={data} selected={selected} onSelect={setSelected} onPage={setPage} controls={controls} />}</ReportDataPanel>
-    {selected && <RuleDrawer key={selected} code={selected} range={range} controls={controls} onClose={() => setSelected(null)} />}
+    {selected && <RuleDrawer key={selected} code={selected} range={{ from: drawerParams.get("ruleFrom") ?? undefined, to: drawerParams.get("ruleTo") ?? undefined }} controls={controls} onClose={() => setSelected(null)} />}
   </article>;
 }

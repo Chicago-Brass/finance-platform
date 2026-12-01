@@ -115,9 +115,10 @@ test('Trial Balance row opens the balance drawer with its as-of date and branch'
   const file=path.join(__dirname,'LedgerTable.tsx');
   const js=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   let target;
-  const hooks={...React,useMemo:calculate=>calculate(),useState:initial=>[target??initial,value=>{target=value;}]};
+  const hooks={...React,useMemo:calculate=>calculate()};
+  const drawerUrl={useDrawerUrl:()=>({params:new URLSearchParams(target ? {detailAccount:target} : {}),update:value=>{target=value.detailAccount;}})};
   const module={exports:{}};
-  new Function('require','module','exports','window',js)(specifier=>specifier==='react'?hooks:specifier.endsWith('ReportNavigation')?navigation:specifier.startsWith('@/')?load(path.join(root,specifier.slice(2))):specifier.startsWith('.')?load(path.resolve(__dirname,specifier)):require(specifier),module,module.exports,{getSelection:()=>null});
+  new Function('require','module','exports','window',js)(specifier=>specifier==='react'?hooks:specifier==='./useDrawerUrl'?drawerUrl:specifier.endsWith('ReportNavigation')?navigation:specifier.startsWith('@/')?load(path.join(root,specifier.slice(2))):specifier.startsWith('.')?load(path.resolve(__dirname,specifier)):require(specifier),module,module.exports,{getSelection:()=>null});
   const visit=(node,find)=>Array.isArray(node)?node.flatMap(child=>visit(child,find)):React.isValidElement(node)?[...(find(node)?[node]:[]),...visit(node.props.children,find)]:[];
   const props={rows:trial,asOf:'2026-11-03',branch:'Chicago'};
   const render=()=>module.exports.TrialBalanceTable(props);
@@ -167,7 +168,7 @@ function loadWorkspace(react, navigate=()=>{}) {
   const file=path.join(__dirname,'LedgerWorkspaces.tsx'), module={exports:{}};
   const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   const nav={...navigation,useReportNavigate:()=>navigate,ReportDataRegion:({children})=>children,ReportDataBoundary:({children})=>children,ReportDataLoading:({label})=>React.createElement('p',null,label)};
-  const localRequire=name=>name==='react'?react:name.endsWith('ReportDataPanel')?{ReportDataPanel:({query,label,children})=>query.error?React.createElement('div',{role:'alert'},'Read failed'):query.pending?React.createElement('p',null,label):children}:name.endsWith('ReportNavigation')?nav:name.startsWith('@/')?load(path.join(root,name.slice(2))):name.startsWith('.')?load(path.resolve(path.dirname(file),name)):require(name);
+  const localRequire=name=>name==='react'?react:name==='./useDrawerUrl'?{useDrawerUrl:()=>({params:new URLSearchParams(),update(){}})}:name.endsWith('ReportDataPanel')?{ReportDataPanel:({query,label,children})=>query.error?React.createElement('div',{role:'alert'},'Read failed'):query.pending?React.createElement('p',null,label):children}:name.endsWith('ReportNavigation')?nav:name.startsWith('@/')?load(path.join(root,name.slice(2))):name.startsWith('.')?load(path.resolve(path.dirname(file),name)):require(name);
   new Function('require','module','exports',code)(localRequire,module,module.exports);
   return module.exports;
 }

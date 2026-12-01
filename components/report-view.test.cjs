@@ -175,10 +175,11 @@ test('Statement account rows open their drawer from amount cells and keep the ac
     compilerOptions: {module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
   }).outputText;
   let selected = null;
-  const hooks = {...React,useMemo:fn=>fn(),useState:()=>[selected,value=>{selected=value;}]};
+  const hooks = {...React,useMemo:fn=>fn()};
+  const drawerUrl = {useDrawerUrl:()=>({params:new URLSearchParams(selected ? {detailAccount:selected} : {}),update:value=>{selected=value.detailAccount??null;}})};
   const module = {exports:{}};
   new Function('require','module','exports','window',code)(
-    name=>name==='react'?hooks:name.startsWith('@/')?load(path.join(root,name.slice(2))):name.startsWith('.')?load(path.join(__dirname,name)):require(name),
+    name=>name==='react'?hooks:name==='./useDrawerUrl'?drawerUrl:name.startsWith('@/')?load(path.join(root,name.slice(2))):name.startsWith('.')?load(path.join(__dirname,name)):require(name),
     module,module.exports,{getSelection:()=>null},
   );
   const visit=(node,match)=>Array.isArray(node)?node.flatMap(item=>visit(item,match)):React.isValidElement(node)?[...(match(node)?[node]:[]),...visit(node.props.children,match)]:[];
@@ -202,7 +203,7 @@ test('Statement account rows open their drawer from amount cells and keep the ac
     assert.deepEqual(opened.props.range,range);
     opened.props.onClose();
     button.props.onClick();
-    assert.equal(selected.code,'004.006');
+    assert.equal(selected,'004.006');
   }
 });
 
@@ -214,11 +215,22 @@ test('Account cards scroll with the table and capped counts are disclosed', () =
     const cache = new Map(), range = { mode, from: '2026-01-01', to: '2026-01-31' };
     const lines = [{ id: 'line', date: '2026-01-09', entry: 8680, lineNo: 1, offsetCode: '211.100', offsetName: 'Payable', offsetSplit: false, debit: 100, credit: 0, auditLink: 'https://airtable.com/source', clientNames: ['both', 'client'].includes(parties) ? ['Example Client With a Longer Name'] : [], vendorNames: ['both', 'vendor'].includes(parties) ? ['Example Vendor With a Longer Name'] : [], referenceNumber: parties === 'none' ? null : 'INV.42', sourceRecordName: 'Example source record with an unusually long display name' }];
     const loaded = { key: `112.100|${mode}|${range.from}|${range.to}|0`, cache, lines: { lines, truncated }, summary: { ...range, account: { code: '112.100', name: 'Bank', normalBalance: 'debit' }, debit: truncated ? 10000 : 100, credit: 0, opening: mode === 'balance' ? 200 : null, previous: null } };
-    let stateIndex = 0;
+    let stateIndex = 0, exportArgs, drawerParams = "";
     const hooks = { ...React, useId: () => 'test', useEffect() {}, useMemo: fn => fn(), useState: initial => [stateIndex++ === 0 ? loaded : initial, () => {}] };
     const module = { exports: {} };
-    new Function('require', 'module', 'exports', code)(specifier => specifier === 'react' ? hooks : specifier.startsWith('@/') ? load(path.join(root, specifier.slice(2))) : specifier.startsWith('.') ? load(path.join(__dirname, specifier)) : require(specifier), module, module.exports);
-    const tree = module.exports.AccountDrawer({ target: { code: '112.100', label: 'Bank' }, range, cache, onClose() {}, onSelect() {} });
+    new Function('require', 'module', 'exports', code)(specifier => specifier === 'react' ? hooks : specifier === './useDrawerUrl' ? {useDrawerUrl:()=>({params:new URLSearchParams(drawerParams),update(){}})} : specifier === '@/lib/reports/export-excel' ? {downloadTableExcel:(...args)=>{exportArgs=args;}} : specifier.startsWith('@/') ? load(path.join(root, specifier.slice(2))) : specifier.startsWith('.') ? load(path.join(__dirname, specifier)) : require(specifier), module, module.exports);
+    const render = () => {
+      stateIndex = 0;
+      return module.exports.AccountDrawer({ target: { code: '112.100', label: 'Bank' }, range, cache, onClose() {}, onSelect() {} });
+    };
+    drawerParams = "detailSide=credit";
+    const header = React.Children.toArray(render().props.children).find(child => child.type === 'header');
+    React.Children.toArray(header.props.children).find(child => child.type?.name === 'DrawerExportButton').props.onClick();
+    assert.match(exportArgs[1].join(' '), /Side - credit/);
+    assert.deepEqual(exportArgs[3], [], 'the selected credits-only filter omits the debit row from Excel');
+    assert.deepEqual(exportArgs[4], [['Visible totals', null, 0, 0]]);
+    drawerParams = "";
+    const tree = render();
     const text = texts(tree);
     assert.match(text, /Entry #Source record nameDebitCreditClientVendorRef\. #DateAudit/);
     assert.ok(text.includes('8680' + lines[0].sourceRecordName + '$1.00-' + lines[0].clientNames.join(', ') + lines[0].vendorNames.join(', ') + (lines[0].referenceNumber ?? '') + 'Jan 9, 2026'));

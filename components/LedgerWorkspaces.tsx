@@ -8,6 +8,7 @@ import { LedgerAccountFilter } from "./LedgerAccountFilter";
 import { LedgerFilters } from "./LedgerFilters";
 import { GeneralLedgerTable, TrialBalanceTable } from "./LedgerTable";
 import { PostingRulesTable } from "./PostingRulesTable";
+import { useDrawerUrl } from "./useDrawerUrl";
 import { JournalEntryDrawer } from "./JournalEntryDrawer";
 import { ReportPageHeader } from "./ReportPageHeader";
 import { useReportNavigate } from "./ReportNavigation";
@@ -40,6 +41,7 @@ export function TrialBalanceWorkspace({ asOf, branch, data }: { asOf: string; br
 
 export function GeneralLedgerWorkspace({ options, entryNumber, data, countData, accountData, categoryData }: { options: LedgerOptions; entryNumber?: number; data: ReportQuery<LedgerData>; countData: ReportQuery<number>; accountData: ReportQuery<LedgerAccountOption[]>; categoryData: ReportQuery<LedgerCategoryOption[]> }) {
   const navigate = useReportNavigate();
+  const { params: drawerParams, update: updateDrawer } = useDrawerUrl();
   const [scope, setScope] = useState(options);
   const scopeValue = useRef(options);
   const committedOptions = useRef(options);
@@ -103,8 +105,8 @@ export function GeneralLedgerWorkspace({ options, entryNumber, data, countData, 
       <button type="button" className="btn btn-quiet control-reset" disabled={!filtered} onClick={() => { updateDraft(""); change({ branch: undefined, account: undefined, offset: undefined, query: undefined, side: "all", accountType: undefined, category: undefined, min: undefined, max: undefined }); }}>Reset filters</button>
     </DateFilter>
     {options.from > options.to && <div className="report-alerts" role="status"><p className="check check-bad">Start date is later than end date. Choose a valid date range.</p></div>}
-    <ReportDataPanel query={data} label="Loading ledger records">{data.data && <GeneralLedgerTable {...options} accounts={accounts} rows={data.data.rows} hasNext={data.data.hasNext} page={data.data.page} pageSize={data.data.pageSize} total={countData.data} countPending={countData.pending} />}</ReportDataPanel>
-    {entryNumber !== undefined && <JournalEntryDrawer entryNumber={entryNumber} onClose={() => navigate(ledgerHref(options))} />}
+    <ReportDataPanel query={data} label="Loading ledger records">{data.data && <GeneralLedgerTable {...options} entryNumber={entryNumber} onOpenJournal={(entry, line) => updateDrawer({ entry, line })} accounts={accounts} rows={data.data.rows} hasNext={data.data.hasNext} page={data.data.page} pageSize={data.data.pageSize} total={countData.data} countPending={countData.pending} />}</ReportDataPanel>
+    {entryNumber !== undefined && <JournalEntryDrawer key={entryNumber} entryNumber={entryNumber} selectedLineId={drawerParams.get("line") ?? undefined} onClose={() => updateDrawer({ entry: null, line: null }, true)} />}
   </article>;
 }
 

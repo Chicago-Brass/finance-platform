@@ -4,14 +4,17 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { readAccountActivity } from "@/lib/reports/account-activity-client";
 import type { AccountActivityCache } from "@/lib/reports/account-activity-client";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
-import { activityFiltered, dayBefore, filterActivityLines, NO_ACTIVITY_FILTERS, offsetKey, offsetLabel, rangeMonths, summarizeActivity } from "@/lib/reports/account-activity";
+import { activityFiltered, dayBefore, filterActivityLines, lineTotals, naturalNet, offsetKey, offsetLabel, rangeMonths, summarizeActivity } from "@/lib/reports/account-activity";
 import type { AccountActivityParts, ActivityFilters, DrillRange } from "@/lib/reports/account-activity";
+import { branchLabel } from "@/lib/reports/branch";
+import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
+import { ReportLink } from "./ReportNavigation";
 import { SearchableSelect } from "./SearchableSelect";
 import { FilterBar, SearchField } from "./FilterControls";
 import { journalLedgerHref, safeAuditLink } from "./ledger-table-utils";
-import { ReportLink } from "./ReportNavigation";
-import { DetailDrawer } from "./DetailDrawer";
+import { useDrawerUrl } from "./useDrawerUrl";
+import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 
 /** The row a drill-down opens from. `lineId` highlights one ledger line in the list. */
 export type DrillTarget = { code: string; label: string; context?: string; lineId?: string };
@@ -39,7 +42,12 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
 }) {
   const id = useId();
   const [load, setLoad] = useState<Load | null>(null);
-  const [filters, setFilters] = useState<ActivityFilters>(NO_ACTIVITY_FILTERS);
+  const { params, update } = useDrawerUrl();
+  const side = params.get("detailSide");
+  const query = params.get("detailQuery") ?? "", month = params.get("detailMonth") ?? "", offset = params.get("detailOffset") ?? "";
+  const [search, setSearch] = useState(query);
+  useEffect(() => setSearch(query), [query]);
+  const filters = useMemo<ActivityFilters>(() => ({ query: search, month, offset, side: side === "debit" || side === "credit" ? side : "all" }), [search, month, offset, side]);
   const [attempt, setAttempt] = useState(0);
   const { mode, from, to, branch } = range;
   const key = `${target.code}|${mode}|${from}|${to}|${attempt}${branch ? `|${branch}` : ""}`;
@@ -47,7 +55,6 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
   useEffect(() => {
     const controller = new AbortController();
     setLoad({ key, cache });
-    setFilters(NO_ACTIVITY_FILTERS);
     for (const section of ["summary", "lines"] as const) {
       readAccountActivity(cache, { account: target.code, mode, from, to, ...(branch ? { branch } : {}) }, section, controller.signal)
         .then(data => { if (!controller.signal.aborted) setLoad(previous => previous?.key === key ? { ...previous, [section]: data } : previous); })
@@ -61,7 +68,8 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
   const lines = listed?.lines ?? [];
   const data = useMemo(() => current?.summary ? { ...current.summary, lines, truncated: listed?.truncated ?? true } : null, [current?.summary, listed]);
   const summary = useMemo(() => data ? summarizeActivity(data) : null, [data]);
-  const visible = useMemo(() => filterActivityLines(lines, filters), [listed, filters]);
+  const visible = useMemo(() => filterActivityLines(listed?.lines ?? [], filters), [listed, filters]);
+  const totals = lineTotals(visible);
   const filtered = activityFiltered(filters);
   const index = accounts.findIndex(account => account.code === target.code);
   const previousAccount = index > 0 ? accounts[index - 1] : null;
@@ -69,7 +77,31 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
   const title = data ? `${data.account.code} ${data.account.name}` : target.label;
   const lineMonths = rangeMonths(range.from, range.to);
   const offsetOptions = [...new Map(lines.map(line => [offsetKey(line), offsetLabel(line)])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const set = (patch: Partial<ActivityFilters>) => setFilters(previous => ({ ...previous, ...patch }));
+  const set = (patch: Partial<ActivityFilters>) => {
+    const next = { ...filters, ...patch };
+    update({ detailQuery: next.query, detailMonth: next.month, detailOffset: next.offset, detailSide: next.side === "all" ? null : next.side }, true);
+  };
+
+  const exportView = () => {
+    const context = [
+      target.context ?? "Account activity",
+      `${from} to ${to} | ${branchLabel(branch)} | USD`,
+      [filters.query && `Search - ${filters.query.trim()}`, filters.month && `Month - ${filters.month}`,
+        filters.offset && `Offset - ${offsetOptions.find(([value]) => value === filters.offset)?.[1] ?? filters.offset}`,
+        filters.side !== "all" && `Side - ${filters.side}`].filter(Boolean).join(" | ") || "All activity in selected period",
+      ...(data ? [`Visible net - ${money(naturalNet(totals.debit, totals.credit, data.account.normalBalance))}`] : []),
+      ...(listed?.truncated ? [`Export covers ${visible.length} matching rows from the first ${lines.length} loaded lines.`] : []),
+    ];
+    downloadTableExcel(title, context, [
+      { label: "Entry #", width: 12 }, { label: "Source record name", width: 52 },
+      { label: "Debit", width: 16, currency: true }, { label: "Credit", width: 16, currency: true },
+      { label: "Client", width: 28 }, { label: "Vendor", width: 28 }, { label: "Reference #", width: 20 },
+      { label: "Date", width: 14 }, { label: "Audit link", width: 56 },
+    ], visible.map(line => [
+      formatJournalNumber(line.entry, line.isReversal), line.sourceRecordName, line.debit / 100, line.credit / 100,
+      line.clientNames?.join(", "), line.vendorNames?.join(", "), line.referenceNumber, line.date, safeAuditLink(line.auditLink),
+    ]), [["Visible totals", null, totals.debit / 100, totals.credit / 100]]);
+  };
 
   return (
     <DetailDrawer titleId={`${id}-title`} descriptionId={`${id}-range`} className="account-drawer" onClose={onClose}>
@@ -79,6 +111,7 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
             <h2 id={`${id}-title`}>{title}</h2>
             <p id={`${id}-range`} className="drill-range">{formatDate(range.from)} – {formatDate(range.to)}</p>
           </div>
+          <DrawerExportButton disabled={!listed} onClick={exportView} />
           {accounts.length > 1 && <>
             <button type="button" className="drill-icon-button" aria-label={previousAccount ? `Previous account: ${previousAccount.label}` : "No previous account"} disabled={!previousAccount} onClick={() => previousAccount && onSelect(previousAccount)}><Icon path="M18 15l-6-6-6 6" /></button>
             <button type="button" className="drill-icon-button" aria-label={nextAccount ? `Next account: ${nextAccount.label}` : "No next account"} disabled={!nextAccount} onClick={() => nextAccount && onSelect(nextAccount)}><Icon path="M6 9l6 6 6-6" /></button>
@@ -107,7 +140,7 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
           </section>
 
             <FilterBar className="drill-filters" role="search" label="Filter ledger lines">
-              <SearchField label="Search lines" placeholder="Entry, name or reference" value={filters.query} onChange={query => set({ query })} />
+              <SearchField label="Search lines" placeholder="Entry, name or reference" value={search} maxLength={200} onChange={setSearch} onBlur={() => set({ query: search })} />
               <SearchableSelect label="Month" value={filters.month} onChange={value => set({ month: value })} options={[{ value: "", label: "All months" }, ...lineMonths.map(month => ({ value: month.key, label: month.name }))]} className="drill-filter-field" />
               <SearchableSelect label="Offsetting account" value={filters.offset} onChange={value => set({ offset: value })} options={[{ value: "", label: "All offsetting accounts" }, ...offsetOptions.map(([value, label]) => ({ value, label }))]} disabled={!listed} className="drill-filter-field" />
               <SearchableSelect label="Entry side" value={filters.side} options={[{ value: "all", label: "All entries" }, { value: "debit", label: "Debits" }, { value: "credit", label: "Credits" }]} onChange={side => set({ side: side as ActivityFilters["side"] })} className="drill-filter-field" />
@@ -116,7 +149,7 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
           {current?.linesError ? <LoadError label="Ledger lines" onRetry={() => setAttempt(value => value + 1)} /> : !listed ? <section className="drill-lines drill-lines-loading" role="status" aria-label="Loading ledger lines" aria-busy="true"><span className="report-spinner" aria-hidden="true" /><span>Loading ledger lines...</span></section> : <>
             <div className="drill-status" role="status">
               <span><strong>{visible.length} of {lines.length}{listed.truncated ? "+" : ""} lines</strong>{filtered ? " match the filters" : ""}</span>
-              {filtered && <button type="button" className="drill-link-button" onClick={() => setFilters(NO_ACTIVITY_FILTERS)}>Clear filters</button>}
+              {filtered && <button type="button" className="drill-link-button" onClick={() => { setSearch(""); set({ query: "", month: "", offset: "", side: "all" }); }}>Clear filters</button>}
             </div>
 
             <div className="drill-lines" role="region" aria-label="Account ledger lines">

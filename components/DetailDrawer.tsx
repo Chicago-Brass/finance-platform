@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { ReportIcon } from "./ReportIcons";
 import "./account-drawer.css";
 
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])";
@@ -29,4 +30,10 @@ export function DetailDrawer({ titleId, descriptionId, className = "", onClose, 
     <div className="drill-scrim" aria-hidden="true" onPointerDown={onClose} />
     <aside ref={panel} className={`drill-drawer ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={keyDown}>{children}</aside>
   </div>;
+}
+
+export function DrawerExportButton({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
+  return <button type="button" className="btn btn-quiet drill-export" disabled={disabled} onClick={onClick}>
+    <ReportIcon name="excel" />Export Current View
+  </button>;
 }

@@ -19,6 +19,7 @@ function appHarness(){
     './LedgerWorkspaces':{TrialBalanceWorkspace:Trial,GeneralLedgerWorkspace:Ledger,PostingRulesWorkspace:Rules},
     './ProgressWorkspace':{ProgressWorkspace:Progress},
     './PeriodManagement':{PeriodManagement:Periods},
+    './ExpenseIssues':{ExpenseIssues:()=>null},
   };
   const cache=new Map();
   function load(file){
@@ -30,7 +31,8 @@ function appHarness(){
     cache.set(file,module.exports);return module.exports;
   }
   const App=load(path.join(__dirname,'ReportApplication.tsx')).ReportApplication;
-  return {calls,Income,Balance,Trial,Ledger,Rules,Progress,Periods,render(route,params=''){
+  const useDrawerUrl=load(path.join(__dirname,'useDrawerUrl.ts')).useDrawerUrl;
+  return {calls,useDrawerUrl,Income,Balance,Trial,Ledger,Rules,Progress,Periods,render(route,params=''){
     pathname=route;search=new URLSearchParams(params);
     const shell=App({children:'account page'});
     return typeof shell==='string'?{shell}: {shell,workspace:shell.type(shell.props)};
@@ -94,4 +96,21 @@ test('Exact journal deep links reach the drawer without becoming a fuzzy Ledger 
   assert.equal(ledger.workspace.type,ui.Ledger);assert.equal(ledger.workspace.props.entryNumber,93);
   assert.equal(ledger.workspace.props.options.query,'');
   assert(ui.calls.filter(Boolean).every(url=>!url.includes('entry=93')&&!url.includes('q=93')),'entry selection cannot pollute table/cache filters');
+});
+
+test('Drawer URLs add a history entry, retain report filters and clear detail context independently',()=>{
+  const old=global.window, calls=[];
+  const location=new URL('https://finance.example/balance-sheet?asof=2026-12-01&branch=Chicago');
+  const change=(method,href)=>{calls.push(method);location.href=new URL(href,location).href;};
+  global.window={location,history:{pushState:(_state,_title,href)=>change('push',href),replaceState:(_state,_title,href)=>change('replace',href)}};
+  try {
+    const {update}=appHarness().useDrawerUrl();
+    update({detailAccount:'221.100'});
+    assert.equal(location.searchParams.get('detailAccount'),'221.100');
+    update({detailSide:'credit'},true);
+    assert.equal(location.searchParams.get('detailSide'),'credit');
+    update({detailAccount:null,detailSide:null},true);
+    assert.equal(location.search,'?asof=2026-12-01&branch=Chicago');
+    assert.deepEqual(calls,['push','replace','replace']);
+  } finally {global.window=old;}
 });

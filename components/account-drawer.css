@@ -23,6 +23,11 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 @media (prefers-reduced-motion: reduce) { .drill-drawer, .drill-scrim { animation: none; } }
 
 .drill-header { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 16px 20px 14px; border-bottom: 1px solid var(--rule); }
+.drill-export { flex: none; white-space: nowrap; }
+@media (max-width: 520px) {
+  .drill-header:has(.drill-export) { flex-wrap: wrap; }
+  .drill-header:has(.drill-export) .drill-heading { flex-basis: 100%; }
+}
 .drill-heading { flex: 1; min-width: 0; }
 .drill-eyebrow { margin: 0; color: var(--ink-2); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
 .drill-heading h2 { margin: 2px 0 0; color: var(--navy); font-size: 18px; line-height: 22px; overflow-wrap: anywhere; }
