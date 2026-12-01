@@ -5,7 +5,7 @@ import type { JournalEntry } from "@/lib/reports/journal-entry";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
-import { moneyTotal, safeAuditLink } from "./ledger-table-utils";
+import { journalLedgerUrl, moneyTotal, safeAuditLink } from "./ledger-table-utils";
 import { AccountPill } from "./AccountPill";
 import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import { useReportQuery } from "./ReportData";
@@ -68,9 +68,12 @@ export function exportJournalEntry(entry: JournalEntry) {
     [
       { label: "Account", width: 42 }, { label: "Debit", width: 16, currency: true },
       { label: "Credit", width: 16, currency: true }, { label: "Branch", width: 17 },
-      { label: "Notes", width: 36 }, { label: "Audit link", width: 16, auditLink: true },
+      { label: "Notes", width: 36 }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
+      { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
     ],
-    entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit), Number(line.credit), line.branch || "No branch", line.notes, safeAuditLink(line.audit_link)]),
+    entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit),
+      Number(line.credit), line.branch || "No branch", line.notes, safeAuditLink(line.audit_link),
+      journalLedgerUrl(entry.entry_number, entry.entry_date)]),
     [["Entry totals", moneyTotal(entry.lines.map(line => line.debit)), moneyTotal(entry.lines.map(line => line.credit))]],
   );
 }

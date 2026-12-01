@@ -157,4 +157,5 @@ after reload or navigation.
 uses the filtered rows, lists active filters and totals those rows. The workbook calls out
 the existing account line limit when the list is truncated. Journal exports use the selected
 journal's lines. Maintenance exports use the selected activity tab and journal page. Each
-export has fixed columns. Empty fields remain blank, and audit URLs use an Open source hyperlink.
+export has fixed columns. Empty fields remain blank. Journal rows use short Airtable and Ledger
+hyperlinks, with Ledger links pointing to the environment the export came from.
