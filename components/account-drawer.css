@@ -18,16 +18,23 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 @keyframes drill-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .drill-drawer, .drill-scrim { animation: none; } }
 
-.drill-header { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 16px 20px 14px; border-bottom: 1px solid var(--rule); }
+.drill-header { flex: none; display: flex; align-items: center; gap: 8px; padding: 16px 20px 14px; border-bottom: 1px solid var(--rule); }
 .drill-export { flex: none; white-space: nowrap; }
+.drill-export-error { margin: 0; padding: 8px 20px; color: #a12c29; font-size: 12px; }
+.drill-header .journal-reverse-button { flex: none; width: auto; }
 @media (max-width: 520px) {
-  .drill-header:has(.drill-export) { flex-wrap: wrap; }
-  .drill-header:has(.drill-export) .drill-heading { flex-basis: 100%; }
+  .reports-shell .drill-header .drill-export { width: 32px; min-height: 32px; padding: 0; gap: 0; font-size: 0; }
+}
+@media (max-width: 600px) {
+  .journal-drawer .drill-header { flex-wrap: wrap; }
+  .journal-drawer .drill-heading { flex-basis: 100%; }
+  .journal-drawer .drill-header .drill-export { margin-left: auto; }
 }
 .drill-heading { flex: 1; min-width: 0; }
 .drill-eyebrow { margin: 0; color: var(--ink-2); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
-.drill-heading h2 { margin: 2px 0 0; color: var(--navy); font-size: 18px; line-height: 22px; overflow-wrap: anywhere; }
-.drill-range { margin: 2px 0 0; color: var(--ink-2); font-size: 12px; }
+.drill-heading h2 { margin: 2px 0 0; color: var(--navy); font-size: 18px; line-height: 22px; }
+.drill-heading :is(.drill-eyebrow, h2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drill-heading .progress-drawer-status { flex-wrap: nowrap; overflow: hidden; }
 .drill-icon-button { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--rule); border-radius: var(--control-radius); background: white; color: var(--navy); cursor: pointer; }
 .drill-icon-button:hover:not(:disabled) { border-color: var(--steel); }
 .drill-icon-button:disabled { opacity: 0.4; cursor: default; }

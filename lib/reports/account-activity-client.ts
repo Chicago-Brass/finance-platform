@@ -1,4 +1,4 @@
-import type { AccountActivityParts, DrillRange } from "./account-activity";
+import type { AccountActivityLine, AccountActivityParts, DrillRange } from "./account-activity";
 
 export type AccountActivityCache = Map<string, AccountActivityParts[keyof AccountActivityParts]>;
 
@@ -15,4 +15,27 @@ export async function readAccountActivity<K extends keyof AccountActivityParts>(
   const data: AccountActivityParts[K] = await response.json();
   if (!signal.aborted) cache.set(key, data);
   return data;
+}
+
+
+/** Read each page separately to stay within the web host's response size limit. */
+export async function readAccountActivityExport(input: DrillRange & { account: string }, signal: AbortSignal) {
+  const { branch, ...range } = input;
+  const params = new URLSearchParams({ ...range, ...(branch ? { branch } : {}), section: "export" });
+  const rows: AccountActivityLine[] = [];
+  const seen = new Set<string>();
+  for (let page = 1; ; page++) {
+    params.set("page", String(page));
+    const response = await fetch(`/api/reports/account-activity?${params}`, { signal, cache: "no-store" });
+    if (!response.ok) throw new Error("Account export could not be loaded.");
+    const { lines, truncated }: AccountActivityParts["lines"] = await response.json();
+    for (const line of lines) {
+      if (seen.has(line.id)) throw new Error("Account activity changed during export.");
+      seen.add(line.id);
+      rows.push(line);
+    }
+    if (!truncated) break;
+    if (!lines.length) throw new Error("Account export page was empty.");
+  }
+  return rows.sort((a, b) => b.date.localeCompare(a.date) || b.entry - a.entry || a.lineNo - b.lineNo);
 }

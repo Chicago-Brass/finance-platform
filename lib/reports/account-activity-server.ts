@@ -3,7 +3,7 @@ import { ledgerAccountParam } from "@/components/ledger-table-utils";
 import { cleanDate } from "@/lib/dates";
 import { dayBefore, naturalNet, shiftYears, toActivityLine } from "./account-activity";
 import type { AccountActivityLines, AccountActivitySummary, DrillRange } from "./account-activity";
-import { getAccountLedgerPage, getLedgerPartyDetails, getTrialBalances, type LedgerRow } from "./ledger";
+import { getAccountLedgerPage, getGeneralLedger, getLedgerPartyDetails, getTrialBalances, type LedgerRow } from "./ledger";
 import { cents } from "./report-utils";
 
 export type AccountActivityInput = DrillRange & { account: string };
@@ -48,6 +48,18 @@ export async function getAccountActivityLines({ account, from, to, branch }: Acc
     truncated = result.hasNext;
     if (!truncated) break;
   }
-  const details = rows.length ? await getLedgerPartyDetails(rows.map(row => row.entry_number)) : undefined;
-  return { lines: rows.map(row => toActivityLine(row, details?.get(row.entry_number))), truncated };
+  return { lines: await enrichLines(rows), truncated };
+}
+
+
+/** Export pages use the General Ledger read, which has no four-page limit. */
+export async function getAccountActivityExportPage({ account, from, to, branch }: AccountActivityInput, page: number): Promise<AccountActivityLines> {
+  const result = await getGeneralLedger(from, to, page, { account, branch }, 500);
+  return { lines: await enrichLines(result.rows), truncated: result.hasNext };
+}
+
+async function enrichLines(rows: LedgerRow[]) {
+  if (!rows.length) return [];
+  const details = await getLedgerPartyDetails(rows.map(row => row.entry_number));
+  return rows.map(row => toActivityLine(row, details.get(row.entry_number)));
 }

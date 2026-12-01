@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
-import { readAccountActivity } from "@/lib/reports/account-activity-client";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { readAccountActivity, readAccountActivityExport } from "@/lib/reports/account-activity-client";
 import type { AccountActivityCache } from "@/lib/reports/account-activity-client";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { activityFiltered, dayBefore, filterActivityLines, lineTotals, naturalNet, offsetKey, offsetLabel, rangeMonths, summarizeActivity } from "@/lib/reports/account-activity";
@@ -82,43 +82,68 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
     update({ detailQuery: next.query, detailMonth: next.month, detailOffset: next.offset, detailSide: next.side === "all" ? null : next.side }, true);
   };
 
-  const exportView = () => {
-    const context = [
-      target.context ?? "Account activity",
-      `${from} to ${to} | ${branchLabel(branch)} | USD`,
-      [filters.query && `Search - ${filters.query.trim()}`, filters.month && `Month - ${filters.month}`,
-        filters.offset && `Offset - ${offsetOptions.find(([value]) => value === filters.offset)?.[1] ?? filters.offset}`,
-        filters.side !== "all" && `Side - ${filters.side}`].filter(Boolean).join(" | ") || "All activity in selected period",
-      ...(data ? [`Visible net - ${money(naturalNet(totals.debit, totals.credit, data.account.normalBalance))}`] : []),
-      ...(listed?.truncated ? [`Export covers ${visible.length} matching rows from the first ${lines.length} loaded lines.`] : []),
-    ];
-    downloadTableExcel(title, context, [
-      { label: "Entry #", width: 12 }, { label: "Source record name", width: 46, wrap: true },
-      { label: "Debit", width: 16, currency: true }, { label: "Credit", width: 16, currency: true },
-      { label: "Client", width: 24, wrap: true }, { label: "Vendor", width: 24, wrap: true }, { label: "Reference #", width: 20 },
-      { label: "Date", width: 16, date: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
-      { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
-    ], visible.map(line => [
-      formatJournalNumber(line.entry, line.isReversal), line.sourceRecordName, line.debit / 100, line.credit / 100,
-      line.clientNames?.join(", "), line.vendorNames?.join(", "), line.referenceNumber, line.date, safeAuditLink(line.auditLink), journalLedgerUrl(line.entry, line.date),
-    ]), [["Visible totals", null, totals.debit / 100, totals.credit / 100]]);
+  const exportRequest = useRef<AbortController | null>(null);
+  const [exportState, setExportState] = useState<"idle" | "loading" | "error">("idle");
+  useEffect(() => {
+    setExportState("idle");
+    return () => {
+      exportRequest.current?.abort();
+      exportRequest.current = null;
+    };
+  }, [key, cache]);
+
+  const exportView = async () => {
+    if (!listed || exportRequest.current) return;
+    const request = new AbortController();
+    exportRequest.current = request;
+    setExportState("loading");
+    try {
+      const exported = listed.truncated
+        ? filterActivityLines(await readAccountActivityExport({ account: target.code, mode, from, to, branch }, request.signal), filters)
+        : visible;
+      if (request.signal.aborted) return;
+      const exportTotals = lineTotals(exported);
+      const context = [
+        target.context ?? "Account activity",
+        `${from} to ${to} | ${branchLabel(branch)} | USD`,
+        [filters.query && `Search - ${filters.query.trim()}`, filters.month && `Month - ${filters.month}`,
+          filters.offset && `Offset - ${offsetOptions.find(([value]) => value === filters.offset)?.[1] ?? filters.offset}`,
+          filters.side !== "all" && `Side - ${filters.side}`].filter(Boolean).join(" | ") || "All activity in selected period",
+        ...(data ? [`Net activity - ${money(naturalNet(exportTotals.debit, exportTotals.credit, data.account.normalBalance))}`] : []),
+      ];
+      downloadTableExcel(title, context, [
+        { label: "Entry #", width: 12 }, { label: "Source record name", width: 46, wrap: true },
+        { label: "Debit", width: 16, currency: true }, { label: "Credit", width: 16, currency: true },
+        { label: "Client", width: 24, wrap: true }, { label: "Vendor", width: 24, wrap: true }, { label: "Reference #", width: 20 },
+        { label: "Date", width: 16, date: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
+        { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
+      ], exported.map(line => [
+        formatJournalNumber(line.entry, line.isReversal), line.sourceRecordName, line.debit / 100, line.credit / 100,
+        line.clientNames?.join(", "), line.vendorNames?.join(", "), line.referenceNumber, line.date, safeAuditLink(line.auditLink), journalLedgerUrl(line.entry, line.date),
+      ]), [["Total", null, exportTotals.debit / 100, exportTotals.credit / 100]]);
+      setExportState("idle");
+    } catch {
+      if (!request.signal.aborted) setExportState("error");
+    } finally {
+      if (exportRequest.current === request) exportRequest.current = null;
+    }
   };
 
   return (
-    <DetailDrawer titleId={`${id}-title`} descriptionId={`${id}-range`} className="account-drawer" onClose={onClose}>
+    <DetailDrawer titleId={`${id}-title`} className="account-drawer" onClose={onClose}>
         <header className="drill-header">
           <div className="drill-heading">
             {target.context && <p className="drill-eyebrow">{target.context}</p>}
-            <h2 id={`${id}-title`}>{title}</h2>
-            <p id={`${id}-range`} className="drill-range">{formatDate(range.from)} – {formatDate(range.to)}</p>
+            <h2 id={`${id}-title`} title={title}>{title}</h2>
           </div>
-          <DrawerExportButton disabled={!listed} onClick={exportView} />
+          <DrawerExportButton disabled={!listed || exportState === "loading"} exporting={exportState === "loading"} onClick={exportView} />
           {accounts.length > 1 && <>
             <button type="button" className="drill-icon-button" aria-label={previousAccount ? `Previous account: ${previousAccount.label}` : "No previous account"} disabled={!previousAccount} onClick={() => previousAccount && onSelect(previousAccount)}><Icon path="M18 15l-6-6-6 6" /></button>
             <button type="button" className="drill-icon-button" aria-label={nextAccount ? `Next account: ${nextAccount.label}` : "No next account"} disabled={!nextAccount} onClick={() => nextAccount && onSelect(nextAccount)}><Icon path="M6 9l6 6 6-6" /></button>
           </>}
           <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close account details" onClick={onClose}><Icon path="M6 6l12 12M18 6L6 18" /></button>
         </header>
+        {exportState === "error" && <p className="drill-export-error" role="alert">The export could not be downloaded. Try exporting again.</p>}
 
         <section className="drill-analytics" aria-label="Account summary" tabIndex={0} aria-busy={!data && !current?.summaryError}>
           {current?.summaryError ? <LoadError label="Account totals" onRetry={() => setAttempt(value => value + 1)} /> : data && summary ? <>
