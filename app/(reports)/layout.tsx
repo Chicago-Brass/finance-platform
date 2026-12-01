@@ -1,7 +1,7 @@
 import { reportUser } from "@/lib/reports/report-session";
 import { DismissibleMenu } from "@/components/DismissibleMenu";
 import { NavLinks } from "@/components/NavLinks";
-import { RefreshDataButton, ReportContent, ReportNavigationProvider, UpdateLedgerButton } from "@/components/ReportNavigation";
+import { ReportContent, ReportNavigationProvider, SyncLedgerButton } from "@/components/ReportNavigation";
 import { LOGO_HEIGHT, LOGO_WIDTH } from "@/lib/reports/logo";
 import { ReportDataProvider } from "@/components/ReportData";
 import { ReportApplication } from "@/components/ReportApplication";
@@ -27,8 +27,7 @@ export default async function ReportsLayout({ children }: { children: React.Reac
           </div>
           <NavLinks maintenance={maintenance} />
           <div className="ledger-actions">
-            <RefreshDataButton />
-            {user && process.env.LEDGER_WEBHOOK_SECRET && new URL(supabaseConfig().url).hostname === "inzobaubbikyiekcfarj.supabase.co" && <UpdateLedgerButton />}
+            {user && process.env.LEDGER_WEBHOOK_SECRET && new URL(supabaseConfig().url).hostname === "inzobaubbikyiekcfarj.supabase.co" && <SyncLedgerButton />}
           </div>
           <DismissibleMenu className="account-menu">
             <summary className="account-trigger" aria-label="Account menu"><span className="account-avatar" aria-hidden="true">{initials}</span><span aria-hidden="true">▾</span></summary>

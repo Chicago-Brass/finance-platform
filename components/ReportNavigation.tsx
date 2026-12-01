@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Component, createContext, useContext, useMemo, useState, useTransition } from "react";
+import { Component, createContext, useContext, useMemo, useRef, useState, useTransition } from "react";
 import type { AnchorHTMLAttributes, FormHTMLAttributes, ReactNode } from "react";
 import { ReportIcon } from "./ReportIcons";
 import { REPORT_PATHS } from "@/lib/reports/report-routes";
@@ -53,21 +53,16 @@ export function useReportPending() {
   return useContext(Navigation)?.pending ?? false;
 }
 
-export function RefreshDataButton() {
+export function SyncLedgerButton() {
   const navigation = useContext(Navigation);
-  const pending = useReportFetching() || navigation?.pending;
-  return <button type="button" className="btn btn-quiet refresh-data" onClick={() => navigation?.refresh()} disabled={pending} title="Load the latest posted ledger data"><ReportIcon name="refresh" className={pending ? "is-spinning" : ""} /><span className="refresh-data-label">Refresh data</span></button>;
-}
-
-export function UpdateLedgerButton() {
-  const navigation = useContext(Navigation);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
 
-  async function updateLedger() {
+  async function syncLedger() {
     setPending(true);
-    setMessage("Updating the ledger…");
+    setMessage("Starting ledger sync…");
     setFailed(false);
     let runKey: string | undefined;
     try {
@@ -78,19 +73,19 @@ export function UpdateLedgerButton() {
           body: JSON.stringify({ runKey }),
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "The ledger update could not be confirmed.");
+        if (!response.ok) throw new Error(result.error || "The ledger sync could not be confirmed.");
         runKey = result.runKey;
         if (result.done) {
           const posted = result.posted === 1 ? "1 journal posted" : `${result.posted} journals posted`;
-          setMessage(result.errors ? `${posted}. ${result.errors} failed. See Progress.` : posted + ".");
+          setMessage(result.errors ? `${posted}. ${result.errors} failed. See Maintenance.` : result.posted ? posted + "." : "Ledger is up to date.");
           setFailed(result.errors > 0);
           break;
         }
-        setMessage("Ledger update in progress…");
+        setMessage("Ledger sync in progress…");
         if (result.busy) await new Promise(resolve => setTimeout(resolve, 5_000));
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The ledger update could not be confirmed.");
+      setMessage(error instanceof Error ? error.message : "The ledger sync could not be confirmed.");
       setFailed(true);
     } finally {
       setPending(false);
@@ -99,9 +94,19 @@ export function UpdateLedgerButton() {
   }
 
   return <div className="ledger-update">
-    <button type="button" className="btn btn-quiet refresh-data" disabled={pending} onClick={updateLedger}>
-      <ReportIcon name="refresh" className={pending ? "is-spinning" : ""} />Update Ledger
+    <button type="button" className="btn btn-quiet ledger-sync-button" disabled={pending}
+      aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
+      <ReportIcon name="refresh" className={pending ? "is-spinning" : ""} />
+      {pending ? "Syncing…" : "Sync Ledger"}
     </button>
+    <dialog ref={dialog} className="ledger-sync-dialog" aria-labelledby="ledger-sync-title" aria-describedby="ledger-sync-description">
+      <h2 id="ledger-sync-title">Run ledger sync?</h2>
+      <p id="ledger-sync-description">This will post eligible Airtable records to the production ledger. It uses the same rules and date range as the nightly sync and skips records already posted.</p>
+      <div className="ledger-sync-dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button type="button" className="btn btn-primary" onClick={() => { dialog.current?.close(); void syncLedger(); }}>Run sync</button>
+      </div>
+    </dialog>
     <span role={failed ? "alert" : "status"} className={message ? "ledger-update-status" : "sr-only"}>{message}</span>
   </div>;
 }

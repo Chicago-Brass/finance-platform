@@ -10,7 +10,7 @@ const dashboardKey = /^scheduled:dashboard:(\d{4}-\d{2}-\d{2}):[0-9a-f-]{36}$/;
 export async function POST(request: Request) {
   const json = (body: object, status = 200) => Response.json(body, { status, headers });
   if (request.headers.get("origin") !== new URL(request.url).origin) {
-    return json({ error: "Use this site's Update Ledger button." }, 403);
+    return json({ error: "Use this site's Sync Ledger button." }, 403);
   }
   try { await reportUser(); }
   catch { return json({ error: "Sign in to update the ledger." }, 401); }
@@ -50,10 +50,10 @@ export async function POST(request: Request) {
     }
     if (!response.ok || typeof result.done !== "boolean" || result.runKey !== runKey ||
         !Number.isInteger(result.stats?.posted) || !Number.isInteger(result.stats?.errors)) {
-      return json({ error: "The ledger update could not be confirmed. Check Progress before trying again." }, 503);
+      return json({ error: "The ledger update could not be confirmed. Check Maintenance before trying again." }, 503);
     }
     return json({ runKey, done: result.done, posted: result.stats.posted, errors: result.stats.errors }, result.done ? 200 : 202);
   } catch {
-    return json({ error: "The ledger update could not be confirmed. Check Progress before trying again." }, 503);
+    return json({ error: "The ledger update could not be confirmed. Check Maintenance before trying again." }, 503);
   }
 }
