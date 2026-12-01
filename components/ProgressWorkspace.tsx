@@ -154,8 +154,8 @@ function RuleDrawer({ code, range, controls, onClose }: { code: string; range: R
     const context = [data.rule.name, `${range.from ?? "Earliest date"} to ${range.to ?? "Latest date"}`];
     if (tab === "journals") {
       downloadTableExcel(`${data.rule.displayCode} Journals`, [...context, `Journal page ${data.page}`], [
-        { label: "Entry #", width: 12 }, { label: "Date", width: 14 }, { label: "Description", width: 48 },
-        { label: "Account", width: 35 }, { label: "Debit", width: 16, currency: true },
+        { label: "Entry #", width: 12 }, { label: "Date", width: 16, date: true }, { label: "Description", width: 48, wrap: true },
+        { label: "Account", width: 35, wrap: true }, { label: "Debit", width: 16, currency: true },
         { label: "Credit", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
         { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
       ], data.journals.flatMap(journal => journal.lines.map(line => [
@@ -166,7 +166,7 @@ function RuleDrawer({ code, range, controls, onClose }: { code: string; range: R
     } else {
       downloadTableExcel(`${data.rule.displayCode} Attempts`, [...context, `Latest ${data.attempts.length} attempts`], [
         { label: "Date and time", width: 27 }, { label: "Outcome", width: 16 }, { label: "Source record", width: 24 },
-        { label: "Error", width: 58 }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
+        { label: "Error", width: 58, wrap: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
       ], data.attempts.map(attempt => [timestamp(attempt.occurredAt), attempt.outcome, attempt.sourceRecordId, attempt.error, safeAuditLink(attempt.auditLink)]));
     }
   };

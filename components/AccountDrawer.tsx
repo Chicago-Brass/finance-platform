@@ -93,10 +93,10 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
       ...(listed?.truncated ? [`Export covers ${visible.length} matching rows from the first ${lines.length} loaded lines.`] : []),
     ];
     downloadTableExcel(title, context, [
-      { label: "Entry #", width: 12 }, { label: "Source record name", width: 52 },
+      { label: "Entry #", width: 12 }, { label: "Source record name", width: 46, wrap: true },
       { label: "Debit", width: 16, currency: true }, { label: "Credit", width: 16, currency: true },
-      { label: "Client", width: 28 }, { label: "Vendor", width: 28 }, { label: "Reference #", width: 20 },
-      { label: "Date", width: 14 }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
+      { label: "Client", width: 24, wrap: true }, { label: "Vendor", width: 24, wrap: true }, { label: "Reference #", width: 20 },
+      { label: "Date", width: 16, date: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
       { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
     ], visible.map(line => [
       formatJournalNumber(line.entry, line.isReversal), line.sourceRecordName, line.debit / 100, line.credit / 100,

@@ -65,7 +65,7 @@ export function exportJournalEntry(entry: JournalEntry) {
     `Journal entry ${formatJournalNumber(entry.entry_number, !!entry.reverses_entry_id)}`,
     [entry.entry_date, entry.description, entry.rule_code ?? ""].filter(Boolean),
     [
-      { label: "Account", width: 42 }, { label: "Debit", width: 16, currency: true },
+      { label: "Account", width: 42, wrap: true }, { label: "Debit", width: 16, currency: true },
       { label: "Credit", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
       { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
     ],
