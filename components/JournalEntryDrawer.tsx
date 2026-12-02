@@ -78,7 +78,7 @@ export function exportJournalEntry(entry: JournalEntry) {
   );
 }
 
-export function JournalEntryDrawer({ entryNumber, selectedLineId, onClose }: { entryNumber: number; selectedLineId?: string; onClose: () => void }) {
+export function JournalEntryDrawer({ entryNumber, selectedLineId, linkedInvoices, onClose }: { entryNumber: number; selectedLineId?: string; linkedInvoices?: string[]; onClose: () => void }) {
   const id = useId();
   const url = `/api/reports/journal-entry?entry=${entryNumber}`;
   const query = useReportQuery<JournalEntry & { canReverse?: boolean }>(url);
@@ -130,6 +130,10 @@ export function JournalEntryDrawer({ entryNumber, selectedLineId, onClose }: { e
       </div>
     </dialog>
     <div className="journal-content" aria-busy={query.pending}>
+      {!!linkedInvoices?.length && <section className="journal-section" aria-label="Linked invoices">
+        <h3>Linked invoices</h3>
+        <ul>{linkedInvoices.map((href, index) => <li key={href}><a href={href} target="_blank" rel="noreferrer">Open invoice {index + 1} in Airtable</a></li>)}</ul>
+      </section>}
       <ReportDataBoundary resetKey={entryNumber}>
         {query.pending ? <div className="drill-state drill-loading" role="status"><span className="report-spinner" aria-hidden="true" />Loading journal entry...</div> : query.error || !query.data ? <div className="drill-state" role="alert"><p>Journal entry could not be loaded.</p><button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></div> : <JournalEntryDetails entry={query.data} selectedLineId={selectedLineId} />}
       </ReportDataBoundary>

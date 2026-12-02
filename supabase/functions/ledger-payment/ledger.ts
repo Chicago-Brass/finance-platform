@@ -60,6 +60,7 @@ export interface LedgerPaymentEvent {
   customerSettlement?: CustomerSettlement;
   repostId?: string;
   paymentName?: string;
+  vendorType?: string;
   referenceNumber?: string;
   paymentAmount?: string | null;
   paymentAccount?: AccountReference | null;
@@ -106,6 +107,7 @@ interface JournalHeader {
   posting_cycle?: string | null;
   external_ref: string | null;
   source_record_name?: string | null;
+  vendor_type?: string | null;
   client_names?: string[] | null;
   vendor_names?: string[] | null;
   reference_number?: string | null;
@@ -265,6 +267,7 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
         source_record_name: source.recordName === source.recordId ? null : displayText(source.recordName),
         client_names: displayNames(category.display?.clientNames),
         vendor_names: displayNames(category.display?.vendorNames),
+        vendor_type: source.tableId === PAYMENT_TABLE ? displayText(event.vendorType) : null,
         reference_number: displayText(category.display?.referenceNumber ?? (source.tableId === PAYMENT_TABLE ? event.referenceNumber : null)),
       };
       if (existing) {
@@ -370,10 +373,10 @@ function resolveAccount(catalog: Catalog, reference: AccountReference | null | u
 
 async function createEntry(tx: TransactionSql, header: JournalHeader, lines: JournalLine[], status: "posted" | "pending"): Promise<string> {
   const [created] = await tx<{ id: string }[]>`insert into public.journal_entries
-    (entry_date, source_date, posting_request_id, rule_code, transaction_type, source_event_type, description, notes, audit_link, source_system, source_table, source_record_id, source_entry_key, posting_cycle, external_ref, source_record_name, client_names, vendor_names, reference_number)
+    (entry_date, source_date, posting_request_id, rule_code, transaction_type, source_event_type, description, notes, audit_link, source_system, source_table, source_record_id, source_entry_key, posting_cycle, external_ref, source_record_name, client_names, vendor_names, reference_number, vendor_type)
     values (${header.entry_date}::date, ${header.source_date ?? header.entry_date}::date, ${header.posting_request_id ?? null}::uuid, ${header.rule_code}, ${header.transaction_type}, ${header.source_event_type}, ${header.description}, ${header.notes}, ${header.audit_link},
       ${header.source_system}, ${header.source_table}, ${header.source_record_id}, ${header.source_entry_key}, ${header.posting_cycle ?? null}::uuid, ${header.external_ref},
-      ${header.source_record_name ?? null}, ${header.client_names ?? null}::text[], ${header.vendor_names ?? null}::text[], ${header.reference_number ?? null})
+      ${header.source_record_name ?? null}, ${header.client_names ?? null}::text[], ${header.vendor_names ?? null}::text[], ${header.reference_number ?? null}, ${header.vendor_type ?? null})
     returning id::text`;
   const rows = lines.map((line, index) => ({ entry_id: created.id, line_no: index + 1, ...line }));
   await tx`insert into public.journal_lines ${tx(rows, ...LINE_COLUMNS)}`;

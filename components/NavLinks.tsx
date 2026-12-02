@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/balance-sheet", label: "Balance Sheet" },
   { href: "/trial-balance", label: "Trial Balance" },
   { href: "/general-ledger", label: "General Ledger" },
+  { href: "/reconciliation", label: "Reconciliation" },
   { href: "/periods", label: "Periods" },
   { href: "/progress", label: "Progress" },
 ];

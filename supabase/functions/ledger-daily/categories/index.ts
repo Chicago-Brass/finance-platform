@@ -11,6 +11,8 @@ import type { LedgerPaymentEvent } from "../../ledger-payment/ledger.ts";
 import type { readCustomerBalance } from "../../_shared/customer-credit.ts";
 import { expectedPaymentRecordType } from "../rules/common.ts";
 
+const PAYMENT_VENDOR_TYPE = "fldJlmVZzUf5tuz0m";
+
 export function accountingDate(value: unknown): string {
   if (typeof value !== "string" || !value) throw new Error("The category's accounting date is missing.");
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
@@ -54,7 +56,7 @@ async function evaluateSourceCategory(modules: any, category: CategoryDefinition
       [identity]: source.id,
       ...(data.customerSettlement ? { customerSettlement: data.customerSettlement } : {}),
       ...(category.tableId === invoiceWorkerFields.TABLES.shipping ? { depositInvoiceAmountCents: data.depositInvoiceAmountCents } : {}),
-      ...(category.tableId === tables.payments ? { paymentName: source.name } : {}),
+      ...(category.tableId === tables.payments ? { paymentName: source.name, vendorType: source.text(PAYMENT_VENDOR_TYPE) } : {}),
       eventType: category.eventType, entryDate: accountingDate(data.entryDate),
       source: { tableId: category.tableId, recordId: source.id, recordName: source.name },
       referenceNumber: category.tableId === tables.payments ? source.text(expenseWorkerFields.PAYMENT_FIELDS.reference) : source.id,
@@ -68,6 +70,7 @@ async function evaluateSourceCategory(modules: any, category: CategoryDefinition
 
 export function sourceFields(category: CategoryDefinition): string[] {
   const control = POSTING_FIELDS[category.tableId as keyof typeof POSTING_FIELDS];
+  const metadata = category.tableId === expenseWorkerFields.TABLES.payments ? [PAYMENT_VENDOR_TYPE] : [];
   if (category.module === "manual") return Object.values(MANUAL_FIELDS);
   if (category.module === "expenses") {
     const fieldsByTable: Record<string, Readonly<Record<string, string>>> = {
@@ -79,14 +82,14 @@ export function sourceFields(category: CategoryDefinition): string[] {
     };
     const fields = fieldsByTable[category.tableId];
     if (!fields) throw new Error(`Unsupported Expense source table ${category.tableId}.`);
-    return [...new Set([...Object.values(fields), ...Object.values(control ?? {})])];
+    return [...new Set([...Object.values(fields), ...Object.values(control ?? {}), ...metadata])];
   }
   if (category.module === "invoice-entry") {
     const fields = category.tableId === invoiceWorkerFields.TABLES.invoices ? invoiceWorkerFields.INVOICE_FIELDS
       : category.tableId === invoiceWorkerFields.TABLES.payments ? invoiceWorkerFields.PAYMENT_FIELDS
       : category.tableId === invoiceWorkerFields.TABLES.shipping ? invoiceWorkerFields.SHIPPING_FIELDS : null;
     if (!fields) throw new Error(`Unsupported Invoice Entry source table ${category.tableId}.`);
-    return [...new Set([...Object.values(fields), ...Object.values(control ?? {})])];
+    return [...new Set([...Object.values(fields), ...Object.values(control ?? {}), ...metadata])];
   }
   if (category.module === "payments") {
     const fields = category.tableId === paymentWorkerFields.TABLES.invoices ? paymentWorkerFields.INVOICE_FIELDS
@@ -94,7 +97,7 @@ export function sourceFields(category: CategoryDefinition): string[] {
       : category.tableId === paymentWorkerFields.TABLES.lines ? paymentWorkerFields.LINE_FIELDS
       : category.tableId === LOAN_RECORDS.table ? LOAN_SOURCE_FIELDS : null;
     if (!fields) throw new Error(`Unsupported Payment source table ${category.tableId}.`);
-    return [...new Set([...Object.values(fields), ...Object.values(control ?? {})])];
+    return [...new Set([...Object.values(fields), ...Object.values(control ?? {}), ...metadata])];
   }
   throw new Error(`Unsupported category module ${category.module}.`);
 }

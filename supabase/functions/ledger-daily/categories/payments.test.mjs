@@ -25,7 +25,12 @@ for(const [code,type,vendor,accountCode,debit,credit,amount]of [
 });
 test('card purchase has only the chart filters, selected clearing account and full payment',async()=>{
  const f=fixture();f.invoice.fields[I.vendorTypeAP]={name:'AP - Product'};f.payment.fields[P.accounts]=links(f.account('231.101'));
- pair(await f.evaluate('PAY-08'),'211.100','231.101','-12.30');f.payment.fields[P.sent]=false;assert.equal(await f.evaluate('PAY-08'),null);
+ f.payment.fields.fldJlmVZzUf5tuz0m='AP - Product';
+ const packet=await f.evaluate('PAY-08');
+ pair(packet,'211.100','231.101','-12.30');
+ assert.equal(packet.vendorType,'AP - Product');
+ assert(sourceFields(CATEGORIES.find(c=>c.code==='PAY-08')).includes('fldJlmVZzUf5tuz0m'));
+ f.payment.fields[P.sent]=false;assert.equal(await f.evaluate('PAY-08'),null);
 });
 test('owner contributions post through the dedicated payment route, excluding both generic AR routes',async()=>{
  const f=fixture();f.invoice.fields[I.type]={name:'AR'};f.invoice.fields[I.accounts]=links(f.account('311.200'));
