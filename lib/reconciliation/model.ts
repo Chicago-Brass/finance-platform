@@ -1,6 +1,9 @@
 export type Account = { code: string; name: string; normal_balance: "debit" | "credit" };
 export type Line = {
   line_id: string;
+  group_key?: string;
+  rule_code?: string | null;
+  payment_record_id?: string | null;
   entry_number: number;
   entry_date: string;
   description: string;
@@ -50,6 +53,28 @@ export type ReconciliationOverview = {
 };
 export const historyPageSize = 25;
 
+export type ReconciliationGroup = { key: string; lines: Line[]; amount: number };
+
+export function groupReconciliationLines(lines: readonly Line[]): ReconciliationGroup[] {
+  const groups = new Map<string, ReconciliationGroup>();
+  for (const line of lines) {
+    const key = line.group_key ?? `line/${line.line_id}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, lines: [], amount: 0 };
+      groups.set(key, group);
+    }
+    group.lines.push(line);
+    group.amount += line.amount_cents;
+  }
+  return [...groups.values()];
+}
+
+export function reconciliationGroupStatus(group: ReconciliationGroup, cleared: Session["cleared"]) {
+  const count = group.lines.filter(line => cleared[line.line_id]).length;
+  return count === 0 ? "Outstanding" : count === group.lines.length ? "Cleared" : "Partly cleared";
+}
+
 export function linkedInvoiceUrls(ids: string[] = []) {
   return [...new Set(ids)].filter(id => /^rec[a-z0-9]{14}$/i.test(id))
     .map(id => `https://airtable.com/app0Q1UMEdUeWl538/tbldQXuqNEp8G5pfs/${id}`);
@@ -65,5 +90,5 @@ export function statementCents(value: string) {
 export function reconciliationTotals(session: Pick<Session, "cleared" | "opening_cents" | "ending_cents">) {
   const cleared = Object.values(session.cleared);
   const balance = session.opening_cents + cleared.reduce((sum, row) => sum + row.amount_cents, 0);
-  return { balance, difference: balance - session.ending_cents, count: cleared.length };
+  return { balance, difference: balance - session.ending_cents, count: groupReconciliationLines(cleared).length };
 }

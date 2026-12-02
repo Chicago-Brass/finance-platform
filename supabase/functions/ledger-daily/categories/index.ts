@@ -62,7 +62,8 @@ async function evaluateSourceCategory(modules: any, category: CategoryDefinition
       referenceNumber: category.tableId === tables.payments ? source.text(expenseWorkerFields.PAYMENT_FIELDS.reference) : source.id,
       categories: matches.map((result:any) => ({ ruleCode: result.ruleCode ?? category.code, entryKey: result.entryKey,
         transactionType: result.category.trim().replace(/[\u2013\u2014]/g, "-"), postings: result.postings,
-        ...(result.notes ? { notes: result.notes } : {}) })),
+        ...(result.notes ? { notes: result.notes } : {}),
+        ...(result.reconciliationPaymentId ? { reconciliationPaymentId: result.reconciliationPaymentId } : {}) })),
     };
   }
   throw new Error(`Unsupported category module ${category.module}.`);

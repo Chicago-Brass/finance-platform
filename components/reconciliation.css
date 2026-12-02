@@ -118,8 +118,13 @@ html:has(.reconcile) { overscroll-behavior: none; }
 .reconcile-account-name small { display: inline-block; margin-inline-start: 8px; color: var(--ink-2); }
 .reconcile-overview .reconcile-overview-mobile { display: none; }
 .reconcile-history .reconcile-table-empty { min-height: 90px; }
-.reconcile-history .reconcile-history-filter { flex: 0 1 245px; }
-.reconcile-history-filter .reconcile-account { min-width: 0; flex: 1; }
+.reconcile-history .reconcile-history-filter { flex: 0 1 250px; }
+.reconcile-history-filter .reconcile-account { min-width: 0; flex: 1; display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.reconcile-history-filter .filter-control-label { margin: 0; }
+.reconcile-history-filter .searchable-select-field { flex: 1; }
+.reconcile-history-filter .searchable-select-field input { height: 28px; }
+.reconcile-history-split summary { cursor: pointer; font-weight: 650; }
+.reconcile-history-split ul { margin: 4px 0; padding-inline-start: 18px; }
 .reconciliation-detail .reconcile-dialog-balances { margin: 16px 20px; }
 .reconciliation-detail h3 { margin: 2px 20px 12px; font-size: 15px; color: var(--navy); }
 .reconciliation-detail h3 span { margin-inline-start: 5px; color: var(--ink-2); font-size: 13px; font-weight: 500; }
@@ -144,7 +149,8 @@ html:has(.reconcile) { overscroll-behavior: none; }
   .reconcile-accounts th { font-size: 11px; }
   .reconcile-accounts td { font-size: 12px; }
   .reconcile-overview .reconcile-list-head { padding: 8px 10px; gap: 6px; }
-  .reconcile-overview .reconcile-history-filter { flex: 1 1 100%; }
+  .reconcile-overview .reconcile-history-filter { flex: 0 1 140px; }
+  .reconcile-history-filter .filter-control-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .reconciliation-detail .reconcile-dialog-balances { margin-inline: 12px; }
   .reconciliation-detail :is(th, td) { padding-inline: 12px; }
 }
@@ -164,8 +170,8 @@ html:has(.reconcile) { overscroll-behavior: none; }
 .reconcile-accounts td.reconcile-account-name { width: auto; }
 .reconcile-overview .reconcile-accounts .reconcile-action .btn { display: inline-flex; min-width: 0; min-height: 24px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
 .reconcile-accounts tbody tr:last-child td { border-bottom: 0; }
-.reconcile-history .reconcile-list-head { padding-block: 8px; }
-.reconcile-history .reconcile-list-head h2 { font-size: 16px; }
+.reconcile-history .reconcile-list-head { min-height: 36px; padding-block: 4px; gap: 8px; }
+.reconcile-history .reconcile-list-head h2 { font-size: 14px; }
 
 @media (max-width: 900px) {
   .reconcile-accounts th { white-space: normal; }

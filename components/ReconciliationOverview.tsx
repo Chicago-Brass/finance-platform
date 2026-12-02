@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { todayChicago } from "@/lib/dates";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
-import { historyPageSize, reconciliationTotals, statementCents, type AccountSummary,
+import { groupReconciliationLines, historyPageSize, reconciliationTotals, statementCents, type AccountSummary,
   type ReconciliationOverview as OverviewData, type Session } from "@/lib/reconciliation/model";
 import { Button } from "./Button";
 import { DetailDrawer } from "./DetailDrawer";
@@ -13,7 +13,7 @@ import { FilterBar, InputField } from "./FilterControls";
 import { ReportDialog } from "./ReportDialog";
 import { ReportPageHeader } from "./ReportPageHeader";
 import { SearchableSelect } from "./SearchableSelect";
-import { safeAuditLink } from "./ledger-table-utils";
+import { journalLedgerHref, safeAuditLink } from "./ledger-table-utils";
 
 const endpoint = "/api/reports/reconciliation";
 const money = (value: number) => formatReportAmount(value / 100);
@@ -255,6 +255,7 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
   }, [account, statement]);
   const lines = Object.values(session?.cleared ?? {}).sort((a, b) =>
     (b.payment_date ?? b.entry_date).localeCompare(a.payment_date ?? a.entry_date) || b.entry_number - a.entry_number);
+  const groups = groupReconciliationLines(lines);
   const totals = session ? reconciliationTotals(session) : null;
   return <DetailDrawer titleId={id} className="journal-drawer reconciliation-detail" onClose={onClose}>
     <header className="drill-header"><div className="drill-heading"><h2 id={id}>{accountName ?? account}</h2>
@@ -271,13 +272,23 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
       <div className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Reconciled transactions">
         <table>
           <thead><tr><th scope="col">Transaction</th><th scope="col" className="reconcile-detail-amount">Amount</th></tr></thead>
-          <tbody>{lines.map(line => {
+          <tbody>{groups.map(group => {
+            const line = group.lines[0];
             const audit = safeAuditLink(line.audit_link);
-            return <tr key={line.line_id}><td><strong>{line.description}</strong><small>
-              {formatDate(line.payment_date ?? line.entry_date)} · Entry {formatJournalNumber(line.entry_number, line.reversal)}
-              {line.reference_number && ` · ${line.reference_number}`}
-              {audit && <> · <a href={audit} target="_blank" rel="noreferrer">Airtable</a></>}
-            </small></td><td className="reconcile-detail-amount">{money(line.amount_cents)}</td></tr>;
+            return <tr key={group.key}><td>
+              {group.lines.length > 1 ? <details className="reconcile-history-split">
+                <summary>{line.counterparty || "Split payment"} · {group.lines.length} lines</summary>
+                <ul>{group.lines.map(part => <li key={part.line_id}>
+                  <a href={journalLedgerHref(part.entry_number, part.entry_date)}>{formatJournalNumber(part.entry_number, part.reversal)}</a>
+                  {" "}{part.rule_code && `${part.rule_code} · `}{part.description} · {money(part.amount_cents)}
+                </li>)}</ul>
+              </details> : <strong>{line.description}</strong>}
+              <small>{formatDate(line.payment_date ?? line.entry_date)}
+                {group.lines.length === 1 && ` · Entry ${formatJournalNumber(line.entry_number, line.reversal)}`}
+                {line.reference_number && ` · ${line.reference_number}`}
+                {audit && <> · <a href={audit} target="_blank" rel="noreferrer">Airtable</a></>}
+              </small>
+            </td><td className="reconcile-detail-amount">{money(group.amount)}</td></tr>;
           })}</tbody>
         </table>
         {!lines.length && <p className="drill-state">No transactions were cleared in this statement.</p>}

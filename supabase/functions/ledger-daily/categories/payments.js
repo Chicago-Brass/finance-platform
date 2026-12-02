@@ -175,6 +175,7 @@ export function createCategories(client, customerBalance) {
         if (!inSyncDateRange(date,client.dateRange)) return;
         data.entryDate = payment.value(P.date);
         addResult(results,"Monthly Loan Repayment",debit,await selectedAccount(payment,P.accounts,"Payment"),cents,context(data,[invoice]));
+        results.at(-1).reconciliationPaymentId = payment.id;
     }
     async function handleOwnerDistribution(data,results) {
         await accountPayment(data,results,"Owner Distribution Paid","AP","AP - Expenses (Non-Sales Tax)","316.100",false);

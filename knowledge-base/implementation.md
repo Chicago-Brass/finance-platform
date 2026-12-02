@@ -83,6 +83,13 @@ include all posted history if the account has no completed statement. Draft sele
 totals until completion. Completed history is sorted by completion
 date, filterable by account, and opens a drawer with the saved cleared transaction snapshots.
 
+Bank and card lines from the same FIN Payment, account, source date, direction and posting cycle
+appear as one transaction. Reconcile and Undo update the group atomically, while history keeps the
+ledger line snapshots and amounts. Loan repayment journals carry the verified settlement Payment ID
+in reconciliation metadata so a split across invoice-line and payment sources can be grouped.
+Reversals and sources without a verified payment identity remain separate. The accounts table
+counts these same groups and totals their posted amounts.
+
 Finance and admin users start or resume one shared draft from the account row. The database enforces the one-draft
 limit across all accounts. The start dialog carries forward the previous ending balance and the
 next statement start date. The draft workspace saves each clear or undo immediately and resumes

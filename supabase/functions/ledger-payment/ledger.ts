@@ -64,7 +64,7 @@ export interface LedgerPaymentEvent {
   referenceNumber?: string;
   paymentAmount?: string | null;
   paymentAccount?: AccountReference | null;
-  categories: { ruleCode: string; entryKey?: string; transactionType: string; postings: LedgerPosting[]; notes?: string; display?: JournalDisplayFields }[];
+  categories: { ruleCode: string; entryKey?: string; transactionType: string; postings: LedgerPosting[]; notes?: string; reconciliationPaymentId?: string; display?: JournalDisplayFields }[];
   [key: string]: unknown;
 }
 export interface PostingResult {
@@ -108,6 +108,7 @@ interface JournalHeader {
   external_ref: string | null;
   source_record_name?: string | null;
   vendor_type?: string | null;
+  reconciliation_payment_record_id?: string;
   client_names?: string[] | null;
   vendor_names?: string[] | null;
   reference_number?: string | null;
@@ -248,6 +249,11 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     for (const category of event.categories) {
       const ruleCode = category.ruleCode;
       const entryKey = optionalText(category.entryKey) ?? "";
+      const reconciliationPayment = category.reconciliationPaymentId;
+      if (reconciliationPayment !== undefined && (ruleCode !== "PAY-16" || source.tableId !== INVOICE_LINE_TABLE ||
+        typeof reconciliationPayment !== "string" || !/^rec[A-Za-z0-9]{14}$/.test(reconciliationPayment))) {
+        throw new PostingError("A reconciliation payment link requires a verified loan settlement record ID.");
+      }
       const resultIdentity = { ruleCode, ...(entryKey ? { entryKey } : {}) };
       const lines = expandPostings(source, category.postings, catalog, auditLink);
       if (originals.some(header => header.rule_code === ruleCode && Boolean(header.source_entry_key) !== Boolean(entryKey))) throw new PostingError("Source category already exists with different entry grouping; review the posted journal before splitting or combining it.", "23505");
@@ -265,6 +271,7 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
         source_system: "airtable", source_table: source.tableId, source_record_id: source.recordId, source_entry_key: entryKey, posting_cycle: event.repostId ?? existing?.posting_cycle ?? null,
         external_ref: source.tableId === INVOICE_TABLE ? source.recordId : optionalText(event.referenceNumber),
         source_record_name: source.recordName === source.recordId ? null : displayText(source.recordName),
+        reconciliation_payment_record_id: reconciliationPayment,
         client_names: displayNames(category.display?.clientNames),
         vendor_names: displayNames(category.display?.vendorNames),
         vendor_type: source.tableId === PAYMENT_TABLE ? displayText(event.vendorType) : null,
@@ -378,6 +385,10 @@ async function createEntry(tx: TransactionSql, header: JournalHeader, lines: Jou
       ${header.source_system}, ${header.source_table}, ${header.source_record_id}, ${header.source_entry_key}, ${header.posting_cycle ?? null}::uuid, ${header.external_ref},
       ${header.source_record_name ?? null}, ${header.client_names ?? null}::text[], ${header.vendor_names ?? null}::text[], ${header.reference_number ?? null}, ${header.vendor_type ?? null})
     returning id::text`;
+  if (header.reconciliation_payment_record_id) {
+    await tx`insert into reconciliation_private.payment_links (journal_entry_id, payment_record_id)
+      values (${created.id}::uuid, ${header.reconciliation_payment_record_id})`;
+  }
   const rows = lines.map((line, index) => ({ entry_id: created.id, line_no: index + 1, ...line }));
   await tx`insert into public.journal_lines ${tx(rows, ...LINE_COLUMNS)}`;
   await tx`update public.journal_entries set status=${status}::public.entry_status where id=${created.id}::uuid`;

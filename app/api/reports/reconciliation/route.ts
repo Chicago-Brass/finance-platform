@@ -81,7 +81,7 @@ export async function POST(request: Request) {
   const { data: role } = await client.rpc("current_app_role");
   if (!["finance", "admin"].includes(role)) return response({ error: "Finance access is required to reconcile an account." }, 403);
   const body = await request.json().catch(() => null);
-  if (!body || !["start", "clear", "unclear", "finish", "discard"].includes(body.action)) {
+  if (!body || !["start", "clear", "unclear", "clear_group", "unclear_group", "finish", "discard"].includes(body.action)) {
     return response({ error: "Invalid reconciliation action." }, 400);
   }
   if (body.action === "start") {
@@ -92,7 +92,7 @@ export async function POST(request: Request) {
       return response({ error: "Enter valid statement dates and balances." }, 400);
     }
   } else if (typeof body.id !== "string" || !uuid.test(body.id)
-    || (["clear", "unclear"].includes(body.action) && (typeof body.line !== "string" || !/^\d{1,19}$/.test(body.line)))) {
+    || (["clear", "unclear", "clear_group", "unclear_group"].includes(body.action) && (typeof body.line !== "string" || !/^\d{1,19}$/.test(body.line)))) {
     return response({ error: "Select a valid statement and ledger entry." }, 400);
   }
 

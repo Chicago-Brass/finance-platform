@@ -4,15 +4,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
-import { linkedInvoiceUrls, reconciliationTotals, type Session, type Workspace } from "@/lib/reconciliation/model";
+import { groupReconciliationLines, linkedInvoiceUrls, reconciliationGroupStatus, reconciliationTotals, type Session, type Workspace } from "@/lib/reconciliation/model";
 import { Button } from "./Button";
 import { CheckboxField, FilterBar, SearchField } from "./FilterControls";
 import { ReportDialog } from "./ReportDialog";
 import { SearchableSelect } from "./SearchableSelect";
 import { ReconciliationOverview } from "./ReconciliationOverview";
 import { JournalEntryDrawer } from "./JournalEntryDrawer";
+import { DetailDrawer } from "./DetailDrawer";
 import { ReportPageHeader } from "./ReportPageHeader";
-import { safeAuditLink } from "./ledger-table-utils";
+import { journalLedgerHref, safeAuditLink } from "./ledger-table-utils";
 import "./reconciliation.css";
 
 const endpoint = "/api/reports/reconciliation";
@@ -68,14 +69,19 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
   const allLines = useMemo(() => [...(workspace?.lines ?? [])].sort((a, b) =>
     b.entry_date.localeCompare(a.entry_date) || b.entry_number - a.entry_number || a.line_id.localeCompare(b.line_id, "en", { numeric: true })
   ), [workspace?.lines]);
-  const selected = lineId ? allLines.find(line => line.line_id === lineId) : null;
+  const groups = useMemo(() => groupReconciliationLines(allLines), [allLines]);
+  const selected = lineId ? groups.find(group => group.lines.some(line => line.line_id === lineId)) : null;
+  const cleared = session?.cleared ?? {};
+  const status = groups.map(group => ({ group, status: reconciliationGroupStatus(group, cleared) }));
+  const fullyCleared = status.filter(row => row.status === "Cleared").length;
+  const partlyCleared = status.some(row => row.status === "Partly cleared");
   const term = search.trim().toLowerCase();
-  const lines = allLines.filter(line => {
-    const cleared = !!session?.cleared[line.line_id];
-    return (filter === "all" || (filter === "cleared" ? cleared : !cleared)) &&
-      (!term || [line.description, line.counterparty, line.vendor ?? "", line.client ?? "", line.vendor_type ?? "", line.reference_number,
-        formatJournalNumber(line.entry_number, line.reversal)].some(value => value.toLowerCase().includes(term)));
-  });
+  const lines = status.filter(row =>
+    (filter === "all" || (filter === "cleared" ? row.status === "Cleared" : row.status !== "Cleared")) &&
+    (!term || row.group.lines.some(line => [line.description, line.counterparty, line.vendor ?? "", line.client ?? "",
+      line.vendor_type ?? "", line.reference_number, line.rule_code ?? "", formatJournalNumber(line.entry_number, line.reversal)]
+      .some(value => value.toLowerCase().includes(term))))
+  );
 
   function openLine(line?: string) {
     const params = new URLSearchParams(parameters);
@@ -109,7 +115,7 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setVerified(false);
-      if (action === "clear" || action === "unclear") {
+      if (action === "clear_group" || action === "unclear_group") {
         setWorkspace(current => current ? { ...current, session: data.session as Session } : current);
       } else {
         dialog.current?.close();
@@ -146,7 +152,7 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
       <div className="reconcile-panel">
         <header className="reconcile-list-head">
           <div><h2>Statement transactions</h2>
-            {totals && <p>{totals.count} cleared · {allLines.filter(line => !session.cleared[line.line_id]).length} outstanding</p>}
+            {totals && <p>{fullyCleared} cleared · {groups.length - fullyCleared} outstanding</p>}
           </div>
           <FilterBar className="reconcile-filters" label="Activity filters">
             <SearchField label="Search ledger activity" value={search} onChange={value => { setSearch(value); setLimit(batch); }} placeholder="Entry, description or ref." />
@@ -173,17 +179,20 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
               <th scope="col" className="reconcile-action">Action</th>
             </tr></thead>
             <tbody>
-              {lines.slice(0, limit).map(line => {
-                const cleared = !!session?.cleared[line.line_id];
-                const rowStatus = cleared ? "Cleared" : "Outstanding";
+              {lines.slice(0, limit).map(({ group, status: rowStatus }) => {
+                const line = group.lines[0];
+                const cleared = rowStatus === "Cleared";
+                const split = group.lines.length > 1;
                 const audit = safeAuditLink(line.audit_link);
-                const entry = formatJournalNumber(line.entry_number, line.reversal);
-                const invoiceLinks = linkedInvoiceUrls(line.invoice_ids);
+                const entry = split ? `${group.lines.length} lines` : formatJournalNumber(line.entry_number, line.reversal);
+                const invoiceLinks = linkedInvoiceUrls(group.lines.flatMap(item => item.invoice_ids ?? []));
                 const displayDate = formatDate(line.payment_date ?? line.entry_date);
-                return <tr key={line.line_id} onClick={() => openLine(line.line_id)}>
+                const description = split ? line.counterparty || "Split payment" : line.description;
+                const detailLabel = split ? "Open payment breakdown" : `Open journal entry ${entry}`;
+                return <tr key={group.key} onClick={() => openLine(line.line_id)}>
                   <td className="reconcile-desktop" title={line.payment_date && line.payment_date !== line.entry_date ? `Accounting date ${formatDate(line.entry_date)}` : undefined}>{displayDate}</td>
-                  <td className="reconcile-desktop"><Button variant="link" className="reconcile-entry" onClick={event => { event.stopPropagation(); openLine(line.line_id); }} aria-label={`Open journal entry ${entry}`}>{entry}</Button></td>
-                  <td className="reconcile-desktop" title={line.description}>{line.description}</td>
+                  <td className="reconcile-desktop"><Button variant="link" className="reconcile-entry" onClick={event => { event.stopPropagation(); openLine(line.line_id); }} aria-label={detailLabel}>{entry}</Button></td>
+                  <td className="reconcile-desktop" title={description}>{description}</td>
                   <td className="reconcile-desktop" title={line.vendor_type ?? undefined}>{line.vendor_type || "-"}</td>
                   <td className="reconcile-desktop" title={line.vendor}>{line.vendor || "-"}</td>
                   <td className="reconcile-desktop" title={line.client}>{line.client || "-"}</td>
@@ -193,14 +202,14 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
                     : invoiceLinks.length > 1
                       ? <Button variant="link" className="reconcile-entry" onClick={event => { event.stopPropagation(); openLine(line.line_id); }}>{invoiceLinks.length} invoices</Button>
                       : "-"}</td>
-                  <td className="reconcile-desktop reconcile-amount">{line.amount_cents > 0 ? money(line.amount_cents) : "-"}</td>
-                  <td className="reconcile-desktop reconcile-amount">{line.amount_cents < 0 ? money(-line.amount_cents) : "-"}</td>
+                  <td className="reconcile-desktop reconcile-amount">{group.amount > 0 ? money(group.amount) : "-"}</td>
+                  <td className="reconcile-desktop reconcile-amount">{group.amount < 0 ? money(-group.amount) : "-"}</td>
                   <td className="reconcile-desktop"><span className={`reconcile-status ${cleared ? "is-cleared" : ""}`}>{rowStatus}</span></td>
-                  <td className="reconcile-mobile" title={line.description}><strong>{line.description}</strong><small>{displayDate} · <Button variant="link" className="reconcile-entry" onClick={event => { event.stopPropagation(); openLine(line.line_id); }} aria-label={`Open journal entry ${entry}`}>{entry}</Button></small></td>
-                  <td className="reconcile-mobile reconcile-amount"><strong>{money(line.amount_cents)}</strong><span className={`reconcile-status ${cleared ? "is-cleared" : ""}`}>{rowStatus}</span></td>
+                  <td className="reconcile-mobile" title={description}><strong>{description}</strong><small>{displayDate} · <Button variant="link" className="reconcile-entry" onClick={event => { event.stopPropagation(); openLine(line.line_id); }} aria-label={detailLabel}>{entry}</Button></small></td>
+                  <td className="reconcile-mobile reconcile-amount"><strong>{money(group.amount)}</strong><span className={`reconcile-status ${cleared ? "is-cleared" : ""}`}>{rowStatus}</span></td>
                   <td className="reconcile-action">
                     {canEdit ? <Button variant={cleared ? "quiet" : "primary"} disabled={saving} aria-label={`${cleared ? "Undo reconciliation for" : "Reconcile"} entry ${entry}`} onClick={event => {
-                      event.stopPropagation(); void save(cleared ? "unclear" : "clear", { line: line.line_id });
+                      event.stopPropagation(); void save(cleared ? "unclear_group" : "clear_group", { line: line.line_id });
                     }}>{cleared ? "Undo" : "Reconcile"}</Button> : audit && <a href={audit} target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()}>Airtable</a>}
                   </td>
                 </tr>;
@@ -229,25 +238,43 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
       {error && dialogOpen && <p className="reconcile-error" role="alert">{error}</p>}
       {session && totals && <form onSubmit={event => {
         event.preventDefault();
-        if (verified && totals.difference === 0) void save("finish", { confirmed: true });
+        if (verified && totals.difference === 0 && !partlyCleared) void save("finish", { confirmed: true });
       }}>
         <dl className="reconcile-dialog-balances">
           <div><dt>Statement ending balance</dt><dd>{money(session.ending_cents)}</dd></div>
           <div><dt>Cleared balance</dt><dd>{money(totals.balance)}</dd></div>
           <div className={totals.difference === 0 ? "balance-matched" : "balance-different"}><dt>Difference</dt><dd>{money(totals.difference)}</dd></div>
         </dl>
-        {totals.difference !== 0
-          ? <p className="filter-help">Clear matching transactions until the difference is $0.00.</p>
+        {partlyCleared ? <p className="filter-help">Review partly cleared payments before finishing.</p>
+          : totals.difference !== 0 ? <p className="filter-help">Clear matching transactions until the difference is $0.00.</p>
           : <CheckboxField label="I checked every transaction on the statement." checked={verified}
               onChange={event => setVerified(event.target.checked)} disabled={saving} />}
         <div className="report-dialog-actions">
           <Button onClick={() => dialog.current?.close()} disabled={saving}>Cancel</Button>
-          <Button variant="primary" type="submit" disabled={saving || totals.difference !== 0 || !verified}>
+          <Button variant="primary" type="submit" disabled={saving || totals.difference !== 0 || partlyCleared || !verified}>
             {saving ? "Finishing…" : "Finish reconciliation"}
           </Button>
         </div>
       </form>}
     </ReportDialog>
-    {selected && <JournalEntryDrawer entryNumber={selected.entry_number} selectedLineId={selected.line_id} linkedInvoices={linkedInvoiceUrls(selected.invoice_ids)} onClose={() => openLine()} />}
+    {selected && (selected.lines.length === 1
+      ? <JournalEntryDrawer entryNumber={selected.lines[0].entry_number} selectedLineId={selected.lines[0].line_id}
+          linkedInvoices={linkedInvoiceUrls(selected.lines[0].invoice_ids)} onClose={() => openLine()} />
+      : <DetailDrawer titleId="reconcile-payment-title" className="journal-drawer reconciliation-detail" onClose={() => openLine()}>
+        <header className="drill-header"><div className="drill-heading"><h2 id="reconcile-payment-title">Payment breakdown</h2>
+          <div>{formatDate(selected.lines[0].payment_date ?? selected.lines[0].entry_date)} · {money(selected.amount)}</div></div>
+          <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close payment breakdown" onClick={() => openLine()}>×</button>
+        </header>
+        <div className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Payment ledger lines">
+          <table><thead><tr><th scope="col">Ledger entry</th><th scope="col" className="reconcile-detail-amount">Amount</th></tr></thead>
+            <tbody>{selected.lines.map(line => <tr key={line.line_id}>
+              <td><strong>{line.description}</strong><small>
+                <a href={journalLedgerHref(line.entry_number, line.entry_date)}>Entry {formatJournalNumber(line.entry_number, line.reversal)}</a>
+                {line.rule_code && ` · ${line.rule_code}`}
+              </small></td><td className="reconcile-detail-amount">{money(line.amount_cents)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </DetailDrawer>)}
   </section>;
 }

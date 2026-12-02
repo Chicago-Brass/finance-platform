@@ -215,7 +215,7 @@ test('monthly loan repayment uses each line and exactly one linked settlement',a
  const f=fixture(),loan=LOAN_RECORDS;
  f.invoice.fields[I.monthlyLoan]=links('loan');f.put(loan.table,'loan',{[loan.account]:links(f.account('232.100'))});
  f.line.fields[L.accounts]=links('232.100');f.line.fields[L.amount]=450;
- const principal=await f.evaluate('PAY-16');pair(principal,'232.100','0747','450.00');assert.equal(principal.invoiceLineRecordId,'line');assert.equal(principal.entryDate,'2026-11-02');
+ const principal=await f.evaluate('PAY-16');pair(principal,'232.100','0747','450.00');assert.equal(principal.invoiceLineRecordId,'line');assert.equal(principal.categories[0].reconciliationPaymentId,f.payment.id);assert.equal(principal.entryDate,'2026-11-02');
  f.line.fields[L.accounts]=links(f.account('007.003'));f.line.fields[L.amount]=50;
  pair(await f.evaluate('PAY-16'),'007.003','0747','50.00');
  f.payment.fields[P.sent]=false;await assert.rejects(()=>f.evaluate('PAY-16'),/exactly one sent/);
