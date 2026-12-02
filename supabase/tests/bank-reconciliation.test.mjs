@@ -4,7 +4,7 @@ import postgres from "postgres";
 
 const url = process.env.RECONCILIATION_TEST_DATABASE_URL;
 if (!url || !["127.0.0.1", "localhost"].includes(new URL(url).hostname)) {
-  throw new Error("Use a disposable local database with the journal schema and both reconciliation migrations.");
+  throw new Error("Use a disposable local database with the journal schema and the reconciliation migrations.");
 }
 const sql = postgres(url, { max: 1, prepare: false });
 after(() => sql.end());
@@ -82,9 +82,11 @@ test("only verified zero-difference statements finish, with unused items carried
     await act(next.id, "discard");
     const [{ remaining }] = await tx`select count(*)::int as remaining from public.bank_reconciliations where id=${next.id}`;
     assert.equal(remaining, 0);
-    const [{ last_ending_cents, ledger_cents }] = await tx`select * from public.reconciliation_account_summaries('2031-10-31') where code='977.401'`;
+    const [{ last_ending_cents, ledger_cents, unreconciled_count, unreconciled_cents }] = await tx`select * from public.reconciliation_account_summaries('2031-10-31') where code='977.401'`;
     assert.equal(Number(last_ending_cents), 4000);
     assert.equal(Number(ledger_cents), 8000);
+    assert.equal(Number(unreconciled_count), 1);
+    assert.equal(Number(unreconciled_cents), 4000);
     const [{ data: cardDraft }] = await startCard();
     assert.equal((await activity(cardDraft.id))[0].data[0].amount_cents,4000);
     throw rollback;

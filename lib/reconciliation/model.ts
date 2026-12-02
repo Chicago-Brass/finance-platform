@@ -38,6 +38,8 @@ export type AccountSummary = Pick<Account, "code" | "name"> & {
   ledger_cents: number;
   last_statement_end: string | null;
   last_ending_cents: number | null;
+  unreconciled_count: number;
+  unreconciled_cents: number;
 };
 export type ReconciliationOverview = {
   canManage: boolean;

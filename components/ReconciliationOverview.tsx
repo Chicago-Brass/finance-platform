@@ -69,7 +69,7 @@ export function ReconciliationOverview() {
     navigate({ account: code, log: "", logAccount: "" });
   }
 
-  function openStart(code = "") {
+  function openStart(code: string) {
     setError("");
     setStarting(code);
     startDialog.current?.showModal();
@@ -77,39 +77,49 @@ export function ReconciliationOverview() {
 
   function accountAction(code: string) {
     const ongoing = draft?.account_code === code;
-    return <Button aria-label={ongoing ? "Resume" : "Start reconciliation"}
-      disabled={loading || saving || (!!draft && !ongoing)} onClick={() => ongoing ? resume(code) : openStart(code)}>
-      {ongoing ? "Resume" : <><span className="reconcile-overview-desktop">Start reconciliation</span><span className="reconcile-overview-mobile">Start</span></>}
+    return <Button aria-label={ongoing ? "Resume" : "Start reconciliation"} aria-haspopup={ongoing ? undefined : "dialog"}
+      disabled={loading || saving || (!!draft && !ongoing)}
+      title={draft && !ongoing ? "Resume or cancel the active reconciliation first." : undefined} onClick={() => ongoing ? resume(code) : openStart(code)}>
+      {ongoing ? "Resume" : "Reconcile"}
     </Button>;
   }
 
   const selectedAccount = data?.accounts.find(row => row.code === starting);
   return <section className="reconcile reconcile-overview">
-    <ReportPageHeader title="Reconciliation" description="Chicago Brass Inc. / Bank and credit card statements"
-      actions={data?.canManage && <Button variant="primary" disabled={loading || saving || !data.accounts.length}
-        aria-haspopup={draft ? undefined : "dialog"} onClick={() => draft ? resume(draft.account_code) : openStart()}>
-        {draft ? "Resume reconciliation" : "Start reconciliation"}
-      </Button>} />
+    <ReportPageHeader title="Reconciliation" description="Chicago Brass Inc. / Bank and credit card statements" />
     {error && <p className="reconcile-error" role="alert">{error} <Button onClick={() => setRefresh(value => value + 1)}>Retry</Button></p>}
     {!data ? (!error && <p className="reconcile-empty" role="status">Loading reconciliations…</p>) : <>
-      <section className="reconcile-panel reconcile-accounts" aria-labelledby="reconcile-accounts-title">
-        <header className="reconcile-list-head"><div><h2 id="reconcile-accounts-title">Accounts</h2>
-          {draft && <p>Reconciliation in progress for {options.find(option => option.value === draft.account_code)?.label ?? draft.account_code}.</p>}
-        </div></header>
+      <section className="reconcile-panel reconcile-accounts" aria-label="Accounts">
         <div className="reconcile-table-scroll" role="region" aria-label="Reconciliation accounts" tabIndex={0}>
           <table>
-            <thead><tr><th scope="col">Account</th><th scope="col" className="reconcile-account-date">Last statement end</th>
-              <th scope="col" className="reconcile-amount reconcile-overview-desktop">Last ending balance</th><th scope="col" className="reconcile-amount">Ledger balance</th>
-              {data.canManage && <th scope="col" className="reconcile-action">Action</th>}</tr></thead>
-            <tbody>{data.accounts.map(account => <tr key={account.code}>
-              <td className="reconcile-account-name"><strong>{account.name}</strong><small>{account.code}</small></td>
-              <td className="reconcile-account-date">{account.last_statement_end ? formatDate(account.last_statement_end) : "—"}</td>
-              <td className="reconcile-amount reconcile-overview-desktop">{account.last_ending_cents === null ? "—" : money(account.last_ending_cents)}</td>
-              <td className="reconcile-amount">{money(account.ledger_cents)}
-                {account.last_ending_cents !== null && <small className="reconcile-overview-mobile">Last ending {money(account.last_ending_cents)}</small>}
-              </td>
-              {data.canManage && <td className="reconcile-action">{accountAction(account.code)}</td>}
-            </tr>)}</tbody>
+            <thead><tr>
+              <th scope="col">Account</th>
+              <th scope="col" className="reconcile-overview-desktop">Last statement</th>
+              <th scope="col" className="reconcile-overview-desktop">Last ending balance</th>
+              <th scope="col"><span className="reconcile-overview-desktop">Ledger balance</span><span className="reconcile-overview-mobile">Ledger</span></th>
+              <th scope="col" className="reconcile-overview-desktop">Unreconciled items</th>
+              <th scope="col"><span className="reconcile-overview-desktop">Unreconciled amount</span><span className="reconcile-overview-mobile">Unreconciled</span></th>
+              {data.canManage && <th scope="col" className="reconcile-action">Action</th>}
+            </tr></thead>
+            <tbody>{data.accounts.map(account => {
+              const lastStatement = account.last_statement_end ? formatDate(account.last_statement_end) : null;
+              const lastEnding = account.last_ending_cents === null ? null : money(account.last_ending_cents);
+              return <tr key={account.code}>
+                <td className="reconcile-account-name"><strong>{account.name}</strong><small>{account.code}</small>
+                  {lastStatement && <small className="reconcile-overview-mobile">Last statement {lastStatement}</small>}
+                </td>
+                <td className="reconcile-overview-desktop">{lastStatement ?? "-"}</td>
+                <td className="reconcile-overview-desktop">{lastEnding ?? "-"}</td>
+                <td>{money(account.ledger_cents)}
+                  {lastEnding && <small className="reconcile-overview-mobile">Last ending {lastEnding}</small>}
+                </td>
+                <td className="reconcile-overview-desktop">{account.unreconciled_count.toLocaleString("en-US")}</td>
+                <td>{money(account.unreconciled_cents)}
+                  <small className="reconcile-overview-mobile">{account.unreconciled_count.toLocaleString("en-US")} {account.unreconciled_count === 1 ? "item" : "items"}</small>
+                </td>
+                {data.canManage && <td className="reconcile-action">{accountAction(account.code)}</td>}
+              </tr>;
+            })}</tbody>
           </table>
           {!data.accounts.length && <p className="reconcile-table-empty">No bank or credit card accounts.</p>}
         </div>
@@ -159,9 +169,9 @@ export function ReconciliationOverview() {
 
     <ReportDialog ref={startDialog} className="reconcile-dialog" title="Start reconciliation"
       description={selectedAccount?.last_statement_end ? "The start date and beginning balance carry forward from the last completed statement."
-        : "Select an account and enter its bank statement details."}
+        : "Enter the bank statement details for this account."}
       onClose={() => setStarting(null)} onCancel={event => { if (saving) event.preventDefault(); }}>
-      {starting !== null && <StartStatement account={selectedAccount} options={options} saving={saving} onSelect={setStarting}
+      {selectedAccount && <StartStatement account={selectedAccount} saving={saving}
         onCancel={() => startDialog.current?.close()} onSubmit={async fields => {
           setSaving(true);
           try {
@@ -183,24 +193,21 @@ export function ReconciliationOverview() {
   </section>;
 }
 
-function StartStatement({ account, options, saving, onSelect, onCancel, onSubmit }: {
-  account?: AccountSummary; options: { value: string; label: string }[]; saving: boolean;
-  onSelect: (code: string) => void; onCancel: () => void;
+function StartStatement({ account, saving, onCancel, onSubmit }: {
+  account: AccountSummary; saving: boolean; onCancel: () => void;
   onSubmit: (fields: { account: string; start: string; end: string; opening: number; ending: number }) => Promise<void>;
 }) {
   const [error, setError] = useState("");
   const form = useRef<HTMLFormElement>(null);
-  const start = account?.last_statement_end
+  const start = account.last_statement_end
     ? new Date(Date.parse(account.last_statement_end) + 86400000).toISOString().slice(0, 10) : undefined;
   const today = todayChicago();
-  const code = account?.code;
   useEffect(() => {
-    if (!code) form.current?.querySelector<HTMLInputElement>('[role="combobox"]')?.focus();
-    else form.current?.querySelector<HTMLInputElement>(start ? 'input[name="end"]' : 'input[name="start"]')?.focus();
-  }, [code, start]);
+    form.current?.querySelector<HTMLInputElement>(start ? 'input[name="end"]' : 'input[name="start"]')?.focus();
+  }, [start]);
   return <form ref={form} onSubmit={async event => {
     event.preventDefault();
-    if (!account || saving) return;
+    if (saving) return;
     const fields = new FormData(event.currentTarget);
     try {
       setError("");
@@ -212,19 +219,18 @@ function StartStatement({ account, options, saving, onSelect, onCancel, onSubmit
   }}>
     {error && <p className="reconcile-error" role="alert">{error}</p>}
     <fieldset disabled={saving}>
-      <SearchableSelect label="Account" value={account?.code ?? ""} options={[{ value: "", label: "Select a bank or card" }, ...options]}
-        onChange={code => { setError(""); onSelect(code); }} disabled={saving} />
-      {account && <div key={`${account.code}/${start ?? ""}`} className="reconcile-setup-fields">
+      <legend className="reconcile-dialog-account">{account.code} {account.name}</legend>
+      <div key={start ?? ""} className="reconcile-setup-fields">
         <InputField label="Statement start" name="start" type="date" required defaultValue={start} readOnly={!!start} />
         <InputField label="Statement end" name="end" type="date" required min={start} defaultValue={start && start > today ? start : today} />
         <InputField label="Beginning balance" name="opening" inputMode="decimal" required placeholder="0.00"
           defaultValue={account.last_ending_cents === null ? undefined : (account.last_ending_cents / 100).toFixed(2)} readOnly={!!start} />
         <InputField label="Ending balance" name="ending" inputMode="decimal" required />
-      </div>}
+      </div>
     </fieldset>
     <div className="report-dialog-actions">
       <Button onClick={onCancel} disabled={saving}>Cancel</Button>
-      <Button variant="primary" type="submit" disabled={!account || saving}>{saving ? "Starting…" : "Start reconciliation"}</Button>
+      <Button variant="primary" type="submit" disabled={saving}>{saving ? "Starting…" : "Start reconciliation"}</Button>
     </div>
   </form>;
 }

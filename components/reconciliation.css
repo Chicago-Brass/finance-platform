@@ -109,15 +109,13 @@ html:has(.reconcile) { overscroll-behavior: none; }
 }
 
 .reconcile-page-actions { display: flex; gap: 8px; justify-content: flex-end; }
-.reconcile-overview { gap: 12px; }
+.reconcile-overview { gap: 10px; }
 .reconcile-overview .reconcile-accounts { flex: 0 1 auto; max-height: 55%; }
 .reconcile-overview table { min-width: 0; table-layout: auto; }
 .reconcile-overview .reconcile-amount { white-space: nowrap; }
 .reconcile-overview .reconcile-account-name { width: 34%; }
 .reconcile-account-name strong { font-weight: 650; }
 .reconcile-account-name small { display: inline-block; margin-inline-start: 8px; color: var(--ink-2); }
-.reconcile-overview .reconcile-action { position: static; box-shadow: none; }
-.reconcile-overview .reconcile-action .btn { white-space: nowrap; min-width: 132px; padding-inline: 9px; }
 .reconcile-overview .reconcile-overview-mobile { display: none; }
 .reconcile-history .reconcile-table-empty { min-height: 90px; }
 .reconcile-history .reconcile-history-filter { flex: 0 1 245px; }
@@ -136,12 +134,11 @@ html:has(.reconcile) { overscroll-behavior: none; }
   .reconcile-page-actions { flex-wrap: wrap; gap: 4px 8px; }
   .reconcile-overview .reconcile-account-date, .reconcile-overview .reconcile-history-opening,
   .reconcile-overview .reconcile-history-difference, .reconcile-overview .reconcile-overview-desktop { display: none; }
-  .reconcile-overview .reconcile-overview-mobile { display: block; color: var(--ink-2); }
+  .reconcile-overview .reconcile-overview-mobile { display: block; }
+  .reconcile-overview small.reconcile-overview-mobile { color: var(--ink-2); }
   .reconcile-overview .reconcile-account-name { width: auto; }
   .reconcile-overview :is(th, td) { padding: 6px 8px; white-space: normal; }
   .reconcile-account-name small { display: block; margin: 0; }
-  .reconcile-overview .reconcile-action .btn { min-width: 0; white-space: nowrap; }
-  .reconcile-overview .reconcile-action { width: 1%; }
 }
 @media (max-width: 450px) {
   .reconcile-accounts th { font-size: 11px; }
@@ -150,4 +147,35 @@ html:has(.reconcile) { overscroll-behavior: none; }
   .reconcile-overview .reconcile-history-filter { flex: 1 1 100%; }
   .reconciliation-detail .reconcile-dialog-balances { margin-inline: 12px; }
   .reconciliation-detail :is(th, td) { padding-inline: 12px; }
+}
+
+.reconcile-accounts { overflow: hidden; }
+.reconcile-accounts table { table-layout: fixed; }
+.reconcile-accounts :is(th, td) { padding: 4px 10px; text-align: left; font-variant-numeric: tabular-nums; }
+.reconcile-accounts th { background: var(--surface-2); color: var(--navy); border-bottom: 1px solid var(--rule); font-size: 12px; }
+.reconcile-accounts th:first-child { width: 24%; }
+.reconcile-accounts th:nth-child(2) { width: 13%; }
+.reconcile-accounts th:nth-child(3) { width: 15%; }
+.reconcile-accounts th:nth-child(4), .reconcile-accounts th:nth-child(5) { width: 13%; }
+.reconcile-accounts th:nth-child(6) { width: 14%; }
+.reconcile-overview .reconcile-accounts .reconcile-action { box-shadow: none; text-align: left; }
+.reconcile-accounts th.reconcile-action { position: sticky; width: 8%; }
+.reconcile-accounts td.reconcile-action { position: static; }
+.reconcile-accounts td.reconcile-account-name { width: auto; }
+.reconcile-overview .reconcile-accounts .reconcile-action .btn { display: inline-flex; min-width: 0; min-height: 24px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+.reconcile-accounts tbody tr:last-child td { border-bottom: 0; }
+.reconcile-history .reconcile-list-head { padding-block: 8px; }
+.reconcile-history .reconcile-list-head h2 { font-size: 16px; }
+
+@media (max-width: 900px) {
+  .reconcile-accounts th { white-space: normal; }
+  .reconcile-accounts th.reconcile-action { width: 84px; }
+}
+@media (max-width: 760px) {
+  .reconcile-accounts :is(th, td) { padding-inline: 6px; }
+  .reconcile-accounts th:first-child { width: 32%; }
+  .reconcile-accounts th:nth-child(4), .reconcile-accounts th:nth-child(6) { width: auto; }
+  .reconcile-accounts th.reconcile-action { width: 76px; }
+  .reconcile-accounts td { white-space: normal; overflow-wrap: anywhere; }
+  .reconcile-accounts .reconcile-account-name small { font-size: 10px; }
 }

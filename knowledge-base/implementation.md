@@ -77,10 +77,13 @@ commits on Enter or blur. Account-choice metadata loads independently of Ledger 
 ## Bank and card reconciliation
 
 The `/reconciliation` overview shows eligible bank and card accounts with their most recent
-completed statement and current posted ledger balance. Completed history is sorted by completion
+completed statement, current posted ledger balance, and the count and net amount of posted items
+still unreconciled. The outstanding totals start at the first completed statement's start date, or
+include all posted history if the account has no completed statement. Draft selections stay in the
+totals until completion. Completed history is sorted by completion
 date, filterable by account, and opens a drawer with the saved cleared transaction snapshots.
 
-Finance and admin users can start or resume one shared draft. The database enforces the one-draft
+Finance and admin users start or resume one shared draft from the account row. The database enforces the one-draft
 limit across all accounts. The start dialog carries forward the previous ending balance and the
 next statement start date. The draft workspace saves each clear or undo immediately and resumes
 after refresh. Finish requires a zero difference and explicit confirmation. Cancel removes the draft
