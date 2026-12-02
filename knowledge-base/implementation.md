@@ -82,6 +82,8 @@ still unreconciled. The outstanding totals start at the first completed statemen
 include all posted history if the account has no completed statement. Draft selections stay in the
 totals until completion. Completed history is sorted by completion
 date, filterable by account, and opens a drawer with the saved cleared transaction snapshots.
+Historical payment-date runs label the source of their calculated balances. Their bank statement
+comparison remains pending.
 
 Bank and card lines from the same FIN Payment, account, source date, direction and posting cycle
 appear as one transaction. Reconcile and Undo update the group atomically, while history keeps the

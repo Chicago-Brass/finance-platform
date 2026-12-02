@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 const accountCode = /^[\d.]{1,20}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const date = /^\d{4}-\d{2}-\d{2}$/;
-const summaryFields = "id,account_code,statement_start,statement_end,opening_cents,ending_cents,finished_at";
+const summaryFields = "id,account_code,statement_start,statement_end,opening_cents,ending_cents,finished_at,reconciliation_basis";
 const response = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 
 export async function GET(request: Request) {
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     }
     const offset = (page - 1) * historyPageSize;
     let historyQuery = client.from("bank_reconciliations").select(summaryFields, { count: "exact" })
-      .not("finished_at", "is", null).order("finished_at", { ascending: false }).order("id", { ascending: false })
+      .not("finished_at", "is", null).order("finished_at", { ascending: false }).order("statement_end", { ascending: false }).order("id", { ascending: false })
       .range(offset, offset + historyPageSize - 1);
     if (filter) historyQuery = historyQuery.eq("account_code", filter);
     const [role, accounts, draft, history] = await Promise.all([

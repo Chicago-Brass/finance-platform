@@ -144,14 +144,15 @@ export function ReconciliationOverview() {
               return <tr key={row.id} onClick={open}>
                 <td className="reconcile-account-name"><Button variant="link" className="reconcile-entry"
                   onClick={event => { event.stopPropagation(); open(); }}
-                  aria-label={`View ${account?.name ?? row.account_code} statement ending ${formatDate(row.statement_end)}`}>{account?.name ?? row.account_code}</Button></td>
+                  aria-label={`View ${account?.name ?? row.account_code} statement ending ${formatDate(row.statement_end)}`}>{account?.name ?? row.account_code}</Button>
+                  {row.reconciliation_basis === "payment_date" && <small>Payment dates</small>}</td>
                 <td>{formatDate(row.statement_start)} to {formatDate(row.statement_end)}
                   {row.finished_at && <small className="reconcile-overview-mobile">Completed {completionDate(row.finished_at)}</small>}
                 </td>
                 <td className="reconcile-overview-desktop">{row.finished_at ? completionDate(row.finished_at) : "—"}</td>
                 <td className="reconcile-amount reconcile-history-opening">{money(row.opening_cents)}</td>
                 <td className="reconcile-amount">{money(row.ending_cents)}</td>
-                <td className="reconcile-amount reconcile-history-difference">{money(0)}</td>
+                <td className="reconcile-amount reconcile-history-difference">{row.reconciliation_basis === "payment_date" ? "-" : money(0)}</td>
               </tr>;
             })}</tbody>
           </table>
@@ -257,16 +258,18 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
     (b.payment_date ?? b.entry_date).localeCompare(a.payment_date ?? a.entry_date) || b.entry_number - a.entry_number);
   const groups = groupReconciliationLines(lines);
   const totals = session ? reconciliationTotals(session) : null;
+  const dateBased = session?.reconciliation_basis === "payment_date";
   return <DetailDrawer titleId={id} className="journal-drawer reconciliation-detail" onClose={onClose}>
     <header className="drill-header"><div className="drill-heading"><h2 id={id}>{accountName ?? account}</h2>
-      {session && <div>{formatDate(session.statement_start)} to {formatDate(session.statement_end)}</div>}</div>
+      {session && <div>{formatDate(session.statement_start)} to {formatDate(session.statement_end)}</div>}
+      {dateBased && <div>Payment-date run</div>}</div>
       <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close completed statement" onClick={onClose}>×</button>
     </header>
     {session && totals ? <>
       <dl className="reconcile-dialog-balances">
         <div><dt>Beginning balance</dt><dd>{money(session.opening_cents)}</dd></div>
-        <div><dt>Ending balance</dt><dd>{money(session.ending_cents)}</dd></div>
-        <div><dt>Difference</dt><dd>{money(totals.difference)}</dd></div>
+        <div><dt>{dateBased ? "Calculated ending balance" : "Ending balance"}</dt><dd>{money(session.ending_cents)}</dd></div>
+        <div><dt>{dateBased ? "Statement comparison" : "Difference"}</dt><dd>{dateBased ? "Pending" : money(totals.difference)}</dd></div>
       </dl>
       <h3>Reconciled transactions <span>{totals.count}</span></h3>
       <div className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Reconciled transactions">

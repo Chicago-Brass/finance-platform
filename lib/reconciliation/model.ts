@@ -27,6 +27,7 @@ export type Session = {
   ending_cents: number;
   cleared: Record<string, Line>;
   finished_at: string | null;
+  reconciliation_basis?: "bank_statement" | "payment_date";
 };
 export type Workspace = {
   canManage: boolean;
