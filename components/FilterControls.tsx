@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef } from "react";
-import type { FocusEventHandler, KeyboardEvent, ReactNode, Ref } from "react";
+import type { ComponentProps, FocusEventHandler, KeyboardEvent, ReactNode, Ref } from "react";
 import { ReportIcon } from "./ReportIcons";
 import "./filter-controls.css";
 
@@ -14,6 +14,20 @@ export function FilterField({ label, htmlFor, children, className = "", ref }: {
     {htmlFor ? <label className="filter-control-label" htmlFor={htmlFor}>{label}</label> : <span className="filter-control-label">{label}</span>}
     {children}
   </div>;
+}
+
+export function InputField({ label, id, className, ...props }: ComponentProps<"input"> & { label: string }) {
+  const generatedId = useId(), inputId = id ?? `field-${generatedId}`;
+  return <FilterField label={label} htmlFor={inputId} className={className}>
+    <input {...props} id={inputId} className="filter-input" />
+  </FilterField>;
+}
+
+export function CheckboxField({ label, ...props }: Omit<ComponentProps<"input">, "type"> & { label: string }) {
+  return <label className="filter-checkbox">
+    <input {...props} type="checkbox" />
+    <span>{label}</span>
+  </label>;
 }
 
 export function SearchField({ label, value, onChange, placeholder = "Search...", disabled, title, id, name, maxLength, onFocus, onBlur }: {

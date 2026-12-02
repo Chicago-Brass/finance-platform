@@ -198,7 +198,10 @@ label { font-weight: 600; font-size: 13px; }
 .ledger-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .ledger-update { position: relative; }
 .ledger-update-status { position: absolute; top: calc(100% + 8px); right: 0; z-index: 2; width: max-content; max-width: min(270px, 70vw); padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: var(--surface); color: var(--navy); font-size: 13px; }
-.ledger-sync-dialog {
+.report-header-actions { grid-column: -2 / -1; margin-inline-start: auto; }
+.report-header-actions .btn { width: auto; white-space: nowrap; }
+.btn.btn-link { width: auto; border: 0; padding: 0; background: none; color: var(--steel); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.report-dialog {
   width: min(420px, calc(100% - 32px));
   padding: 24px;
   border: 1px solid var(--rule);
@@ -207,12 +210,12 @@ label { font-weight: 600; font-size: 13px; }
   color: var(--ink);
   box-shadow: 0 16px 48px #142d4640;
 }
-.ledger-sync-dialog::backdrop { background: #10283e66; }
-.ledger-sync-dialog h2 { margin: 0 0 10px; font-size: 19px; color: var(--navy); }
-.ledger-sync-dialog p { margin: 0; font-size: 14px; line-height: 1.5; }
-.ledger-sync-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
-.ledger-sync-dialog-actions .btn { width: auto; min-height: 34px; padding: 6px 14px; }
-.reports-shell .topbar .ledger-sync-dialog :focus-visible { outline-color: var(--navy); }
+.report-dialog::backdrop { background: #10283e66; }
+.report-dialog h2 { margin: 0 0 10px; font-size: 19px; color: var(--navy); }
+.report-dialog p { margin: 0; font-size: 14px; line-height: 1.5; }
+.report-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.report-dialog-actions .btn { width: auto; min-height: 34px; padding: 6px 14px; }
+.reports-shell .topbar .report-dialog :focus-visible { outline-color: var(--navy); }
 .ledger-sync-button { white-space: nowrap; }
 .ledger-sync-button .is-spinning { animation: refresh-spin 0.8s linear infinite; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }

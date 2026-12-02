@@ -77,8 +77,9 @@ commits on Enter or blur. Account-choice metadata loads independently of Ledger 
 ## Bank and card reconciliation
 
 Select a bank or card on `/reconciliation` to review recent posted activity or start a statement draft.
-Finance and admin users can clear posted lines in the table, verify the statement, and finish when
-the ledger matches to the cent. Outstanding lines carry forward. Journal posting and period-close
+Finance and admin users start and finish from the page header. The shared dialog collects the
+statement dates and balances, then confirms completion when the cleared balance matches to the cent.
+Account, statement, search, and clearing status use the standard report controls. Outstanding lines carry forward. Journal posting and period-close
 state remain independent. Vendor Type is copied from the FIN payment when available.
 
 ## Reports and interaction

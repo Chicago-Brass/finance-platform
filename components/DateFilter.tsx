@@ -7,7 +7,9 @@ import { ReportForm, ReportLink } from "./ReportNavigation";
 import { ledgerDatePresets } from "./ledger-table-utils";
 import type { MouseEvent, ReactNode } from "react";
 import "./ledger-tables.css";
-import { FilterBar, FilterField } from "./FilterControls";
+import { FilterBar, FilterField, InputField } from "./FilterControls";
+
+import { Button } from "./Button";
 
 type Preserved = Record<string, string | undefined>;
 
@@ -47,12 +49,12 @@ export function DateFilter({ from, to, asOfOnly = false, note, preserve = {}, se
             onRangeChange({ from: asOfOnly ? undefined : String(fields.get("from")), to: String(fields.get("to")) });
           }}>
             <div className={asOfOnly ? "ledger-asof-field" : "ledger-date-fields"}>
-              {!asOfOnly && <FilterField label="Start date" htmlFor="ledger-from"><input id="ledger-from" type="date" name="from" defaultValue={from} required /></FilterField>}
-              <FilterField label={asOfOnly ? "As of date" : "End date"} htmlFor="ledger-to"><input id="ledger-to" type="date" name="to" defaultValue={to} required /></FilterField>
+              {!asOfOnly && <InputField label="Start date" id="ledger-from" type="date" name="from" defaultValue={from} required />}
+              <InputField label={asOfOnly ? "As of date" : "End date"} id="ledger-to" type="date" name="to" defaultValue={to} required />
             </div>
             <p className="filter-help">{asOfOnly ? "Includes all posted activity through this date." : "Includes both start and end dates."}</p>
             {Object.entries(preserve).map(([key, value]) => value && <input key={key} type="hidden" name={key} value={value} />)}
-            <button className="btn btn-primary" type="submit">{asOfOnly ? "Apply date" : "Apply dates"}</button>
+            <Button variant="primary" type="submit">{asOfOnly ? "Apply date" : "Apply dates"}</Button>
           </ReportForm>
           <ReportLink className="filter-reset" onClick={rangeClick(asOfOnly ? { to: today } : { from: rangePresets[0].from, to: today })} href={asOfOnly ? query({ to: today }, preserve) : query({ from: rangePresets[0].from, to: today }, preserve)}>{asOfOnly ? "Reset to today" : "Reset to current year"}</ReportLink>
         </div>

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { Button } from "./Button";
+import { ReportDialog } from "./ReportDialog";
 import { usePathname, useRouter } from "next/navigation";
 import { Component, createContext, useContext, useMemo, useRef, useState, useTransition } from "react";
 import type { AnchorHTMLAttributes, FormHTMLAttributes, ReactNode } from "react";
@@ -94,19 +96,17 @@ export function SyncLedgerButton() {
   }
 
   return <div className="ledger-update">
-    <button type="button" className="btn btn-quiet ledger-sync-button" disabled={pending}
+    <Button className="ledger-sync-button" disabled={pending}
       aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
       <ReportIcon name="refresh" className={pending ? "is-spinning" : ""} />
       {pending ? "Syncing…" : "Sync Ledger"}
-    </button>
-    <dialog ref={dialog} className="ledger-sync-dialog" aria-labelledby="ledger-sync-title" aria-describedby="ledger-sync-description">
-      <h2 id="ledger-sync-title">Run ledger sync?</h2>
-      <p id="ledger-sync-description">This will post eligible Airtable records to the production ledger. It uses the same rules and date range as the nightly sync and skips records already posted.</p>
-      <div className="ledger-sync-dialog-actions">
-        <button type="button" className="btn btn-quiet" onClick={() => dialog.current?.close()}>Cancel</button>
-        <button type="button" className="btn btn-primary" onClick={() => { dialog.current?.close(); void syncLedger(); }}>Run sync</button>
+    </Button>
+    <ReportDialog ref={dialog} title="Run ledger sync?" description="This will post eligible Airtable records to the production ledger. It uses the same rules and date range as the nightly sync and skips records already posted.">
+      <div className="report-dialog-actions">
+        <Button onClick={() => dialog.current?.close()}>Cancel</Button>
+        <Button variant="primary" onClick={() => { dialog.current?.close(); void syncLedger(); }}>Run sync</Button>
       </div>
-    </dialog>
+    </ReportDialog>
     <span role={failed ? "alert" : "status"} className={message ? "ledger-update-status" : "sr-only"}>{message}</span>
   </div>;
 }

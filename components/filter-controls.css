@@ -20,12 +20,16 @@
 .filter-segmented>button:focus-visible{position:relative;z-index:1;outline:2px solid var(--steel,#31536f);outline-offset:2px}
 .filter-segmented>button:disabled{opacity:.5;cursor:not-allowed}
 @media(prefers-reduced-motion:reduce){.filter-search,.filter-segmented>button{transition:none}}
-.filter-control-field>input:is([type=number],[type=date]){box-sizing:border-box;width:100%;min-width:0;height:32px;margin:0;padding:5px 9px;border:1px solid #cfd6df;border-radius:var(--control-radius,6px);background:white;color:var(--ink,#253247);font:inherit;font-size:var(--report-text-size,13px);line-height:20px;color-scheme:light;transition:border-color .12s ease,box-shadow .12s ease}
-.filter-control-field>input:is([type=number],[type=date]):hover:not(:disabled){border-color:#8c9caf}
-.filter-control-field>input:is([type=number],[type=date]):focus-visible{outline:2px solid var(--steel,#31536f);outline-offset:1px;border-color:var(--steel,#31536f)}
-.filter-control-field>input:is([type=number],[type=date]):disabled{background:#f3f5f7;color:#8c96a4;cursor:not-allowed}
-@media(prefers-reduced-motion:reduce){.filter-control-field>input:is([type=number],[type=date]){transition:none}}
+.filter-control-field>input:is([type=number],[type=date],.filter-input){box-sizing:border-box;width:100%;min-width:0;height:32px;margin:0;padding:5px 9px;border:1px solid #cfd6df;border-radius:var(--control-radius,6px);background:white;color:var(--ink,#253247);font:inherit;font-size:var(--report-text-size,13px);line-height:20px;color-scheme:light;transition:border-color .12s ease,box-shadow .12s ease}
+.filter-control-field>input:is([type=number],[type=date],.filter-input):hover:not(:disabled){border-color:#8c9caf}
+.filter-control-field>input:is([type=number],[type=date],.filter-input):focus-visible{outline:2px solid var(--steel,#31536f);outline-offset:1px;border-color:var(--steel,#31536f)}
+.filter-control-field>input:is([type=number],[type=date],.filter-input):disabled{background:#f3f5f7;color:#8c96a4;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){.filter-control-field>input:is([type=number],[type=date],.filter-input){transition:none}}
 
 .filter-control-bar>.control-reset{flex:none;align-self:center;margin-left:auto}
 
 .filter-control-bar .branch-filter{flex:0 1 148px;min-width:130px}
+
+.filter-control-field>.filter-input:read-only{background:var(--surface-2,#f7f8fa)}
+.filter-checkbox{display:inline-flex;align-items:flex-start;gap:8px;font-size:var(--report-text-size,13px);color:var(--ink)}
+.filter-checkbox>input{accent-color:var(--navy);width:16px;height:16px;margin:1px 0 0;flex:none}

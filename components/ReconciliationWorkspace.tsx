@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
 import { linkedInvoiceUrls, reconciliationTotals, statementCents, type Session, type Workspace } from "@/lib/reconciliation/model";
+import { Button } from "./Button";
+import { CheckboxField, FilterBar, InputField, SearchField } from "./FilterControls";
+import { ReportDialog } from "./ReportDialog";
+import { SearchableSelect } from "./SearchableSelect";
 import { JournalEntryDrawer } from "./JournalEntryDrawer";
 import { ReportPageHeader } from "./ReportPageHeader";
 import { safeAuditLink } from "./ledger-table-utils";
@@ -13,6 +17,11 @@ import "./reconciliation.css";
 const endpoint = "/api/reports/reconciliation";
 const money = (cents: number) => formatReportAmount(cents / 100);
 const batch = 100;
+const clearingOptions = [
+  { value: "all", label: "All activity" },
+  { value: "outstanding", label: "Outstanding" },
+  { value: "cleared", label: "Cleared" },
+];
 const dayAfter = (date: string) => new Date(Date.parse(date) + 86400000).toISOString().slice(0, 10);
 
 export function ReconciliationWorkspace() {
@@ -32,6 +41,8 @@ export function ReconciliationWorkspace() {
   const [limit, setLimit] = useState(batch);
   const [verified, setVerified] = useState(false);
   const [discard, setDiscard] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -109,6 +120,7 @@ export function ReconciliationWorkspace() {
       if (action === "clear" || action === "unclear") {
         setWorkspace(current => current ? { ...current, session: data.session as Session } : current);
       } else {
+        if (action === "start" || action === "finish") dialog.current?.close();
         if (action === "finish") changeView(accountCode, data.session.id);
         setRefresh(value => value + 1);
       }
@@ -118,56 +130,35 @@ export function ReconciliationWorkspace() {
   }
 
   return <section className="reconcile">
-    <ReportPageHeader title="Reconciliation" description="Chicago Brass Inc. / Bank and credit card statements" />
-    <div className="reconcile-toolbar">
-      <label>Account
-        <select aria-label="Account" value={accountCode} disabled={!workspace || saving} onChange={event => changeView(event.target.value)}>
-          <option value="">Select a bank or card</option>
-          {workspace?.accounts.map(item => <option key={item.code} value={item.code}>{item.code} {item.name}</option>)}
-        </select>
-      </label>
-      {account && ready && <label>Statement
-        <select aria-label="Statement" value={statement} disabled={saving} onChange={event => changeView(accountCode, event.target.value)}>
-          <option value="">{session && !finished ? "Current draft" : "Current statement"}</option>
-          {workspace?.history.map(item => <option key={item.id} value={item.id}>Ended {formatDate(item.statement_end)}</option>)}
-        </select>
-      </label>}
+    <ReportPageHeader title="Reconciliation" description="Chicago Brass Inc. / Bank and credit card statements"
+      actions={workspace?.canManage && !finished && <Button variant="primary" aria-haspopup="dialog"
+        disabled={saving || !ready || !account}
+        onClick={() => {
+          setError("");
+          setVerified(false);
+          dialog.current?.showModal();
+          setDialogOpen(true);
+        }}>{session ? "Finish reconciliation" : "Start reconciliation"}</Button>} />
+    <FilterBar className="reconcile-toolbar" label="Reconciliation controls">
+      <SearchableSelect label="Account" className="reconcile-account" value={accountCode} disabled={!workspace || saving}
+        options={[{ value: "", label: "Select a bank or card" }, ...(workspace?.accounts ?? []).map(item => ({ value: item.code, label: `${item.code} ${item.name}` }))]}
+        onChange={value => changeView(value)} />
+      {account && ready && <SearchableSelect label="Statement" className="reconcile-statement" value={statement} disabled={saving}
+        options={[{ value: "", label: session && !finished ? "Current draft" : "Current statement" },
+          ...(workspace?.history ?? []).map(item => ({ value: item.id, label: `Ended ${formatDate(item.statement_end)}` }))]}
+        onChange={value => changeView(accountCode, value)} />}
       {!!session && ready && <span className={`reconcile-status ${finished ? "is-cleared" : ""}`}>{finished ? "Reconciled" : "Draft"}</span>}
-      {accountCode && <button className="btn btn-quiet reconcile-refresh" disabled={saving || loading} onClick={() => {
+      {accountCode && <Button className="reconcile-refresh" disabled={saving || loading} onClick={() => {
         setLoading(true); setError(""); setVerified(false); setRefresh(value => value + 1);
-      }}>Reload statement</button>}
-    </div>
+      }}>Reload statement</Button>}
+    </FilterBar>
 
-    {error && <p className="reconcile-error" role="alert">{error}</p>}
+    {error && !dialogOpen && <p className="reconcile-error" role="alert">{error}</p>}
     {!ready ? <p className="reconcile-empty" role="status">Loading reconciliation…</p> : !account ? (
       <div className="reconcile-empty"><h2>Choose an account</h2><p>Have the statement handy. You’ll clear transactions from the ledger as you check them off on the statement.</p>
-        {!workspace && <button className="btn btn-quiet" onClick={() => setRefresh(value => value + 1)}>Try again</button>}
+        {!workspace && <Button onClick={() => setRefresh(value => value + 1)}>Try again</Button>}
       </div>
     ) : <>
-      {!session && !statement && <form key={accountCode} className="reconcile-setup" onSubmit={event => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        try {
-          void save("start", {
-            account: accountCode,
-            start: String(data.get("start")), end: String(data.get("end")),
-            opening: statementCents(String(data.get("opening"))), ending: statementCents(String(data.get("ending"))),
-          });
-        } catch (reason) { setError((reason as Error).message); }
-      }}>
-        <fieldset disabled={saving || !workspace?.canManage}>
-          <legend>Start a statement</legend>
-          <p>Use the dates and balances shown on your {account.normal_balance === "credit" ? "credit card" : "bank"} statement.</p>
-          <div className="reconcile-setup-fields">
-            <label>Statement start<input name="start" type="date" required defaultValue={previous ? dayAfter(previous.statement_end) : undefined} readOnly={!!previous} /></label>
-            <label>Statement end<input name="end" type="date" required min={previous ? dayAfter(previous.statement_end) : undefined} /></label>
-            <label>Beginning balance<input name="opening" inputMode="decimal" required placeholder="0.00" defaultValue={previous ? (previous.ending_cents / 100).toFixed(2) : undefined} readOnly={!!previous} /></label>
-            <label>Ending balance<input name="ending" inputMode="decimal" required placeholder="0.00" /></label>
-          </div>
-          <button className="btn btn-primary" type="submit">{saving ? "Starting…" : "Start reconciliation"}</button>
-        </fieldset>
-        {!workspace?.canManage && <p className="reconcile-hint">Finance access is needed to create a draft. You can view completed statements.</p>}
-      </form>}
       {session && totals && <div className="reconcile-summary" aria-live="polite" aria-label="Statement balances">
         <div><span>Statement dates</span><strong>{formatDate(session.statement_start)} to {formatDate(session.statement_end)}</strong></div>
         <div><span>Beginning balance</span><strong>{money(session.opening_cents)}</strong></div>
@@ -181,10 +172,11 @@ export function ReconciliationWorkspace() {
           <div><h2>{session ? "Ledger activity" : "Recent posted activity"}</h2><p>{session && totals
             ? `${totals.count} cleared · ${allLines.filter(line => !session.cleared[line.line_id]).length} outstanding`
             : `${allLines.length} posted lines from the account’s latest 30 days (up to 150)`}</p></div>
-          <div className="reconcile-filters">
-            <label><span className="sr-only">Search ledger activity</span><input type="search" value={search} onChange={event => { setSearch(event.target.value); setLimit(batch); }} placeholder="Search entry, description or ref." /></label>
-            {session && <label><span className="sr-only">Clearing status</span><select value={filter} onChange={event => { setFilter(event.target.value); setLimit(batch); }}><option value="all">All activity</option><option value="outstanding">Outstanding</option><option value="cleared">Cleared</option></select></label>}
-          </div>
+          <FilterBar className="reconcile-filters" label="Activity filters">
+            <SearchField label="Search ledger activity" value={search} onChange={value => { setSearch(value); setLimit(batch); }} placeholder="Entry, description or ref." />
+            {session && <SearchableSelect className="reconcile-status-filter" label="Clearing status" options={clearingOptions}
+              value={filter} onChange={value => { setFilter(value); setLimit(batch); }} />}
+          </FilterBar>
         </header>
         <div className="reconcile-table-scroll" role="region" tabIndex={0} aria-label="Reconciliation ledger activity">
           <table>
@@ -214,7 +206,7 @@ export function ReconciliationWorkspace() {
                 const displayDate = formatDate(line.payment_date ?? line.entry_date);
                 return <tr key={line.line_id} onClick={() => location(accountCode, statement, line.line_id)}>
                   <td className="reconcile-desktop" title={line.payment_date && line.payment_date !== line.entry_date ? `Accounting date ${formatDate(line.entry_date)}` : undefined}>{displayDate}</td>
-                  <td className="reconcile-desktop"><button className="reconcile-entry" type="button" onClick={event => { event.stopPropagation(); location(accountCode, statement, line.line_id); }} aria-label={`Open journal entry ${entry}`}>{entry}</button></td>
+                  <td className="reconcile-desktop"><Button variant="link" className="reconcile-entry" onClick={event => { event.stopPropagation(); location(accountCode, statement, line.line_id); }} aria-label={`Open journal entry ${entry}`}>{entry}</Button></td>
                   <td className="reconcile-desktop" title={line.description}>{line.description}</td>
                   <td className="reconcile-desktop" title={line.vendor_type ?? undefined}>{line.vendor_type || "-"}</td>
                   <td className="reconcile-desktop" title={line.vendor}>{line.vendor || "-"}</td>
@@ -223,17 +215,17 @@ export function ReconciliationWorkspace() {
                   <td className="reconcile-desktop">{invoiceLinks.length === 1
                     ? <a className="reconcile-entry" href={invoiceLinks[0]} target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()}>Airtable</a>
                     : invoiceLinks.length > 1
-                      ? <button className="reconcile-entry" type="button" onClick={event => { event.stopPropagation(); location(accountCode, statement, line.line_id); }}>{invoiceLinks.length} invoices</button>
+                      ? <Button variant="link" className="reconcile-entry" onClick={event => { event.stopPropagation(); location(accountCode, statement, line.line_id); }}>{invoiceLinks.length} invoices</Button>
                       : "-"}</td>
                   <td className="reconcile-desktop reconcile-amount">{line.amount_cents > 0 ? money(line.amount_cents) : "-"}</td>
                   <td className="reconcile-desktop reconcile-amount">{line.amount_cents < 0 ? money(-line.amount_cents) : "-"}</td>
                   <td className="reconcile-desktop"><span className={`reconcile-status ${!session ? "is-posted" : cleared ? "is-cleared" : ""}`}>{rowStatus}</span></td>
-                  <td className="reconcile-mobile" title={line.description}><strong>{line.description}</strong><small>{displayDate} · <button className="reconcile-entry" type="button" onClick={event => { event.stopPropagation(); location(accountCode, statement, line.line_id); }} aria-label={`Open journal entry ${entry}`}>{entry}</button></small></td>
+                  <td className="reconcile-mobile" title={line.description}><strong>{line.description}</strong><small>{displayDate} · <Button variant="link" className="reconcile-entry" onClick={event => { event.stopPropagation(); location(accountCode, statement, line.line_id); }} aria-label={`Open journal entry ${entry}`}>{entry}</Button></small></td>
                   <td className="reconcile-mobile reconcile-amount"><strong>{money(line.amount_cents)}</strong><span className={`reconcile-status ${!session ? "is-posted" : cleared ? "is-cleared" : ""}`}>{rowStatus}</span></td>
                   <td className="reconcile-action">
-                    {canEdit ? <button type="button" className={`btn ${cleared ? "btn-quiet" : "btn-primary"}`} disabled={saving} aria-label={`${cleared ? "Unclear" : "Clear"} entry ${entry}`} onClick={event => {
+                    {canEdit ? <Button variant={cleared ? "quiet" : "primary"} disabled={saving} aria-label={`${cleared ? "Unclear" : "Clear"} entry ${entry}`} onClick={event => {
                       event.stopPropagation(); void save(cleared ? "unclear" : "clear", { line: line.line_id });
-                    }}>{cleared ? "Unclear" : "Clear"}</button> : audit && <a href={audit} target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()}>Airtable</a>}
+                    }}>{cleared ? "Unclear" : "Clear"}</Button> : audit && <a href={audit} target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()}>Airtable</a>}
                   </td>
                 </tr>;
               })}
@@ -241,20 +233,72 @@ export function ReconciliationWorkspace() {
             </tbody>
           </table>
         </div>
-        {lines.length > limit && <div className="reconcile-more"><span>Showing {limit} of {lines.length} lines</span><button className="btn btn-quiet" onClick={() => setLimit(limit + batch)}>Show more</button></div>}
+        {lines.length > limit && <div className="reconcile-more"><span>Showing {limit} of {lines.length} lines</span><Button onClick={() => setLimit(limit + batch)}>Show more</Button></div>}
       </div>}
 
-      {canEdit && totals && <footer className="reconcile-finish">
-        <div><label className="reconcile-verify"><input type="checkbox" checked={verified} onChange={event => setVerified(event.target.checked)} /> I checked every transaction on the statement.</label>
-          <p>{totals.difference ? "Clear only transactions that appear on the statement. The difference must reach $0.00." : "Outstanding items can carry forward to the next statement."}</p></div>
+      {canEdit && <footer className="reconcile-finish">
         <div className="reconcile-finish-actions">
-          {discard ? <><button className="btn btn-quiet" disabled={saving} onClick={() => setDiscard(false)}>Keep draft</button><button className="btn btn-quiet" disabled={saving} onClick={() => void save("discard")}>Confirm discard</button></>
-            : <button className="btn btn-quiet" disabled={saving} onClick={() => setDiscard(true)}>Discard draft</button>}
-          <button className="btn btn-primary" disabled={saving || totals.difference !== 0 || !verified} onClick={() => void save("finish", { confirmed: verified })}>Finish reconciliation</button>
+          {discard ? <><Button disabled={saving} onClick={() => setDiscard(false)}>Keep draft</Button><Button disabled={saving} onClick={() => void save("discard")}>Confirm discard</Button></>
+            : <Button disabled={saving} onClick={() => setDiscard(true)}>Discard draft</Button>}
         </div>
       </footer>}
       {finished && session && <p className="reconcile-hint">Finished {formatDate(session.finished_at!.slice(0, 10))}. Outstanding items remain available for a later statement.</p>}
     </>}
+    <ReportDialog ref={dialog} className="reconcile-dialog"
+      title={session ? "Finish reconciliation?" : "Start reconciliation"}
+      description={session
+        ? "Confirm you checked every statement transaction. Uncleared ledger items carry forward."
+        : "Check the statement dates and balances before starting."}
+      onClose={() => { setDialogOpen(false); setError(""); setVerified(false); }}
+      onCancel={event => { if (saving) event.preventDefault(); }}>
+      {error && dialogOpen && <p className="reconcile-error" role="alert">{error}</p>}
+      {session && totals ? <form onSubmit={event => {
+        event.preventDefault();
+        if (verified && totals.difference === 0) void save("finish", { confirmed: true });
+      }}>
+        <dl className="reconcile-dialog-balances">
+          <div><dt>Statement ending balance</dt><dd>{money(session.ending_cents)}</dd></div>
+          <div><dt>Cleared balance</dt><dd>{money(totals.balance)}</dd></div>
+          <div className={totals.difference === 0 ? "balance-matched" : "balance-different"}><dt>Difference</dt><dd>{money(totals.difference)}</dd></div>
+        </dl>
+        {totals.difference !== 0
+          ? <p className="filter-help">Clear matching transactions until the difference is $0.00.</p>
+          : <CheckboxField label="I checked every transaction on the statement." checked={verified}
+              onChange={event => setVerified(event.target.checked)} disabled={saving} />}
+        <div className="report-dialog-actions">
+          <Button onClick={() => dialog.current?.close()} disabled={saving}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={saving || totals.difference !== 0 || !verified}>
+            {saving ? "Finishing…" : "Finish reconciliation"}
+          </Button>
+        </div>
+      </form> : <form key={accountCode} onSubmit={event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        try {
+          void save("start", {
+            account: accountCode,
+            start: String(data.get("start")), end: String(data.get("end")),
+            opening: statementCents(String(data.get("opening"))), ending: statementCents(String(data.get("ending"))),
+          });
+        } catch (reason) { setError((reason as Error).message); }
+      }}>
+        <fieldset disabled={saving || !workspace?.canManage}>
+          <legend className="reconcile-dialog-account">{account && `${account.code} ${account.name}`}</legend>
+          <div className="reconcile-setup-fields">
+            <InputField label="Statement start" name="start" type="date" required defaultValue={previous ? dayAfter(previous.statement_end) : undefined} readOnly={!!previous} />
+            <InputField label="Statement end" name="end" type="date" required min={previous ? dayAfter(previous.statement_end) : undefined} />
+            <InputField label="Beginning balance" name="opening" inputMode="decimal" required placeholder="0.00" defaultValue={previous ? (previous.ending_cents / 100).toFixed(2) : undefined} readOnly={!!previous} />
+            <InputField label="Ending balance" name="ending" inputMode="decimal" required placeholder="0.00" />
+          </div>
+        </fieldset>
+        <div className="report-dialog-actions">
+          <Button onClick={() => dialog.current?.close()} disabled={saving}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={saving || !workspace?.canManage}>
+            {saving ? "Starting…" : "Start reconciliation"}
+          </Button>
+        </div>
+      </form>}
+    </ReportDialog>
     {selected && <JournalEntryDrawer entryNumber={selected.entry_number} selectedLineId={selected.line_id} linkedInvoices={linkedInvoiceUrls(selected.invoice_ids)} onClose={() => location(accountCode, statement, undefined, true)} />}
   </section>;
 }
