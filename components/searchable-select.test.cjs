@@ -89,7 +89,7 @@ test('Popup stays inside its nearest menu or modal dialog, otherwise using the b
       let state = 0, reference = 0, portalTarget;
       const mockReact = { ...React,
         useId: () => 'portal-test', useMemo: fn => fn(), useEffect() {}, useLayoutEffect() {},
-        useRef: () => ({ current: reference++ === 1 ? { closest: selector => { assert.equal(selector, 'details, [role="dialog"]'); return nearestDialog; } } : null }),
+        useRef: () => ({ current: reference++ === 1 ? { closest: selector => { assert.equal(selector, 'details, dialog, [role="dialog"]'); return nearestDialog; } } : null }),
         useState: initial => [state++ === 0 ? true : initial, () => {}],
       };
       const control = load('SearchableSelect.tsx', { react: mockReact, 'react-dom': { createPortal: (child, target) => { portalTarget = target; return child; } } }).SearchableSelect;

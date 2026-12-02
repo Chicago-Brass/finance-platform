@@ -76,11 +76,16 @@ commits on Enter or blur. Account-choice metadata loads independently of Ledger 
 
 ## Bank and card reconciliation
 
-Select a bank or card on `/reconciliation` to review recent posted activity or start a statement draft.
-Finance and admin users start and finish from the page header. The shared dialog collects the
-statement dates and balances, then confirms completion when the cleared balance matches to the cent.
-Account, statement, search, and clearing status use the standard report controls. Outstanding lines carry forward. Journal posting and period-close
-state remain independent. Vendor Type is copied from the FIN payment when available.
+The `/reconciliation` overview shows eligible bank and card accounts with their most recent
+completed statement and current posted ledger balance. Completed history is sorted by completion
+date, filterable by account, and opens a drawer with the saved cleared transaction snapshots.
+
+Finance and admin users can start or resume one shared draft. The database enforces the one-draft
+limit across all accounts. The start dialog carries forward the previous ending balance and the
+next statement start date. The draft workspace saves each clear or undo immediately and resumes
+after refresh. Finish requires a zero difference and explicit confirmation. Cancel removes the draft
+and its selections. Outstanding lines carry forward. Journal posting and period-close state remain
+independent. Vendor Type is copied from the FIN payment when available.
 
 ## Reports and interaction
 

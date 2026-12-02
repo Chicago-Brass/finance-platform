@@ -4,7 +4,7 @@ import postgres from "postgres";
 
 const url = process.env.RECONCILIATION_TEST_DATABASE_URL;
 if (!url || !["127.0.0.1", "localhost"].includes(new URL(url).hostname)) {
-  throw new Error("Use a disposable local database with the journal schema and the reconciliation migration.");
+  throw new Error("Use a disposable local database with the journal schema and both reconciliation migrations.");
 }
 const sql = postgres(url, { max: 1, prepare: false });
 after(() => sql.end());
@@ -77,7 +77,15 @@ test("only verified zero-difference statements finish, with unused items carried
     const [{ data: next }] = await tx`select public.change_bank_reconciliation('start','977.401',p_start=>'2031-11-01',p_end=>'2031-11-30',p_opening=>4000,p_ending=>8000) as data`;
     assert.deepEqual((await activity(next.id))[0].data.map(row => row.line_id), [outstanding]);
     assert.deepEqual((await activity(report.id))[0].data.map(row => row.line_id).sort(), [deposit,outstanding].sort());
-    const [{ data: cardDraft }] = await tx`select public.change_bank_reconciliation('start','977.403',p_start=>'2031-10-01',p_end=>'2031-10-31',p_opening=>0,p_ending=>4000) as data`;
+    const startCard = () => tx`select public.change_bank_reconciliation('start','977.403',p_start=>'2031-10-01',p_end=>'2031-10-31',p_opening=>0,p_ending=>4000) as data`;
+    await expectRejected(startCard, { code: "23505", constraint_name: "bank_reconciliations_single_draft" });
+    await act(next.id, "discard");
+    const [{ remaining }] = await tx`select count(*)::int as remaining from public.bank_reconciliations where id=${next.id}`;
+    assert.equal(remaining, 0);
+    const [{ last_ending_cents, ledger_cents }] = await tx`select * from public.reconciliation_account_summaries('2031-10-31') where code='977.401'`;
+    assert.equal(Number(last_ending_cents), 4000);
+    assert.equal(Number(ledger_cents), 8000);
+    const [{ data: cardDraft }] = await startCard();
     assert.equal((await activity(cardDraft.id))[0].data[0].amount_cents,4000);
     throw rollback;
   }), error => error === rollback);

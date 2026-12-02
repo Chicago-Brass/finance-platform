@@ -1,0 +1,281 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { todayChicago } from "@/lib/dates";
+import { formatJournalNumber, formatReportAmount } from "@/lib/format";
+import { formatDate } from "@/lib/reports/report-utils";
+import { historyPageSize, reconciliationTotals, statementCents, type AccountSummary,
+  type ReconciliationOverview as OverviewData, type Session } from "@/lib/reconciliation/model";
+import { Button } from "./Button";
+import { DetailDrawer } from "./DetailDrawer";
+import { FilterBar, InputField } from "./FilterControls";
+import { ReportDialog } from "./ReportDialog";
+import { ReportPageHeader } from "./ReportPageHeader";
+import { SearchableSelect } from "./SearchableSelect";
+import { safeAuditLink } from "./ledger-table-utils";
+
+const endpoint = "/api/reports/reconciliation";
+const money = (value: number) => formatReportAmount(value / 100);
+const completionDate = (value: string) => new Date(value).toLocaleDateString("en-US", {
+  timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric",
+});
+
+export function ReconciliationOverview() {
+  const parameters = useSearchParams();
+  const historyAccount = parameters.get("historyAccount") ?? "";
+  const historyPage = Number(parameters.get("historyPage")) || 1;
+  const log = parameters.get("log");
+  const logAccount = parameters.get("logAccount");
+  const [data, setData] = useState<OverviewData>();
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
+  const [starting, setStarting] = useState<string | null>(null);
+  const startDialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
+  const draft = data?.draft;
+  const options = (data?.accounts ?? []).map(account => ({ value: account.code, label: `${account.code} ${account.name}` }));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    const query = new URLSearchParams({ view: "overview", historyAccount, page: String(historyPage) });
+    fetch(`${endpoint}?${query}`, { signal: controller.signal }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      if (!controller.signal.aborted) setData(result);
+    }).catch(reason => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Reconciliations could not be loaded.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [historyAccount, historyPage, refresh]);
+
+  function navigate(updates: Record<string, string>, replace = false) {
+    const next = new URLSearchParams(parameters);
+    for (const [key, value] of Object.entries(updates)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    const url = `/reconciliation${next.size ? `?${next}` : ""}`;
+    if (replace) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
+  }
+
+  function resume(code: string) {
+    navigate({ account: code, log: "", logAccount: "" });
+  }
+
+  function openStart(code = "") {
+    setError("");
+    setStarting(code);
+    startDialog.current?.showModal();
+  }
+
+  function accountAction(code: string) {
+    const ongoing = draft?.account_code === code;
+    return <Button aria-label={ongoing ? "Resume" : "Start reconciliation"}
+      disabled={loading || saving || (!!draft && !ongoing)} onClick={() => ongoing ? resume(code) : openStart(code)}>
+      {ongoing ? "Resume" : <><span className="reconcile-overview-desktop">Start reconciliation</span><span className="reconcile-overview-mobile">Start</span></>}
+    </Button>;
+  }
+
+  const selectedAccount = data?.accounts.find(row => row.code === starting);
+  return <section className="reconcile reconcile-overview">
+    <ReportPageHeader title="Reconciliation" description="Chicago Brass Inc. / Bank and credit card statements"
+      actions={data?.canManage && <Button variant="primary" disabled={loading || saving || !data.accounts.length}
+        aria-haspopup={draft ? undefined : "dialog"} onClick={() => draft ? resume(draft.account_code) : openStart()}>
+        {draft ? "Resume reconciliation" : "Start reconciliation"}
+      </Button>} />
+    {error && <p className="reconcile-error" role="alert">{error} <Button onClick={() => setRefresh(value => value + 1)}>Retry</Button></p>}
+    {!data ? (!error && <p className="reconcile-empty" role="status">Loading reconciliations…</p>) : <>
+      <section className="reconcile-panel reconcile-accounts" aria-labelledby="reconcile-accounts-title">
+        <header className="reconcile-list-head"><div><h2 id="reconcile-accounts-title">Accounts</h2>
+          {draft && <p>Reconciliation in progress for {options.find(option => option.value === draft.account_code)?.label ?? draft.account_code}.</p>}
+        </div></header>
+        <div className="reconcile-table-scroll" role="region" aria-label="Reconciliation accounts" tabIndex={0}>
+          <table>
+            <thead><tr><th scope="col">Account</th><th scope="col" className="reconcile-account-date">Last statement end</th>
+              <th scope="col" className="reconcile-amount reconcile-overview-desktop">Last ending balance</th><th scope="col" className="reconcile-amount">Ledger balance</th>
+              {data.canManage && <th scope="col" className="reconcile-action">Action</th>}</tr></thead>
+            <tbody>{data.accounts.map(account => <tr key={account.code}>
+              <td className="reconcile-account-name"><strong>{account.name}</strong><small>{account.code}</small></td>
+              <td className="reconcile-account-date">{account.last_statement_end ? formatDate(account.last_statement_end) : "—"}</td>
+              <td className="reconcile-amount reconcile-overview-desktop">{account.last_ending_cents === null ? "—" : money(account.last_ending_cents)}</td>
+              <td className="reconcile-amount">{money(account.ledger_cents)}
+                {account.last_ending_cents !== null && <small className="reconcile-overview-mobile">Last ending {money(account.last_ending_cents)}</small>}
+              </td>
+              {data.canManage && <td className="reconcile-action">{accountAction(account.code)}</td>}
+            </tr>)}</tbody>
+          </table>
+          {!data.accounts.length && <p className="reconcile-table-empty">No bank or credit card accounts.</p>}
+        </div>
+      </section>
+
+      <section className="reconcile-panel reconcile-history" aria-labelledby="reconcile-history-title" aria-busy={loading}>
+        <header className="reconcile-list-head"><h2 id="reconcile-history-title">Reconciliation history</h2>
+          <FilterBar className="reconcile-filters reconcile-history-filter" label="History filters">
+            <SearchableSelect className="reconcile-account" label="Account" value={historyAccount}
+              options={[{ value: "", label: "All accounts" }, ...options]}
+              onChange={value => navigate({ historyAccount: value, historyPage: "", log: "", logAccount: "" })} />
+          </FilterBar>
+        </header>
+        <div className="reconcile-table-scroll" role="region" aria-label="Completed reconciliation statements" tabIndex={0}>
+          <table>
+            <thead><tr><th scope="col">Account</th><th scope="col">Statement dates</th><th scope="col" className="reconcile-overview-desktop">Completed</th>
+              <th scope="col" className="reconcile-amount reconcile-history-opening">Beginning balance</th>
+              <th scope="col" className="reconcile-amount">Ending balance</th><th scope="col" className="reconcile-amount reconcile-history-difference">Difference</th></tr></thead>
+            <tbody>{!loading && data.history.map(row => {
+              const account = data.accounts.find(item => item.code === row.account_code);
+              const open = () => navigate({ log: row.id, logAccount: row.account_code });
+              return <tr key={row.id} onClick={open}>
+                <td className="reconcile-account-name"><Button variant="link" className="reconcile-entry"
+                  onClick={event => { event.stopPropagation(); open(); }}
+                  aria-label={`View ${account?.name ?? row.account_code} statement ending ${formatDate(row.statement_end)}`}>{account?.name ?? row.account_code}</Button></td>
+                <td>{formatDate(row.statement_start)} to {formatDate(row.statement_end)}
+                  {row.finished_at && <small className="reconcile-overview-mobile">Completed {completionDate(row.finished_at)}</small>}
+                </td>
+                <td className="reconcile-overview-desktop">{row.finished_at ? completionDate(row.finished_at) : "—"}</td>
+                <td className="reconcile-amount reconcile-history-opening">{money(row.opening_cents)}</td>
+                <td className="reconcile-amount">{money(row.ending_cents)}</td>
+                <td className="reconcile-amount reconcile-history-difference">{money(0)}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+          {(loading || !data.history.length) && <p role="status" className="reconcile-table-empty">{loading ? "Loading statements…" : "No completed reconciliations."}</p>}
+        </div>
+        {(data.historyCount > historyPageSize || historyPage > 1) && <div className="reconcile-more">
+          <span>Page {historyPage} of {Math.max(1, Math.ceil(data.historyCount / historyPageSize))}</span>
+          <div className="reconcile-page-actions">
+            <Button disabled={loading || historyPage <= 1} onClick={() => navigate({ historyPage: historyPage > 2 ? String(historyPage - 1) : "" })}>Previous</Button>
+            <Button disabled={loading || historyPage * historyPageSize >= data.historyCount} onClick={() => navigate({ historyPage: String(historyPage + 1) })}>Next</Button>
+          </div>
+        </div>}
+      </section>
+    </>}
+
+    <ReportDialog ref={startDialog} className="reconcile-dialog" title="Start reconciliation"
+      description={selectedAccount?.last_statement_end ? "The start date and beginning balance carry forward from the last completed statement."
+        : "Select an account and enter its bank statement details."}
+      onClose={() => setStarting(null)} onCancel={event => { if (saving) event.preventDefault(); }}>
+      {starting !== null && <StartStatement account={selectedAccount} options={options} saving={saving} onSelect={setStarting}
+        onCancel={() => startDialog.current?.close()} onSubmit={async fields => {
+          setSaving(true);
+          try {
+            const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "start", ...fields }) });
+            const result = await response.json();
+            if (!response.ok) {
+              if (response.status === 409) setRefresh(value => value + 1);
+              throw new Error(result.error);
+            }
+            startDialog.current?.close();
+            resume(fields.account);
+          } finally { setSaving(false); }
+        }} />}
+    </ReportDialog>
+    {log && logAccount && <StatementDrawer key={`${logAccount}/${log}`} account={logAccount} statement={log}
+      accountName={data?.accounts.find(row => row.code === logAccount)?.name}
+      onClose={() => navigate({ log: "", logAccount: "" }, true)} />}
+  </section>;
+}
+
+function StartStatement({ account, options, saving, onSelect, onCancel, onSubmit }: {
+  account?: AccountSummary; options: { value: string; label: string }[]; saving: boolean;
+  onSelect: (code: string) => void; onCancel: () => void;
+  onSubmit: (fields: { account: string; start: string; end: string; opening: number; ending: number }) => Promise<void>;
+}) {
+  const [error, setError] = useState("");
+  const form = useRef<HTMLFormElement>(null);
+  const start = account?.last_statement_end
+    ? new Date(Date.parse(account.last_statement_end) + 86400000).toISOString().slice(0, 10) : undefined;
+  const today = todayChicago();
+  const code = account?.code;
+  useEffect(() => {
+    if (!code) form.current?.querySelector<HTMLInputElement>('[role="combobox"]')?.focus();
+    else form.current?.querySelector<HTMLInputElement>(start ? 'input[name="end"]' : 'input[name="start"]')?.focus();
+  }, [code, start]);
+  return <form ref={form} onSubmit={async event => {
+    event.preventDefault();
+    if (!account || saving) return;
+    const fields = new FormData(event.currentTarget);
+    try {
+      setError("");
+      await onSubmit({ account: account.code, start: String(fields.get("start")), end: String(fields.get("end")),
+        opening: statementCents(String(fields.get("opening"))), ending: statementCents(String(fields.get("ending"))) });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The reconciliation could not be started.");
+    }
+  }}>
+    {error && <p className="reconcile-error" role="alert">{error}</p>}
+    <fieldset disabled={saving}>
+      <SearchableSelect label="Account" value={account?.code ?? ""} options={[{ value: "", label: "Select a bank or card" }, ...options]}
+        onChange={code => { setError(""); onSelect(code); }} disabled={saving} />
+      {account && <div key={`${account.code}/${start ?? ""}`} className="reconcile-setup-fields">
+        <InputField label="Statement start" name="start" type="date" required defaultValue={start} readOnly={!!start} />
+        <InputField label="Statement end" name="end" type="date" required min={start} defaultValue={start && start > today ? start : today} />
+        <InputField label="Beginning balance" name="opening" inputMode="decimal" required placeholder="0.00"
+          defaultValue={account.last_ending_cents === null ? undefined : (account.last_ending_cents / 100).toFixed(2)} readOnly={!!start} />
+        <InputField label="Ending balance" name="ending" inputMode="decimal" required />
+      </div>}
+    </fieldset>
+    <div className="report-dialog-actions">
+      <Button onClick={onCancel} disabled={saving}>Cancel</Button>
+      <Button variant="primary" type="submit" disabled={!account || saving}>{saving ? "Starting…" : "Start reconciliation"}</Button>
+    </div>
+  </form>;
+}
+
+function StatementDrawer({ account, accountName, statement, onClose }: {
+  account: string; accountName?: string; statement: string; onClose: () => void;
+}) {
+  const id = useId();
+  const [session, setSession] = useState<Session>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ view: "log", account, statement });
+    fetch(`${endpoint}?${query}`, { signal: controller.signal }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      if (!controller.signal.aborted) setSession(result.session);
+    }).catch(reason => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "The statement could not be loaded.");
+    });
+    return () => controller.abort();
+  }, [account, statement]);
+  const lines = Object.values(session?.cleared ?? {}).sort((a, b) =>
+    (b.payment_date ?? b.entry_date).localeCompare(a.payment_date ?? a.entry_date) || b.entry_number - a.entry_number);
+  const totals = session ? reconciliationTotals(session) : null;
+  return <DetailDrawer titleId={id} className="journal-drawer reconciliation-detail" onClose={onClose}>
+    <header className="drill-header"><div className="drill-heading"><h2 id={id}>{accountName ?? account}</h2>
+      {session && <div>{formatDate(session.statement_start)} to {formatDate(session.statement_end)}</div>}</div>
+      <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close completed statement" onClick={onClose}>×</button>
+    </header>
+    {session && totals ? <>
+      <dl className="reconcile-dialog-balances">
+        <div><dt>Beginning balance</dt><dd>{money(session.opening_cents)}</dd></div>
+        <div><dt>Ending balance</dt><dd>{money(session.ending_cents)}</dd></div>
+        <div><dt>Difference</dt><dd>{money(totals.difference)}</dd></div>
+      </dl>
+      <h3>Reconciled transactions <span>{totals.count}</span></h3>
+      <div className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Reconciled transactions">
+        <table>
+          <thead><tr><th scope="col">Transaction</th><th scope="col" className="reconcile-detail-amount">Amount</th></tr></thead>
+          <tbody>{lines.map(line => {
+            const audit = safeAuditLink(line.audit_link);
+            return <tr key={line.line_id}><td><strong>{line.description}</strong><small>
+              {formatDate(line.payment_date ?? line.entry_date)} · Entry {formatJournalNumber(line.entry_number, line.reversal)}
+              {line.reference_number && ` · ${line.reference_number}`}
+              {audit && <> · <a href={audit} target="_blank" rel="noreferrer">Airtable</a></>}
+            </small></td><td className="reconcile-detail-amount">{money(line.amount_cents)}</td></tr>;
+          })}</tbody>
+        </table>
+        {!lines.length && <p className="drill-state">No transactions were cleared in this statement.</p>}
+      </div>
+    </> : <p className="drill-state" role={error ? "alert" : "status"}>{error || "Loading completed statement…"}</p>}
+  </DetailDrawer>;
+}

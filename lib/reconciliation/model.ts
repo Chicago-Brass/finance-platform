@@ -33,6 +33,21 @@ export type Workspace = {
   lines: Line[];
 };
 
+export type StatementSummary = Omit<Session, "cleared">;
+export type AccountSummary = Pick<Account, "code" | "name"> & {
+  ledger_cents: number;
+  last_statement_end: string | null;
+  last_ending_cents: number | null;
+};
+export type ReconciliationOverview = {
+  canManage: boolean;
+  accounts: AccountSummary[];
+  draft: StatementSummary | null;
+  history: StatementSummary[];
+  historyCount: number;
+};
+export const historyPageSize = 25;
+
 export function linkedInvoiceUrls(ids: string[] = []) {
   return [...new Set(ids)].filter(id => /^rec[a-z0-9]{14}$/i.test(id))
     .map(id => `https://airtable.com/app0Q1UMEdUeWl538/tbldQXuqNEp8G5pfs/${id}`);
