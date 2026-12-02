@@ -169,9 +169,11 @@ export function ReconciliationWorkspace() {
 
       {(session || !statement) && <div className="reconcile-panel">
         <header className="reconcile-list-head">
-          <div><h2>{session ? "Ledger activity" : "Recent posted activity"}</h2><p>{session && totals
-            ? `${totals.count} cleared · ${allLines.filter(line => !session.cleared[line.line_id]).length} outstanding`
-            : `${allLines.length} posted lines from the account’s latest 30 days (up to 150)`}</p></div>
+          <div><h2>{session ? "Ledger activity" : "Recent posted activity"}</h2>
+            {session && totals
+              ? <p>{totals.count} cleared · {allLines.filter(line => !session.cleared[line.line_id]).length} outstanding</p>
+              : allLines.length > 0 && <p>{allLines.length} posted lines from the account’s latest 30 days (up to 150)</p>}
+          </div>
           <FilterBar className="reconcile-filters" label="Activity filters">
             <SearchField label="Search ledger activity" value={search} onChange={value => { setSearch(value); setLimit(batch); }} placeholder="Entry, description or ref." />
             {session && <SearchableSelect className="reconcile-status-filter" label="Clearing status" options={clearingOptions}
@@ -229,9 +231,11 @@ export function ReconciliationWorkspace() {
                   </td>
                 </tr>;
               })}
-              {!lines.length && <tr><td colSpan={14} className="reconcile-table-empty">{allLines.length ? "No activity matches these filters." : "No posted activity for this statement."}</td></tr>}
             </tbody>
           </table>
+          {!lines.length && <p className="reconcile-table-empty" role="status">{allLines.length
+            ? "No activity matches these filters."
+            : session ? "No posted activity for this statement." : "No posted activity for this account."}</p>}
         </div>
         {lines.length > limit && <div className="reconcile-more"><span>Showing {limit} of {lines.length} lines</span><Button onClick={() => setLimit(limit + batch)}>Show more</Button></div>}
       </div>}
