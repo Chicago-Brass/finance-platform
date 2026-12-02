@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
-import { groupReconciliationLines, linkedInvoiceUrls, reconciliationGroupStatus, reconciliationTotals, type Session, type Workspace } from "@/lib/reconciliation/model";
+import { groupReconciliationLines, linkedInvoiceUrls, reconciliationGroupStatus, reconciliationTotals, type ReconciliationOverview as OverviewData, type Session, type Workspace } from "@/lib/reconciliation/model";
 import { Button } from "./Button";
 import { CheckboxField, FilterBar, SearchField } from "./FilterControls";
 import { ReportDialog } from "./ReportDialog";
@@ -25,9 +25,11 @@ const clearingOptions = [
   { value: "cleared", label: "Cleared" },
 ];
 
-export function ReconciliationWorkspace() {
+export function ReconciliationWorkspace({ initialOverview }: { initialOverview?: OverviewData }) {
   const account = useSearchParams().get("account");
-  return account ? <DraftWorkspace key={account} accountCode={account} /> : <ReconciliationOverview />;
+  const initial = useRef(initialOverview);
+  useEffect(() => { initial.current = undefined; }, []);
+  return account ? <DraftWorkspace key={account} accountCode={account} /> : <ReconciliationOverview initialData={initial.current} />;
 }
 
 function DraftWorkspace({ accountCode }: { accountCode: string }) {

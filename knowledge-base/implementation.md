@@ -83,8 +83,8 @@ include all posted history if the account has no completed statement. Draft sele
 totals until completion. Completed history is sorted by completion
 date, filterable by account, and opens a drawer with the saved cleared transaction snapshots.
 Historical payment-date runs label the source of their calculated balances. Their bank statement
-comparison remains pending. Overview and draft data each load through one authenticated read.
-History filters reuse the loaded history when it fits on one page; larger histories page separately
+comparison remains pending. The initial overview renders with the page. Overview refreshes and
+draft loads each use one authenticated read. History filters reuse the loaded history when it fits on one page; larger histories page separately
 from the account balances. Balance summaries read posted lines and cleared IDs in sets.
 
 Bank and card lines from the same FIN Payment, account, source date, direction and posting cycle

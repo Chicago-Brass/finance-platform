@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { todayChicago } from "@/lib/dates";
-import { historyPageSize, type Session } from "@/lib/reconciliation/model";
+import type { Session } from "@/lib/reconciliation/model";
+import { parseReconciliationHistory, readReconciliationOverview } from "@/lib/reconciliation/overview";
 
 export const dynamic = "force-dynamic";
 const accountCode = /^[\d.]{1,20}$/;
@@ -20,15 +20,9 @@ export async function GET(request: Request) {
     return response({ error: "Select a valid account and statement." }, 400);
   }
   if (view === "overview" || view === "history") {
-    const filter = params.get("historyAccount") || null;
-    const page = Number(params.get("page") ?? 1);
-    if ((filter && !accountCode.test(filter)) || !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
-      return response({ error: "Select a valid history filter." }, 400);
-    }
-    const { data, error } = await client.rpc("reconciliation_overview", {
-      p_as_of: todayChicago(), p_account: filter, p_offset: (page - 1) * historyPageSize,
-      p_limit: historyPageSize, p_include_overview: view === "overview",
-    });
+    const filter = parseReconciliationHistory(params.get("historyAccount"), params.get("page"));
+    if (!filter) return response({ error: "Select a valid history filter." }, 400);
+    const { data, error } = await readReconciliationOverview(client, filter, view === "overview");
     if (error) return response({ error: "Reconciliations could not be loaded. Please retry." }, 503);
     return data ? response(data) : response({ error: "Sign in to access the reconciliation workspace." }, 403);
   }

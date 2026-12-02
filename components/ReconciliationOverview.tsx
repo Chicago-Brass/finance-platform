@@ -21,17 +21,20 @@ const completionDate = (value: string) => new Date(value).toLocaleDateString("en
   timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric",
 });
 
-export function ReconciliationOverview() {
+export function ReconciliationOverview({ initialData }: { initialData?: OverviewData }) {
   const parameters = useSearchParams();
   const historyAccount = parameters.get("historyAccount") ?? "";
   const historyPage = Number(parameters.get("historyPage")) || 1;
   const log = parameters.get("log");
   const logAccount = parameters.get("logAccount");
-  const [data, setData] = useState<OverviewData>();
+  const [data, setData] = useState(initialData);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialData);
   const [refresh, setRefresh] = useState(0);
-  const loaded = useRef<{ refresh: number; allHistory?: OverviewData["history"] } | null>(null);
+  const loaded = useRef<{ refresh: number; historyAccount: string; historyPage: number; allHistory?: OverviewData["history"] } | null>(
+    initialData ? { refresh: 0, historyAccount, historyPage,
+      allHistory: !historyAccount && historyPage === 1 && initialData.historyCount <= historyPageSize ? initialData.history : undefined } : null
+  );
   const [starting, setStarting] = useState<string | null>(null);
   const startDialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
@@ -40,10 +43,12 @@ export function ReconciliationOverview() {
 
   useEffect(() => {
     const full = loaded.current?.refresh !== refresh;
+    if (!full && loaded.current?.historyAccount === historyAccount && loaded.current.historyPage === historyPage) return;
     const cached = full ? undefined : loaded.current?.allHistory;
     setError("");
     if (cached) {
       const history = historyAccount ? cached.filter(row => row.account_code === historyAccount) : cached;
+      loaded.current = { refresh, historyAccount, historyPage, allHistory: cached };
       setData(current => current && { ...current, history: history.slice((historyPage - 1) * historyPageSize, historyPage * historyPageSize), historyCount: history.length });
       setLoading(false);
       return;
@@ -56,7 +61,7 @@ export function ReconciliationOverview() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       if (controller.signal.aborted) return;
-      loaded.current = { refresh, allHistory: !historyAccount && historyPage === 1 && result.historyCount <= historyPageSize ? result.history : undefined };
+      loaded.current = { refresh, historyAccount, historyPage, allHistory: !historyAccount && historyPage === 1 && result.historyCount <= historyPageSize ? result.history : undefined };
       setData(current => full ? result : { ...current, ...result });
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Reconciliations could not be loaded.");
