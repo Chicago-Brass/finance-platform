@@ -50,7 +50,7 @@
 .reconcile-filters { flex-wrap: nowrap; }
 .reconcile-filters label:first-child { width: 270px; }
 .reconcile-table-scroll { overflow: auto; max-height: clamp(200px, calc(100dvh - 490px), 620px); }
-.reconcile-panel table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; min-width: 1300px; font-size: 13px; }
+.reconcile-panel table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; min-width: 1420px; font-size: 13px; }
 .reconcile-panel th, .reconcile-panel td { text-align: left; padding: 8px 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reconcile-panel th { position: sticky; top: 0; z-index: 2; background: var(--navy); color: #fff; font-weight: 600; }
 .reconcile-panel td { border-bottom: 1px solid #e7ecf1; background: var(--reconcile-row); }
@@ -61,8 +61,8 @@
 .reconcile-panel th.reconcile-entry-number { width: 78px; }
 .reconcile-panel th.reconcile-reference { width: 94px; }
 .reconcile-panel th.reconcile-invoice { width: 112px; }
-.reconcile-panel th.reconcile-party { width: 12%; }
-.reconcile-panel th.reconcile-vendor-type { width: 146px; }
+.reconcile-panel th.reconcile-party { width: 150px; }
+.reconcile-panel th.reconcile-vendor-type { width: 210px; }
 .reconcile-panel th.reconcile-desktop.reconcile-amount, .reconcile-panel th.reconcile-status-column { width: 105px; }
 .reconcile-panel th.reconcile-desktop.reconcile-out { width: 128px; }
 .reconcile-panel th:last-child { width: 90px; }
@@ -82,7 +82,7 @@
 .reconcile .reconcile-error { margin: 0 0 12px; border: 1px solid #ecc8c8; border-radius: 5px; background: #fff5f5; padding: 8px 12px; color: #8c2929; }
 .reconcile .reconcile-hint { margin-top: 12px; }
 .reconcile-panel .reconcile-mobile { display: none; }
-@media (min-width: 651px) and (max-width: 1370px) {
+@media (min-width: 651px) and (max-width: 1500px) {
   .reconcile-panel table .reconcile-action { position: sticky; right: 0; box-shadow: -2px 0 0 #dce3eb; }
   .reconcile-panel th.reconcile-action { z-index: 3; }
 }
