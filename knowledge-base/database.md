@@ -153,8 +153,3 @@ After Finance verifies the complete opening trial balance, call
 credits and an open accounting period. It saves a single journal through the normal
 ledger guards. Retrying a successful request returns the original journal ID. Staged
 lines stay out of the ledger and reports until posting succeeds.
-
-The consolidated Balance Sheet shows pending opening amounts and the projected account
-balance as on-screen notes. It reads an approved-user RPC that only returns draft
-balance-sheet accounts on or before the report date. The notes are excluded from
-financial totals and exports, and disappear once the batch posts.

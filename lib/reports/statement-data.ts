@@ -17,7 +17,7 @@ export type BalanceGrain = BalanceSheetOptions["grain"];
 export type IncomeRange = Pick<IncomeStatementOptions, "year" | "from" | "to" | "branch">;
 
 export type IncomeStatementData = IncomeRange & { months: Snapshot[]; previous: AccountBalance[]; posted: number; salesTaxPaid: SalesTaxPaid };
-export type BalanceSheetData = { branch?: string; asOf: string; balances: Record<string, AccountBalance[]>; posted: number; pendingOpening?: Record<string, number> };
+export type BalanceSheetData = { branch?: string; asOf: string; balances: Record<string, AccountBalance[]>; posted: number };
 
 /** One period per calendar month in the range. Quarters and years are sums of these. */
 export function incomeStatementMonths({ year, from, to }: IncomeRange): Period[] {

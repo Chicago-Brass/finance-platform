@@ -108,12 +108,11 @@ export function ReportExportButtons({ report, display }: { report: Report; displ
 }
 
 /** Financial data panels only. Header and controls belong to the persistent workspace shell. */
-export function ReportView({ report, analytics, drill, display, accountNotes }: {
+export function ReportView({ report, analytics, drill, display }: {
   report: Report;
   analytics?: AnalyticsData;
   drill?: DrillRange;
   display: ReportDisplayState;
-  accountNotes?: Record<string, string>;
 }) {
   const { params, update } = useDrawerUrl();
   const activityCache = useMemo<AccountActivityCache>(() => new Map(), [report, drill]);
@@ -162,7 +161,6 @@ export function ReportView({ report, analytics, drill, display, accountNotes }: 
                       {isToggle ? <button type="button" className="row-toggle" aria-expanded={!isCollapsed} onClick={() => toggle(line.id)}><ReportIcon name={isCollapsed ? "chevronRight" : "chevronDown"} className="row-caret no-print" />{line.label}</button>
                         : target ? <button type="button" className="drill-trigger" aria-haspopup="dialog" aria-expanded={drilled} title={`Open ${target.code} details`} onClick={() => setDrillTarget(target)}><span className="drill-trigger-label">{line.label}</span></button>
                         : line.label}
-                      {line.accountCode && accountNotes?.[line.accountCode] && <span className="pending-opening-note no-print">{accountNotes[line.accountCode]}</span>}
                     </th>
                     {report.columns.map(column => {
                       const value = line.values[column.key];

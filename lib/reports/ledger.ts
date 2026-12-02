@@ -29,14 +29,6 @@ export async function getLedgerAccounts(): Promise<LedgerAccountOption[]> {
   });
 }
 
-export async function getPendingOpeningBalances(asOf: string): Promise<{ account_code: string; amount: string | number }[]> {
-  return ledgerRead(async supabase => {
-    const { data, error } = await supabase.rpc("get_pending_opening_balances", { p_as_of: asOf });
-    if (error) throw new Error(`Pending opening balances query failed: ${error.message}`);
-    return data ?? [];
-  });
-}
-
 export async function getTrialBalance(asOf: string, from: string | null, branch?: string) {
   return ledgerRead(async supabase => {
     const { data, error } = await supabase.rpc("get_trial_balance", { p_as_of: asOf, p_from: from, p_branch: branch ?? null });

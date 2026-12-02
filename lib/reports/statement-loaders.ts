@@ -1,4 +1,4 @@
-import { countPostedEntries, getPendingOpeningBalances, getSalesTaxPaymentLines, getTrialBalances } from "./ledger";
+import { countPostedEntries, getSalesTaxPaymentLines, getTrialBalances } from "./ledger";
 import { SALES_TAX_STATES, type SalesTaxPaid } from "./income-statement";
 import { cents } from "./report-utils";
 import { balanceSheetDates, incomeStatementMonths, previousIncomePeriod } from "./statement-data";
@@ -30,14 +30,9 @@ export async function loadIncomeStatementData({ year, from, to, branch }: Income
 
 export async function loadBalanceSheetData(asOf: string, branch?: string): Promise<BalanceSheetData> {
   const dates = balanceSheetDates(asOf);
-  const [balances, posted, pendingOpening] = await Promise.all([
+  const [balances, posted] = await Promise.all([
     getTrialBalances(dates.map(date => ({ asOf: date, from: null })), branch),
     countPostedEntries(asOf, null, branch),
-    branch ? [] : getPendingOpeningBalances(asOf).catch((error: unknown) => {
-      console.warn("Pending opening balances unavailable.", error);
-      return [];
-    }),
   ]);
-  return { asOf, branch, balances: Object.fromEntries(dates.map((date, index) => [date, balances[index]])), posted,
-    pendingOpening: Object.fromEntries(pendingOpening.map(line => [line.account_code, cents(line.amount)])) };
+  return { asOf, branch, balances: Object.fromEntries(dates.map((date, index) => [date, balances[index]])), posted };
 }
