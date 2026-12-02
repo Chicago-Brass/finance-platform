@@ -31,6 +31,7 @@ export function ReconciliationOverview() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
+  const loaded = useRef<{ refresh: number; allHistory?: OverviewData["history"] } | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const startDialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
@@ -38,14 +39,25 @@ export function ReconciliationOverview() {
   const options = (data?.accounts ?? []).map(account => ({ value: account.code, label: `${account.code} ${account.name}` }));
 
   useEffect(() => {
+    const full = loaded.current?.refresh !== refresh;
+    const cached = full ? undefined : loaded.current?.allHistory;
+    setError("");
+    if (cached) {
+      const history = historyAccount ? cached.filter(row => row.account_code === historyAccount) : cached;
+      setData(current => current && { ...current, history: history.slice((historyPage - 1) * historyPageSize, historyPage * historyPageSize), historyCount: history.length });
+      setLoading(false);
+      return;
+    }
+
     const controller = new AbortController();
     setLoading(true);
-    setError("");
-    const query = new URLSearchParams({ view: "overview", historyAccount, page: String(historyPage) });
+    const query = new URLSearchParams({ view: full ? "overview" : "history", historyAccount, page: String(historyPage) });
     fetch(`${endpoint}?${query}`, { signal: controller.signal }).then(async response => {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      if (!controller.signal.aborted) setData(result);
+      if (controller.signal.aborted) return;
+      loaded.current = { refresh, allHistory: !historyAccount && historyPage === 1 && result.historyCount <= historyPageSize ? result.history : undefined };
+      setData(current => full ? result : { ...current, ...result });
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Reconciliations could not be loaded.");
     }).finally(() => {

@@ -19,27 +19,24 @@ export async function GET(request: Request) {
   if ((code && !accountCode.test(code)) || (id && (!code || !uuid.test(id)))) {
     return response({ error: "Select a valid account and statement." }, 400);
   }
-  if (view === "overview") {
-    const filter = params.get("historyAccount");
+  if (view === "overview" || view === "history") {
+    const filter = params.get("historyAccount") || null;
     const page = Number(params.get("page") ?? 1);
     if ((filter && !accountCode.test(filter)) || !Number.isSafeInteger(page) || page < 1 || page > 1000000) {
       return response({ error: "Select a valid history filter." }, 400);
     }
-    const offset = (page - 1) * historyPageSize;
-    let historyQuery = client.from("bank_reconciliations").select(summaryFields, { count: "exact" })
-      .not("finished_at", "is", null).order("finished_at", { ascending: false }).order("statement_end", { ascending: false }).order("id", { ascending: false })
-      .range(offset, offset + historyPageSize - 1);
-    if (filter) historyQuery = historyQuery.eq("account_code", filter);
-    const [role, accounts, draft, history] = await Promise.all([
-      client.rpc("current_app_role"),
-      client.rpc("reconciliation_account_summaries", { p_as_of: todayChicago() }),
-      client.from("bank_reconciliations").select(summaryFields).is("finished_at", null).maybeSingle(),
-      historyQuery,
-    ]);
-    if (!role.data) return response({ error: "Sign in to access the reconciliation workspace." }, 403);
-    if (accounts.error || draft.error || history.error) return response({ error: "Reconciliations could not be loaded. Please retry." }, 503);
-    return response({ canManage: ["finance", "admin"].includes(role.data), accounts: accounts.data, draft: draft.data,
-      history: history.data, historyCount: history.count ?? 0 });
+    const { data, error } = await client.rpc("reconciliation_overview", {
+      p_as_of: todayChicago(), p_account: filter, p_offset: (page - 1) * historyPageSize,
+      p_limit: historyPageSize, p_include_overview: view === "overview",
+    });
+    if (error) return response({ error: "Reconciliations could not be loaded. Please retry." }, 503);
+    return data ? response(data) : response({ error: "Sign in to access the reconciliation workspace." }, 403);
+  }
+  if (view === "draft") {
+    if (!code) return response({ error: "Select a valid account." }, 400);
+    const { data, error } = await client.rpc("reconciliation_draft", { p_account: code });
+    if (error) return response({ error: "The reconciliation draft could not be loaded." }, 503);
+    return data ? response(data) : response({ error: "Sign in to access the reconciliation workspace." }, 403);
   }
   if (view === "log") {
     if (!code || !id) return response({ error: "Select a completed statement." }, 400);
@@ -63,15 +60,14 @@ export async function GET(request: Request) {
   sessionQuery = id ? sessionQuery.eq("id", id) : sessionQuery.is("finished_at", null);
   const [active, history] = await Promise.all([
     sessionQuery.maybeSingle(),
-    view === "draft" ? Promise.resolve({ data: [], error: null })
-      : client.from("bank_reconciliations").select(summaryFields).eq("account_code", code)
-        .not("finished_at", "is", null).order("statement_end", { ascending: false }),
+    client.from("bank_reconciliations").select(summaryFields).eq("account_code", code)
+      .not("finished_at", "is", null).order("statement_end", { ascending: false }),
   ]);
   if (active.error || history.error) return response({ error: "Statements could not be loaded. Please retry." }, 503);
   const session = active.data as unknown as Session | null;
   if (id && !session) return response({ error: "Statement was not found for this account." }, 404);
   const result = session ? await client.rpc("reconciliation_activity", { p_id: session.id })
-    : view === "draft" ? { data: [], error: null } : await client.rpc("reconciliation_preview", { p_account: code });
+    : await client.rpc("reconciliation_preview", { p_account: code });
   if (result.error) return response({ error: "Ledger activity could not be loaded. Please retry." }, 503);
   return response({ canManage, accounts: accounts.data, session, lines: result.data, history: history.data });
 }
