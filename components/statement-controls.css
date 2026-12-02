@@ -12,3 +12,12 @@
 @media print {
   .statement-results, .statement-results > .report-workspace { display: block; height: auto; min-height: 0; }
 }
+
+.pending-opening-note {
+  display: block;
+  margin-top: 3px;
+  font-size: .75rem;
+  font-weight: 500;
+  color: #535f72;
+  white-space: normal;
+}

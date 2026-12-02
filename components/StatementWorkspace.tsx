@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { branchLabel } from "@/lib/reports/branch";
 import { startOfYear } from "@/lib/dates";
-import { formatDate, monthEnd, monthStart } from "@/lib/reports/report-utils";
+import { accountCents, formatDate, monthEnd, monthStart } from "@/lib/reports/report-utils";
+import { formatReportAmount } from "@/lib/format";
 import { buildBalanceSheetView, buildIncomeStatementView } from "@/lib/reports/statement-data";
 import type { BalanceGrain, BalanceSheetData, IncomeGrain, IncomeStatementData } from "@/lib/reports/statement-data";
 import type { IncomeStatementOptions } from "@/lib/reports/income-statement";
@@ -108,5 +109,15 @@ export function BalanceSheetWorkspace({ data, options: initial }: { data: Report
 function BalanceData({ data, grain, summary, display }: { data: BalanceSheetData; grain: BalanceGrain; summary: boolean; display: ReportDisplayState }) {
   const built = useMemo(() => buildBalanceSheetView(data, grain, summary), [data, grain, summary]);
   const drill = useMemo(() => ({ mode: "balance" as const, from: startOfYear(data.asOf), to: data.asOf, branch: data.branch }), [data.asOf, data.branch]);
-  return <ReportView report={built.report} analytics={built.analytics} drill={drill} display={display} />;
+  const accountNotes = useMemo(() => {
+    if (data.branch || !data.pendingOpening) return undefined;
+    return Object.fromEntries((data.balances[data.asOf] ?? []).flatMap(account => {
+      const pending = data.pendingOpening?.[account.account_number];
+      if (!pending) return [];
+      const creditPositive = account.account_type === "liability" || account.account_type === "equity";
+      const projected = accountCents(account, creditPositive) + pending;
+      return [[account.account_number, `Pending opening balance ${formatReportAmount(pending / 100)} · Projected as of ${formatDate(data.asOf)} ${formatReportAmount(projected / 100)}`]];
+    }));
+  }, [data]);
+  return <ReportView report={built.report} analytics={built.analytics} drill={drill} display={display} accountNotes={accountNotes} />;
 }

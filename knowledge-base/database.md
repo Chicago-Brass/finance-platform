@@ -139,3 +139,22 @@ stores equal signed debit/credit pairs on Airtable's stated accounts. Balance, c
 RLS and posted-entry immutability guards remain unchanged. Existing journals are not rewritten.
 
 Period review and request-scoped approvals are documented in [Period management](../docs/period-management.md). Period services remain in Edge code; database triggers enforce immutability, explicitly open periods and transaction-bound approval exceptions.
+
+## Opening balances
+
+Opening-balance intake is stored in `ledger_private.opening_balance_batches` and
+`ledger_private.opening_balance_lines`. Use `stage_opening_balance_line` with a stable
+line key for each starting balance on the same opening date. A line records either a debit
+or a credit, an account, an amount, and optional source references. Repeating the same key
+updates the draft line instead of creating a duplicate.
+
+After Finance verifies the complete opening trial balance, call
+`post_opening_balance_batch` with the batch ID. Posting requires equal debits and
+credits and an open accounting period. It saves a single journal through the normal
+ledger guards. Retrying a successful request returns the original journal ID. Staged
+lines stay out of the ledger and reports until posting succeeds.
+
+The consolidated Balance Sheet shows pending opening amounts and the projected account
+balance as on-screen notes. It reads an approved-user RPC that only returns draft
+balance-sheet accounts on or before the report date. The notes are excluded from
+financial totals and exports, and disappear once the batch posts.
