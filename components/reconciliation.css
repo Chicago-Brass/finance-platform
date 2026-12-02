@@ -1,3 +1,5 @@
+html:has(.reconcile) { overscroll-behavior: none; }
+.reports-shell .content:has(.reconcile) { overflow: hidden; }
 .reconcile { display: flex; flex-direction: column; height: 100%; min-width: 0; color: var(--ink, #21314a); }
 .reconcile-empty h2, .reconcile-list-head h2 { margin: 0; color: var(--navy); font-size: 18px; }
 .reconcile-empty p, .reconcile-list-head p, .reconcile > p { margin: 5px 0 0; color: var(--muted, #536279); }
@@ -14,6 +16,7 @@
 .report-dialog.reconcile-dialog { width: min(500px, calc(100vw - 24px)); }
 .reconcile-dialog fieldset { padding: 0; margin: 16px 0 0; border: 0; min-width: 0; }
 .reconcile-dialog-account { padding: 0; color: var(--navy); font-weight: 600; }
+.reconcile-setup-fields .filter-input[readonly] { background: var(--surface-2); color: var(--ink-2); }
 .reconcile-setup-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 10px; }
 .reconcile-dialog-balances { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 16px 0; padding: 12px; background: var(--surface-2); border: 1px solid var(--rule); border-radius: var(--control-radius, 6px); }
 .reconcile-dialog-balances dt { color: var(--ink-2); font-size: 12px; }
@@ -31,7 +34,7 @@
 .reconcile-summary .balance-different { background: #fff8e8; border-radius: 0 6px 6px 0; }
 .reconcile-summary .balance-different strong { color: #854c07; }
 .reconcile > :not(.reconcile-panel), .reconcile-panel > :not(.reconcile-table-scroll) { flex-shrink: 0; }
-.reconcile-panel { --reconcile-row: #fff; display: flex; flex: 1; flex-direction: column; min-height: 200px; }
+.reconcile-panel { --reconcile-row: #fff; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .reconcile-list-head, .reconcile-more, .reconcile-finish {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 14px;
 }
@@ -40,7 +43,7 @@
 .reconcile-list-head .reconcile-filters { flex: 0 1 425px; justify-content: flex-end; min-height: 0; margin: 0; padding: 0; border: 0; }
 .reconcile-filters .filter-search-field { flex: 0 1 250px; }
 .reconcile-filters .reconcile-status-filter { flex: 0 1 145px; }
-.reconcile-table-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
+.reconcile-table-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: none; }
 .reconcile-panel table { flex-shrink: 0; border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; min-width: 1320px; font-size: 13px; }
 .reconcile-panel th, .reconcile-panel td { text-align: left; padding: 8px 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reconcile-panel th { position: sticky; top: 0; z-index: 2; background: var(--navy); color: #fff; font-weight: 600; }

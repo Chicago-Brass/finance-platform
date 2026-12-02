@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { todayChicago } from "@/lib/dates";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
 import { linkedInvoiceUrls, reconciliationTotals, statementCents, type Session, type Workspace } from "@/lib/reconciliation/model";
@@ -43,6 +44,7 @@ export function ReconciliationWorkspace() {
   const [discard, setDiscard] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [statementEnd, setStatementEnd] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -71,6 +73,7 @@ export function ReconciliationWorkspace() {
 
   const account = workspace?.accounts.find(item => item.code === accountCode);
   const previous = workspace?.history[0];
+  const statementStart = previous ? dayAfter(previous.statement_end) : undefined;
   const ready = !loading && viewKey === loadedView;
   const session = workspace?.session;
   const totals = session ? reconciliationTotals(session) : null;
@@ -136,7 +139,12 @@ export function ReconciliationWorkspace() {
         onClick={() => {
           setError("");
           setVerified(false);
+          if (!session) {
+            const today = todayChicago();
+            setStatementEnd(statementStart && statementStart > today ? statementStart : today);
+          }
           dialog.current?.showModal();
+          if (!session && previous) dialog.current?.querySelector<HTMLInputElement>('input[name="end"]')?.focus();
           setDialogOpen(true);
         }}>{session ? "Finish reconciliation" : "Start reconciliation"}</Button>} />
     <FilterBar className="reconcile-toolbar" label="Reconciliation controls">
@@ -252,7 +260,9 @@ export function ReconciliationWorkspace() {
       title={session ? "Finish reconciliation?" : "Start reconciliation"}
       description={session
         ? "Confirm you checked every statement transaction. Uncleared ledger items carry forward."
-        : "Check the statement dates and balances before starting."}
+        : previous
+          ? "The start date and beginning balance carry forward from the last completed statement."
+          : "Enter the dates and balances for this account’s first statement."}
       onClose={() => { setDialogOpen(false); setError(""); setVerified(false); }}
       onCancel={event => { if (saving) event.preventDefault(); }}>
       {error && dialogOpen && <p className="reconcile-error" role="alert">{error}</p>}
@@ -275,7 +285,7 @@ export function ReconciliationWorkspace() {
             {saving ? "Finishing…" : "Finish reconciliation"}
           </Button>
         </div>
-      </form> : <form key={accountCode} onSubmit={event => {
+      </form> : <form key={`${accountCode}/${previous?.id ?? ""}`} onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         try {
@@ -289,10 +299,10 @@ export function ReconciliationWorkspace() {
         <fieldset disabled={saving || !workspace?.canManage}>
           <legend className="reconcile-dialog-account">{account && `${account.code} ${account.name}`}</legend>
           <div className="reconcile-setup-fields">
-            <InputField label="Statement start" name="start" type="date" required defaultValue={previous ? dayAfter(previous.statement_end) : undefined} readOnly={!!previous} />
-            <InputField label="Statement end" name="end" type="date" required min={previous ? dayAfter(previous.statement_end) : undefined} />
+            <InputField label="Statement start" name="start" type="date" required defaultValue={statementStart} readOnly={!!previous} />
+            <InputField label="Statement end" name="end" type="date" required min={statementStart} value={statementEnd} onChange={event => setStatementEnd(event.target.value)} />
             <InputField label="Beginning balance" name="opening" inputMode="decimal" required placeholder="0.00" defaultValue={previous ? (previous.ending_cents / 100).toFixed(2) : undefined} readOnly={!!previous} />
-            <InputField label="Ending balance" name="ending" inputMode="decimal" required placeholder="0.00" />
+            <InputField label="Ending balance" name="ending" inputMode="decimal" required />
           </div>
         </fieldset>
         <div className="report-dialog-actions">
