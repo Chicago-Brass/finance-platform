@@ -18,6 +18,7 @@
 .journal-lines-scroll{overflow:auto;border:1px solid var(--rule);border-radius:var(--control-radius);overscroll-behavior-x:contain;overscroll-behavior-y:auto}
 .journal-lines{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .journal-lines thead th{padding:8px 10px;background:var(--navy);color:white;font-weight:500;font-size:12px;text-align:left;white-space:nowrap}
+.sidebar-record-scroll .journal-lines thead th{background:var(--navy);color:white}
 .journal-lines tbody th,.journal-lines tbody td{padding:8px 10px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--rule);font-weight:400}
 .journal-lines .journal-money{text-align:right;white-space:nowrap}
 .journal-account{min-width:180px;max-width:260px}
@@ -26,7 +27,7 @@
 .journal-source-cell{width:32px}
 .journal-source-link{display:inline-flex;flex:none;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid var(--rule);border-radius:var(--control-radius);color:var(--steel);background:white}
 .journal-source-link:hover{background:var(--surface-2);border-color:var(--steel)}
-.journal-source-link:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+.journal-source-link:focus-visible{border-color:var(--control-focus-color);box-shadow:var(--control-focus-border);outline:none}
 .journal-selected-line{background:var(--steel-tint)}
 .journal-lines tfoot th,.journal-lines tfoot td{padding:9px 10px;background:var(--surface-2);font-weight:650}
 .journal-warning{margin:10px 0 0;color:#a62b25;font-size:12px;font-weight:600}
@@ -37,6 +38,6 @@
 
 .journal-reverse-button{background:#a12c29;border:1px solid #a12c29;color:#fff;font-size:13px;min-height:32px;padding:5px 10px;white-space:nowrap}
 .journal-reverse-button:hover:not(:disabled){background:#81211e;border-color:#81211e;color:#fff}
-.journal-reverse-button:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.journal-reverse-button:focus-visible{--control-focus-color:var(--control-focus-on-dark);--control-focus-border:inset 0 0 0 1px var(--control-focus-color);border-color:var(--control-focus-color);box-shadow:var(--control-focus-border);outline:none}
 .journal-reversal-feedback{margin:0;padding:8px 18px;border-bottom:1px solid var(--rule);font-size:13px}
 .journal-reversal-feedback[role="alert"]{color:#a12c29}

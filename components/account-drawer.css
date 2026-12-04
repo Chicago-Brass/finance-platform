@@ -1,7 +1,7 @@
 /* Account drill-down: a slide-over drawer above the report page. */
 .drill-trigger { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; cursor: pointer; border-radius: var(--inner-radius); }
 .drill-trigger:hover .drill-trigger-label { text-decoration: underline; text-underline-offset: 2px; }
-.drill-trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.drill-trigger:focus-visible { outline: 2px solid var(--control-focus-color); outline-offset: -2px; }
 .drill-trigger[aria-expanded="true"] { color: var(--navy); font-weight: 600; }
 tr.statement-account-row { cursor: pointer; }
 tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
@@ -9,18 +9,27 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 .drill-layer { position: fixed; inset: 0; z-index: 80; }
 .drill-scrim { position: absolute; inset: 0; background: #1f2a3766; animation: drill-fade 160ms ease-out; }
 .drill-drawer {
-  position: absolute; top: 0; right: 0; bottom: 0; width: min(640px, 100vw);
+  --drawer-default-width: 640px;
+  --drawer-width: min(var(--drawer-default-width), 100vw);
+  position: absolute; top: 0; right: 0; bottom: 0; width: var(--drawer-width);
   display: flex; flex-direction: column; min-height: 0;
   background: var(--surface); color: var(--ink); box-shadow: -12px 0 32px #1f2a3733;
   font-variant-numeric: tabular-nums; animation: drill-slide 200ms ease-out;
 }
-.drill-drawer.journal-drawer { width: min(768px, 100vw); }
-.drill-drawer.account-drawer { --drill-filter-height: 66px; width: min(100vw, max(768px, 75vw)); overflow: hidden; }
+.drill-drawer.journal-drawer { --drawer-default-width: 768px; }
+.drill-drawer.account-drawer { --drill-filter-height: 66px; --drawer-default-width: max(768px, 75vw); overflow: hidden; }
+@media (min-width: 761px) {
+  .drill-drawer { --drawer-width: min(var(--sidebar-width, var(--drawer-default-width)), 100vw); }
+  /* Keep the fixed resize target aligned with the viewport even as the drawer opens. */
+  .drill-drawer:has(> .sidebar-resize-handle) { animation-name: drill-fade; }
+}
 .drill-activity-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .drill-activity-scroll::-webkit-scrollbar { display: none; }
 @keyframes drill-slide { from { transform: translateX(32px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 @keyframes drill-fade { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .drill-drawer, .drill-scrim { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .drill-drawer, .drill-scrim, .drill-drawer:has(> .sidebar-resize-handle) { animation: none; }
+}
 
 .drill-header { flex: none; display: flex; align-items: center; gap: 8px; padding: 16px 20px 14px; border-bottom: 1px solid var(--rule); }
 .drill-export { flex: none; white-space: nowrap; }
@@ -47,7 +56,9 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 :is(.account-drawer, .journal-drawer) .drill-header :is(h2, .drill-eyebrow, .drill-range) { color: inherit; }
 :is(.account-drawer, .journal-drawer) .drill-header :is(.drill-icon-button, .journal-source-link) { background: #ffffff1f; color: white; border-color: #ffffff66; }
 :is(.account-drawer, .journal-drawer) .drill-header :is(.drill-icon-button, .journal-source-link):hover:not(:disabled) { background: #ffffff33; border-color: white; }
-:is(.account-drawer, .journal-drawer) .drill-header :is(.drill-icon-button, .journal-source-link):focus-visible { outline: 2px solid white; outline-offset: 2px; }
+:is(.account-drawer, .journal-drawer) .drill-header :is(.drill-icon-button, .journal-source-link):focus-visible {
+  border-color: var(--control-focus-on-dark); box-shadow: inset 0 0 0 1px var(--control-focus-on-dark); outline: 0;
+}
 .drill-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 .drill-state { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 24px 20px; color: var(--ink-2); font-size: 13px; }
@@ -74,14 +85,15 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 .drill-table th { position: sticky; top: var(--drill-filter-height); z-index: 1; padding: 7px 8px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--rule); }
 .drill-table td { padding: 7px 8px; border-bottom: 1px solid #eef2f6; vertical-align: top; white-space: nowrap; }
 /* Fixed widths keep account information in the same position across rows. */
-.drill-table .drill-col-entry { width: 5%; }
-.drill-table .drill-col-source { width: 25%; }
+.drill-table .drill-col-entry { width: 72px; }
+.drill-table .drill-col-source { width: calc(30% - 72px); }
 .drill-table .drill-col-standard { width: 9.5%; }
 .drill-table .drill-col-party { width: 14%; }
 .drill-table .drill-col-audit { width: 4%; }
 .drill-table :is(th, td, .drill-copy) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .drill-table .drill-copy { display: block; }
-.drill-table th:first-child, .drill-table .drill-audit { padding-inline: 4px; }
+.drill-table :is(th, td):first-child { padding-inline: 14px 4px; }
+.drill-table .drill-audit { padding-inline: 4px; }
 .drill-table .num { text-align: right; }
 .drill-table tbody tr:hover td { background: var(--surface-2); }
 .drill-table tr.is-target td { background: #dbe7f4; font-weight: 600; color: var(--navy); }

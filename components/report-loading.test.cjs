@@ -13,6 +13,8 @@ function navigation(pending = true, extra = {}) {
     'next/navigation': { usePathname: () => '/income-statement' },
     'next/link': { default: () => null },
     './ReportIcons': { ReportIcon: () => null },
+    './Button': { Button: 'button' },
+    './ReportDialog': { ReportDialog: 'dialog' },
     '@/lib/reports/report-routes': { REPORT_PATHS: {income:'/income-statement',balance:'/balance-sheet',trial:'/trial-balance',ledger:'/general-ledger',rules:'/t-chart'} },
     './ReportData': {useReportFetching:()=>pending,useReportRefresh:()=>()=>{}},
     ...extra,
@@ -62,6 +64,9 @@ test('Financial navigation updates history immediately without an RSC route requ
     value.navigate('?q=bank');
     assert.deepEqual(calls,[['history','/general-ledger'],['history','/general-ledger?q=bank']]);
     value.refresh();assert.equal(calls.at(-1)[0],'data-refresh');
+    for (const path of ['/periods','/progress','/progress?tab=issues','/reconciliation']) {
+      value.navigate(path); assert.deepEqual(calls.at(-1),['history',path]);
+    }
     value.navigate('/account');assert.deepEqual(calls.at(-1),['router','/account',{scroll:false}]);
   } finally {global.window=previousWindow;}
 });

@@ -8,7 +8,11 @@ export function DismissibleMenu({ onKeyDown, ...props }: ComponentPropsWithoutRe
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const dismiss = (event: Event) => {
-      if (menu.current?.open && !menu.current.contains(event.target as Node)) menu.current.open = false;
+      const details = menu.current, target = event.target as Node | null;
+      if (!details?.open || !target || details.contains(target)) return;
+      // Clicking blank space can focus the report container around the menu.
+      if (event.type === "focusin" && target.contains(details)) return;
+      details.open = false;
     };
     document.addEventListener("pointerdown", dismiss, true);
     document.addEventListener("focusin", dismiss);

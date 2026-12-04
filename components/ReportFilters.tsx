@@ -2,10 +2,11 @@
 
 import { DismissibleMenu } from "./DismissibleMenu";
 import { useState } from "react";
-import { ReportLink, ReportForm } from "./ReportNavigation";
+import { ReportForm } from "./ReportNavigation";
+import { incomeStatementMonthCount } from "@/lib/reports/income-statement";
 import type { IncomeStatementOptions } from "@/lib/reports/income-statement";
 import { formatDate, monthEnd, monthStart } from "@/lib/reports/report-utils";
-import { incomeDatePresets, reportHref } from "@/lib/reports/filter-options";
+import { incomeDatePresets } from "@/lib/reports/filter-options";
 import { CalendarMark } from "./ReportViewControls";
 import { SearchableSelect } from "./SearchableSelect";
 import { FilterField } from "./FilterControls";
@@ -14,30 +15,42 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 function CustomPeriod({ options }: { options: IncomeStatementOptions }) {
   const [from, setFrom] = useState(String(options.from)), [to, setTo] = useState(String(options.to));
-  return <ReportForm aria-label="Custom reporting period">
-    <FilterField label="Year" htmlFor="f-year"><input id="f-year" name="year" type="number" min="1900" max="9999" defaultValue={options.year} required /></FilterField>
-    <div className="period-months"><SearchableSelect label="Start month" name="from" value={from} options={MONTHS} onChange={setFrom} /><SearchableSelect label="End month" name="to" value={to} options={MONTHS} onChange={setTo} /></div>
+  const [year, setYear] = useState(String(options.year)), [toYear, setToYear] = useState(String(options.toYear ?? options.year));
+  const [error, setError] = useState("");
+  return <ReportForm aria-label="Custom reporting period" onChange={() => setError("")} onSubmit={event => {
+    const values = new FormData(event.currentTarget);
+    try { incomeStatementMonthCount({ year: Number(values.get("year")), from: Number(values.get("from")), to: Number(values.get("to")), toYear: Number(values.get("toYear")) }); }
+    catch { event.preventDefault(); setError("Choose an end month on or after the start month, within 99 months."); return; }
+    event.currentTarget.closest("details")?.removeAttribute("open");
+  }}>
+    <div className="period-months"><FilterField label="Start year" htmlFor="f-year"><input id="f-year" name="year" type="number" min="1900" max="9999" value={year} onChange={event => setYear(event.target.value)} required /></FilterField>
+      <FilterField label="End year" htmlFor="f-to-year"><input id="f-to-year" name="toYear" type="number" min="1900" max="9999" value={toYear} onChange={event => setToYear(event.target.value)} required /></FilterField></div>
+    <div className="period-months"><SearchableSelect label="Start month" name="from" value={from} options={MONTHS} onChange={value => { setFrom(value); setError(""); }} /><SearchableSelect label="End month" name="to" value={to} options={MONTHS} onChange={value => { setTo(value); setError(""); }} /></div>
     <input type="hidden" name="grain" value={options.grain} /><input type="hidden" name="layout" value={options.summary ? "summary" : "detail"} />
     {options.branch && <input type="hidden" name="branch" value={options.branch} />}
-    <p className="filter-help">Includes the full selected months.</p>
+    <p className="filter-help">Includes the full selected months, across years.</p>
+    <div className="date-presets date-fill-presets" role="group" aria-label="Quick reporting periods">
+      {incomeDatePresets().map(preset => <button key={preset.label} type="button" className="preset-link"
+        aria-pressed={Number(year) === preset.year && Number(toYear) === preset.year && Number(from) === preset.from && Number(to) === preset.to}
+        onClick={() => {
+          setYear(String(preset.year)); setToYear(String(preset.year));
+          setFrom(String(preset.from)); setTo(String(preset.to)); setError("");
+        }}>{preset.label}</button>)}
+    </div>
+    {error && <p className="filter-help" role="alert">{error}</p>}
     <button className="btn btn-primary" type="submit">Apply period</button>
   </ReportForm>;
 }
 
 export function ReportFilters({ options }: { options: IncomeStatementOptions }) {
-  const params = { ...(options.branch ? { branch: options.branch } : {}), year: String(options.year), from: String(options.from), to: String(options.to), grain: options.grain, layout: options.summary ? "summary" : "detail" };
-  const presets = incomeDatePresets();
-  const period = `${options.year}:${options.from}:${options.to}`;
+  const period = `${options.year}:${options.from}:${options.toYear ?? options.year}:${options.to}`;
   return <FilterField label="Period" className="statement-period-controls">
     <DismissibleMenu className="period-picker" key={period}>
-      <summary className="period-picker-trigger"><CalendarMark /><span>{formatDate(monthStart(options.year, options.from))} - {formatDate(monthEnd(options.year, options.to))}</span><span aria-hidden="true">▾</span></summary>
+      <summary className="period-picker-trigger"><CalendarMark /><span>{formatDate(monthStart(options.year, options.from))} - {formatDate(monthEnd(options.toYear ?? options.year, options.to))}</span><span aria-hidden="true">▾</span></summary>
       <div className="period-picker-panel">
-        <div className="date-presets" aria-label="Quick reporting periods">{presets.map(preset => {
-          const active = options.year === preset.year && options.from === preset.from && options.to === preset.to;
-          return <ReportLink key={preset.label} href={reportHref(params, { year: String(preset.year), from: String(preset.from), to: String(preset.to) })} className={`preset-link${active ? " is-active" : ""}`} aria-current={active ? "true" : undefined}>{preset.label}</ReportLink>;
-        })}</div>
         <CustomPeriod options={options} />
       </div>
     </DismissibleMenu>
+    {options.periodError && <p className="filter-help" role="alert">{options.periodError}</p>}
   </FilterField>;
 }

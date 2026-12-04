@@ -3,13 +3,16 @@
 import { useEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { ReportIcon } from "./ReportIcons";
+import { SidebarResizeHandle } from "./SidebarResizeHandle";
+import type { SidebarWidthGroup } from "./SidebarResizeHandle";
 import "./account-drawer.css";
 
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
 /** Shared modal behavior for account activity and full journal entries. */
-export function DetailDrawer({ titleId, descriptionId, className = "", onClose, children }: {
+export function DetailDrawer({ titleId, descriptionId, className = "", resize = "detail", onClose, children }: {
   titleId: string; descriptionId?: string; className?: string; onClose: () => void; children: ReactNode;
+  resize?: Exclude<SidebarWidthGroup, "analytics"> | false;
 }) {
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -28,7 +31,10 @@ export function DetailDrawer({ titleId, descriptionId, className = "", onClose, 
   };
   return <div className="drill-layer no-print">
     <div className="drill-scrim" aria-hidden="true" onPointerDown={onClose} />
-    <aside ref={panel} className={`drill-drawer ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={keyDown}>{children}</aside>
+    <aside ref={panel} id={`${titleId}-drawer`} className={`drill-drawer ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={keyDown}>
+      {resize && <SidebarResizeHandle group={resize} controls={`${titleId}-drawer`} />}
+      {children}
+    </aside>
   </div>;
 }
 

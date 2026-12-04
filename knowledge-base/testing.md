@@ -19,6 +19,10 @@ scheduling, checkpoint resume, leases, daily deduplication and dispatcher permis
 disposable database with captured HTTP calls.
 `node --test lib/supabase/config.test.cjs` checks local fail-closed configuration.
 
+Run `supabase/tests/account-activity-infinite-scroll.sql` only on hosted develop. Its transaction
+creates 1,005 synthetic journals, verifies cursor pages, searches outside the first page, full
+counts, combined filters, signed cents and real RLS roles, then rolls back every fixture.
+
 ## Application checks
 
 ```sh
@@ -41,6 +45,12 @@ source, test outputs, preview deployment and production deployment evidence dist
 
 ## Browser review
 
+Browser Use functional testing and visual review are required at the end of implementation.
+Do not treat passing automated tests or builds as sufficient completion evidence. Exercise the
+changed user flow in the rendered application, inspect its visual state, fix small issues found,
+and repeat the affected checks until the result is correct. Report any unavailable browser
+coverage explicitly if supported recovery paths fail.
+
 Use the requested signed-in Chrome profile and preserve its session. Reuse one task tab and close
 agent-created tabs when done; preserve pre-existing tabs. Never request website access.
 
@@ -53,6 +63,12 @@ space. Verify the shared drawer width, compact header, source links and section/
 Review console/network errors and measure warm reads separately from dev compilation and browser
 rendering. Restore viewport/print overrides. If browser access is unavailable, state the limit;
 do not present source tests, HTTP timings or screenshots from another build as current visual proof.
+
+For page performance, collect three direct-load samples per report with the same date/branch
+filters, then measure cached navigation separately. Record document and API timings with the
+browser CDP Network capability, wait for populated tables/cards and all pending reads, and report
+medians rather than the fastest sample. Direct visits should receive initial data through the
+page stream without duplicate JSON requests. New filter/page requests still use authenticated APIs.
 
 ## Native Airtable checks
 

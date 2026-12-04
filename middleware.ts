@@ -7,8 +7,9 @@ const PUBLIC_PATHS = ["/", "/login", "/auth/callback", "/not-authorized"];
 
 export async function middleware(request: NextRequest) {
   const { url, key } = supabaseConfig();
-
-  let response = NextResponse.next({ request });
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-finance-request", request.nextUrl.pathname + request.nextUrl.search);
+  let response = NextResponse.next({ request: { headers: requestHeaders } });
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll() {
@@ -16,7 +17,8 @@ export async function middleware(request: NextRequest) {
       },
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({ request });
+        requestHeaders.set("cookie", request.headers.get("cookie") ?? "");
+        response = NextResponse.next({ request: { headers: requestHeaders } });
         cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
       },
     },
@@ -57,5 +59,6 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
+  regions: ["pdx1"],
   matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };

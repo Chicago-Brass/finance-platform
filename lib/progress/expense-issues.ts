@@ -27,5 +27,5 @@ export type MaintenanceIssue = {
 
 export function expenseMaintenanceEnabled() {
   const host = new URL(supabaseConfig().url).hostname;
-  return host === "yiuzyntqddjriaflwgcc.supabase.co" || host === "inzobaubbikyiekcfarj.supabase.co";
+  return ["inzobaubbikyiekcfarj.supabase.co", "vaaykmqshkuunewjrxuy.supabase.co"].includes(host);
 }

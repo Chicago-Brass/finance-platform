@@ -1,14 +1,11 @@
 import { ChangePasswordForm } from "./ChangePasswordForm";
-import { createClient } from "@/lib/supabase/server";
+import { reportUser } from "@/lib/reports/report-session";
 
 export const metadata = { title: "Change password · Chicago Brass Finance" };
 export const dynamic = "force-dynamic";
 
 export default async function AccountPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await reportUser();
   return (
     <main className="auth-shell">
       <div className="auth-card">

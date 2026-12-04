@@ -30,7 +30,7 @@ export function CheckboxField({ label, ...props }: Omit<ComponentProps<"input">,
   </label>;
 }
 
-export function SearchField({ label, value, onChange, placeholder = "Search...", disabled, title, id, name, maxLength, onFocus, onBlur }: {
+export function SearchField({ label, value, onChange, placeholder = "Search...", disabled, title, id, name, maxLength, onFocus, onBlur, onKeyDown }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -42,6 +42,7 @@ export function SearchField({ label, value, onChange, placeholder = "Search...",
   maxLength?: number;
   onFocus?: FocusEventHandler<HTMLInputElement>;
   onBlur?: FocusEventHandler<HTMLInputElement>;
+  onKeyDown?: ComponentProps<"input">["onKeyDown"];
 }) {
   const generatedId = useId(), inputId = id ?? `search-${generatedId}`;
   return <FilterField label={label} htmlFor={inputId} className="filter-search-field">
@@ -49,7 +50,7 @@ export function SearchField({ label, value, onChange, placeholder = "Search...",
       <ReportIcon name="search" />
       <input id={inputId} type="search" name={name} value={value} onChange={event => onChange(event.target.value)}
         placeholder={placeholder} disabled={disabled} title={title} maxLength={maxLength} autoComplete="off"
-        spellCheck={false} enterKeyHint="search" onFocus={onFocus} onBlur={onBlur} />
+        spellCheck={false} enterKeyHint="search" onFocus={onFocus} onBlur={onBlur} onKeyDown={onKeyDown} />
     </div>
   </FilterField>;
 }

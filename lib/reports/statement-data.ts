@@ -3,30 +3,31 @@ import { balanceSheetPeriods, getBalanceSheet } from "./balance-sheet";
 import type { BalanceSheetOptions } from "./balance-sheet";
 import { getIncomeStatement, incomeStatementPeriods } from "./income-statement";
 import type { IncomeStatementOptions, SalesTaxPaid } from "./income-statement";
-import { cents, formatDate } from "./report-utils";
+import { cents, formatDate, monthEnd, monthStart } from "./report-utils";
 import type { AccountBalance, Period, Snapshot } from "./report-utils";
 
 /**
- * Statement data is loaded once per data window: the Income Statement's year and months, or the
+ * Statement data is loaded once per data window: the Income Statement's start and end months, or the
  * Balance Sheet's as-of date. Every View (columns) and Display (summary/detail) choice is built
  * from that data in the browser, so switching them needs no request.
  */
 
 export type IncomeGrain = IncomeStatementOptions["grain"];
 export type BalanceGrain = BalanceSheetOptions["grain"];
-export type IncomeRange = Pick<IncomeStatementOptions, "year" | "from" | "to" | "branch">;
+export type IncomeRange = Pick<IncomeStatementOptions, "year" | "from" | "to" | "toYear" | "branch">;
 
 export type IncomeStatementData = IncomeRange & { months: Snapshot[]; previous: AccountBalance[]; posted: number; salesTaxPaid: SalesTaxPaid };
 export type BalanceSheetData = { branch?: string; asOf: string; balances: Record<string, AccountBalance[]>; posted: number };
 
 /** One period per calendar month in the range. Quarters and years are sums of these. */
-export function incomeStatementMonths({ year, from, to }: IncomeRange): Period[] {
-  return incomeStatementPeriods({ year, from, to, grain: "month", summary: false });
+export function incomeStatementMonths({ year, from, to, toYear }: IncomeRange): Period[] {
+  return incomeStatementPeriods({ year, from, to, toYear, grain: "month", summary: false });
 }
 
 /** The prior-year comparison: the same months one year earlier, as one period. */
-export function previousIncomePeriod({ year, from, to }: IncomeRange): Period {
-  return incomeStatementPeriods({ year: year - 1, from, to, grain: "year", summary: false })[0];
+export function previousIncomePeriod({ year, from, to, toYear }: IncomeRange): Period {
+  return { key: "p1", label: String(year - 1), from: monthStart(year - 1, from),
+    to: monthEnd((toYear ?? year) - 1, to) };
 }
 
 const decimal = (value: number) => `${value < 0 ? "-" : ""}${Math.floor(Math.abs(value) / 100)}.${String(Math.abs(value) % 100).padStart(2, "0")}`;
@@ -55,9 +56,9 @@ export function combineMonths(months: Snapshot[], periods: Period[]): Snapshot[]
 }
 
 export function buildIncomeStatementView(data: IncomeStatementData, grain: IncomeGrain, summary: boolean) {
-  const options: IncomeStatementOptions = { year: data.year, from: data.from, to: data.to, branch: data.branch, grain, summary };
+  const options: IncomeStatementOptions = { year: data.year, from: data.from, to: data.to, ...(data.toYear !== undefined ? { toYear: data.toYear } : {}), branch: data.branch, grain, summary };
   const report = getIncomeStatement(options, combineMonths(data.months, incomeStatementPeriods(options)), data.posted, data.salesTaxPaid);
-  const previousOptions: IncomeStatementOptions = { ...options, year: data.year - 1, grain: "year" };
+  const previousOptions: IncomeStatementOptions = { ...options, year: data.year - 1, ...(data.toYear !== undefined ? { toYear: data.toYear - 1 } : {}), grain: "year" };
   const previousReport = getIncomeStatement(previousOptions, [{ period: previousIncomePeriod(data), accounts: data.previous }], 0);
   return { options, report, analytics: getIncomeAnalytics(report, previousReport) };
 }

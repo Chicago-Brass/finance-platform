@@ -156,6 +156,14 @@ export async function getLedgerCount(from: string, to: string, filters: LedgerAc
   });
 }
 
+/** Share one authenticated request for totals and filter choices, independently of the row page. */
+export async function getLedgerContext(from: string, to: string, filters: LedgerAccountFilters = {}) {
+  const [total, accounts, categories] = await Promise.all([
+    getLedgerCount(from, to, filters), getLedgerAccounts(), getLedgerCategories(),
+  ]);
+  return { total, accounts, categories };
+}
+
 export async function getAccountLedgerPage(from: string, to: string, page: number, account: string, branch?: string) {
   return ledgerRead(async supabase => {
     const { data, error } = await supabase.rpc("get_account_activity_page", {

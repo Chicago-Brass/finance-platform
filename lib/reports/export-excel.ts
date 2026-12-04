@@ -152,6 +152,7 @@ const col = (i: number) => {
 
 export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines): Uint8Array {
   const st = new Styles();
+  const accountRowsOnly = lines.length < report.lines.length && lines.every(line => line.kind === "account");
   const ncol = report.columns.length + 1;
   const rows: string[] = [];
   let r = 0;
@@ -172,7 +173,7 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
   r = 6; row(textCell(0, `${report.periodLabel} · ${report.basis}`, st.get({ font: 3 })));
   let next = 7;
   if (lines.length < report.lines.length) {
-    r = next++; row(textCell(0, "Some detail rows are hidden. Financial totals include all accounts.", st.get({ font: 3 })));
+    r = next++; row(textCell(0, accountRowsOnly ? "Only matching account rows are included. Report totals are hidden." : "Some detail rows are hidden. Financial totals include all accounts.", st.get({ font: 3 })));
   }
   r = next++; row("");
 
@@ -219,7 +220,7 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
   }
 
   r = next++; row("");
-  for (const c of report.checks) {
+  for (const c of report.checks.filter(check => !accountRowsOnly || !check.ok)) {
     r = next++;
     row(textCell(0, `${c.ok ? "✓" : "!"} ${c.label}: ${c.detail}`, st.get({ font: 3 })));
   }

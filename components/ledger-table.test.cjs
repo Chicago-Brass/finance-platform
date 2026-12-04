@@ -56,7 +56,7 @@ test('Ledger account filters accept only account codes and survive pagination an
   const dates=renderToStaticMarkup(React.createElement(dateFilter.DateFilter,{from:'2026-01-01',to:'2026-11-03',preserve:{account:'112.300',offset:undefined}}));
   assert.match(dates,/<input type="hidden" name="account" value="112\.300"\/>/);
   assert.ok(!dates.includes('name="offset"'));
-  assert.ok(dates.match(/href="\?from=[^"]*"/g).every(href=>href.includes('account=112.300')));
+  assert.doesNotMatch(dates, /href="\?from=/);
   const accountFilter=load(path.join(__dirname,'LedgerAccountFilter.tsx'));
   const picker=renderToStaticMarkup(React.createElement(accountFilter.LedgerAccountFilter,{from:'2026-01-01',to:'2026-11-03',accounts:trial,account:'112.300'}));
   assert.match(picker,/112\.300 Bank - Nickel/);
@@ -111,6 +111,21 @@ test('Trial Balance renderer preserves all-account totals and dates submit witho
   assert.ok(!dates.includes('name="page"'));
 });
 
+test('Trial Balance account searches show matching rows without all-account totals or balance summaries',()=>{
+  for (const [query, expected] of [[' nICkel ','112.300'],['211.100','211.100'],['Bank fees','007.002'],['no such account',null]]) {
+    const html=renderToStaticMarkup(React.createElement(tables.TrialBalanceTable,{rows:trial,asOf:'2026-11-03',query}));
+    assert.doesNotMatch(html,/<tfoot>|All-account totals|Debits = Credits|Totals include all accounts|Debits and credits differ/);
+    if(expected) assert.match(html,new RegExp(`Open ${expected.replace('.','\\.')} `));
+    else assert.match(html,/No accounts match these display filters/);
+  }
+  for (const options of [{query:'   '},{query:'',type:'asset'}]) {
+    const html=renderToStaticMarkup(React.createElement(tables.TrialBalanceTable,{rows:trial,asOf:'2026-11-03',...options}));
+    assert.match(html,/<tfoot>/);
+    assert.match(html,/All-account totals/);
+    assert.match(html,/Debits = Credits/);
+  }
+});
+
 test('Trial Balance row opens the balance drawer with its as-of date and branch', () => {
   const file=path.join(__dirname,'LedgerTable.tsx');
   const js=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
@@ -159,7 +174,7 @@ test('Ledger-wide query and side survive date submissions and pagination without
   const dates=renderToStaticMarkup(React.createElement(dateFilter.DateFilter,{from:'2026-01-01',to:'2026-11-03',preserve:{q:'Vendor',side:'credit',account:'112.300'}}));
   assert.match(dates,/name="q" value="Vendor"/);
   assert.match(dates,/name="side" value="credit"/);
-  assert.ok(dates.match(/href="\?[^\"]*"/g).every(href=>href.includes('q=Vendor')&&href.includes('side=credit')));
+  assert.doesNotMatch(dates, /href=/);
 });
 
 const pendingQuery = () => ({ data:undefined,pending:true,error:false,retry:()=>{} });
@@ -378,10 +393,12 @@ test('Ledger footer shows one compact record range and total, including loading,
   assert.match(render({}),/total unavailable/);
 });
 
-test('Date menus place quick presets above the date fields for range and as-of reports',()=>{
+test('Date menus place fill buttons after the date fields and before Apply for range and as-of reports',()=>{
   for(const asOfOnly of [false,true]){
     const html=renderToStaticMarkup(React.createElement(dateFilter.DateFilter,{from:'2026-01-01',to:'2026-12-31',asOfOnly}));
-    assert.ok(html.indexOf('class="date-presets"')<html.indexOf('<form'));
+    assert.ok(html.indexOf('name="to"') < html.indexOf('date-fill-presets'));
+    assert.match(html, /type="button" class="preset-link"/);
+    assert.doesNotMatch(html, /class="preset-link"[^>]*href=/);
     assert.match(html,asOfOnly?/ledger-asof-field/:/ledger-date-fields/);
     assert.doesNotMatch(html,/class=""/);
   }

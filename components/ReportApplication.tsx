@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { parseReportScreen, REPORT_PATHS } from "@/lib/reports/report-routes";
 import type { ReportScreen } from "@/lib/reports/report-routes";
-import type { LedgerAccountOption, LedgerCategoryOption, TbRow, TChartRow, getGeneralLedger } from "@/lib/reports/ledger";
+import type { TbRow, TChartRow, getGeneralLedger, getLedgerContext } from "@/lib/reports/ledger";
 import type { BalanceSheetData, IncomeStatementData } from "@/lib/reports/statement-data";
 import { IncomeStatementWorkspace, BalanceSheetWorkspace } from "./StatementWorkspace";
 import { TrialBalanceWorkspace, GeneralLedgerWorkspace, PostingRulesWorkspace } from "./LedgerWorkspaces";
@@ -15,6 +15,7 @@ import { useReportPath } from "./ReportNavigation";
 import { ProgressWorkspace } from "./ProgressWorkspace";
 import { ExpenseIssues } from "./ExpenseIssues";
 import { PeriodManagement } from "./PeriodManagement";
+import { ReconciliationWorkspace } from "./ReconciliationWorkspace";
 
 type LedgerData = Awaited<ReturnType<typeof getGeneralLedger>>;
 const TITLES = { income: "Income Statement", balance: "Balance Sheet", trial: "Trial Balance", ledger: "General Ledger", rules: "T-Chart" };
@@ -22,6 +23,12 @@ const TITLES = { income: "Income Statement", balance: "Balance Sheet", trial: "T
 /** The destination shell renders from the URL; financial data arrives afterward through JSON. */
 export function ReportApplication({ children, maintenance = false }: { children: ReactNode; maintenance?: boolean }) {
   const pathname = useReportPath(), params = useSearchParams();
+  useEffect(() => {
+    const title = pathname === "/reconciliation" ? "Reconciliation" : pathname === "/periods" ? "Periods"
+      : pathname === "/progress" ? maintenance ? "Maintenance" : "Progress" : null;
+    if (title) document.title = `${title} - Chicago Brass Finance`;
+  }, [pathname, maintenance]);
+  if (pathname === "/reconciliation") return <ReconciliationWorkspace />;
   if (pathname === "/progress") return maintenance && params.get("tab") === "issues"
     ? <ExpenseIssues /> : <ProgressWorkspace maintenance={maintenance} />;
   if (pathname === "/periods") return <PeriodManagement />;
@@ -32,9 +39,7 @@ export function ReportApplication({ children, maintenance = false }: { children:
 
 function ActiveReport({ screen }: { screen: ReportScreen }) {
   const query = useReportQuery<unknown>(screen.request);
-  const count = useReportQuery<number>(screen.kind === "ledger" ? screen.countRequest : null);
-  const accounts = useReportQuery<LedgerAccountOption[]>(screen.kind === "ledger" ? "/api/reports/data?report=accounts" : null);
-  const categories = useReportQuery<LedgerCategoryOption[]>(screen.kind === "ledger" ? "/api/reports/data?report=categories" : null);
+  const context = useReportQuery<Awaited<ReturnType<typeof getLedgerContext>>>(screen.kind === "ledger" ? screen.contextRequest : null);
   useEffect(() => {
     document.title = `${TITLES[screen.kind]} · Chicago Brass Finance`;
   }, [screen.kind]);
@@ -42,7 +47,8 @@ function ActiveReport({ screen }: { screen: ReportScreen }) {
     case "income": return <IncomeStatementWorkspace options={screen.options} data={query as ReportQuery<IncomeStatementData>} />;
     case "balance": return <BalanceSheetWorkspace options={screen.options} data={query as ReportQuery<BalanceSheetData>} />;
     case "trial": return <TrialBalanceWorkspace asOf={screen.options.asOf} branch={screen.options.branch} data={query as ReportQuery<TbRow[]>} />;
-    case "ledger": return <GeneralLedgerWorkspace options={screen.options} entryNumber={screen.entryNumber} data={query as ReportQuery<LedgerData>} countData={count} accountData={accounts} categoryData={categories} />;
+    case "ledger": return <GeneralLedgerWorkspace options={screen.options} entryNumber={screen.entryNumber} data={query as ReportQuery<LedgerData>}
+      countData={{ ...context, data: context.data?.total }} accountData={{ ...context, data: context.data?.accounts }} categoryData={{ ...context, data: context.data?.categories }} />;
     case "rules": return <PostingRulesWorkspace data={query as ReportQuery<TChartRow[]>} />;
   }
 }

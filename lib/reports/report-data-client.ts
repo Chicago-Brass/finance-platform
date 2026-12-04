@@ -3,6 +3,7 @@ type ReportEntry =
   | { status: "pending"; promise: Promise<unknown> };
 
 export type ReportCache = Map<string, ReportEntry>;
+export type InitialReportRead = { url: string; result: Promise<{ status: number; data: unknown }> };
 
 export class ReportRequestError extends Error {
   constructor(public readonly status: number) {
@@ -24,7 +25,7 @@ export function cachedReport<T>(cache: ReportCache, url: string): T | undefined 
   return entry.data as T;
 }
 
-export function readReport<T>(cache: ReportCache, url: string, onPending?: (delta: number) => void): Promise<T> {
+export function readReport<T>(cache: ReportCache, url: string, onPending?: (delta: number) => void, initial?: Promise<T>): Promise<T> {
   const data = cachedReport<T>(cache, url);
   if (data !== undefined) return Promise.resolve(data);
   const existing = cache.get(url);
@@ -33,11 +34,11 @@ export function readReport<T>(cache: ReportCache, url: string, onPending?: (delt
   onPending?.(1);
   const entry: ReportEntry = {
     status: "pending",
-    promise: fetch(url, { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" } })
+    promise: (initial ?? fetch(url, { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(response => {
         if (!response.ok) throw new ReportRequestError(response.status);
         return response.json();
-      })
+      }))
       .then(data => {
         // Refresh can replace this request while its network response is still in flight.
         if (cache.get(url) === entry) {

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { cachedReport, readReport, ReportRequestError } from "@/lib/reports/report-data-client";
-import type { ReportCache } from "@/lib/reports/report-data-client";
+import type { InitialReportRead, ReportCache } from "@/lib/reports/report-data-client";
 import { createClient } from "@/lib/supabase/client";
 
 export type ReportQuery<T> = { data: T | undefined; pending: boolean; error: boolean; retry: () => void };
@@ -18,8 +18,17 @@ type DataContext = {
 
 const Context = createContext<DataContext | null>(null);
 
-export function ReportDataProvider({ children, userId }: { children: ReactNode; userId?: string }) {
-  const [cache] = useState<ReportCache>(() => new Map());
+export function ReportDataProvider({ children, userId, initial = [] }: { children: ReactNode; userId?: string; initial?: InitialReportRead[] }) {
+  const [cache] = useState<ReportCache>(() => {
+    const cache: ReportCache = new Map();
+    for (const { url, result } of initial) {
+      void readReport(cache, url, undefined, Promise.resolve(result).then(({ status, data }) => {
+        if (status >= 400) throw new ReportRequestError(status);
+        return data;
+      })).catch(() => {});
+    }
+    return cache;
+  });
   const expectedUser = useRef(userId);
   const [revision, setRevision] = useState(0), [fetching, setFetching] = useState(0);
   const track = useCallback((delta: number) => setFetching(count => count + delta), []);
@@ -76,5 +85,6 @@ export function useReportQuery<T>(url: string | null): ReportQuery<T> {
 }
 
 export function useReportRevision() { return useData().revision; }
+export function useReportRead() { return useData().read; }
 export function useReportRefresh() { return useData().refresh; }
 export function useReportFetching() { return useData().fetching; }

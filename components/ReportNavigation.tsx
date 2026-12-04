@@ -12,7 +12,7 @@ import { useReportFetching, useReportRefresh } from "./ReportData";
 
 const Navigation = createContext<{ pending: boolean; destination: string | null; navigate: (href: string) => void; refresh: () => void } | null>(null);
 
-const isReportPath = (path: string) => Object.values(REPORT_PATHS).some(value => value === path);
+const isReportPath = (path: string) => ["/reconciliation", "/periods", "/progress", ...Object.values(REPORT_PATHS)].includes(path);
 
 export function ReportNavigationProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -32,7 +32,7 @@ export function ReportNavigationProvider({ children }: { children: ReactNode }) 
       startTransition(() => router.push(href, { scroll: false }));
     },
     refresh: () => {
-      if (isReportPath(window.location.pathname) || window.location.pathname === "/periods" || window.location.pathname === "/progress") { refreshData(); return; }
+      if (isReportPath(window.location.pathname)) { refreshData(); return; }
       setDestination(window.location.pathname);
       startTransition(() => router.refresh());
     },

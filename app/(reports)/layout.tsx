@@ -7,6 +7,8 @@ import { ReportDataProvider } from "@/components/ReportData";
 import { ReportApplication } from "@/components/ReportApplication";
 import { expenseMaintenanceEnabled } from "@/lib/progress/expense-issues";
 import { supabaseConfig } from "@/lib/supabase/config";
+import { headers } from "next/headers";
+import { initialReportReads } from "@/lib/reports/initial-reads";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +16,12 @@ export default async function ReportsLayout({ children }: { children: React.Reac
   // Shares the page's Auth check. A failure here is left for the page's error boundary to report.
   const user = await reportUser().catch(() => null);
   const maintenance = expenseMaintenanceEnabled();
+  const path = (await headers()).get("x-finance-request");
+  const initial = user && path ? initialReportReads(path, maintenance) : [];
   const initials = user?.email?.split("@")[0].split(/[._-]/).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "CB";
 
   return (
-    <ReportDataProvider key={user?.id} userId={user?.id}><ReportNavigationProvider><div className="app-shell reports-shell">
+    <ReportDataProvider key={user?.id} userId={user?.id} initial={initial}><ReportNavigationProvider><div className="app-shell reports-shell">
       <a className="report-skip-link no-print" href="#report-content">Skip to report</a>
       <header className="topbar">
         <div className="topbar-inner">

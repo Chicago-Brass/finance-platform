@@ -5,8 +5,8 @@ import { balanceSheetDates, incomeStatementMonths, previousIncomePeriod } from "
 import type { BalanceSheetData, IncomeRange, IncomeStatementData } from "./statement-data";
 
 /** Server-side: one batched trial-balance read plus the posted-entry count per statement data window. */
-export async function loadIncomeStatementData({ year, from, to, branch }: IncomeRange): Promise<IncomeStatementData> {
-  const range = { year, from, to, branch }, months = incomeStatementMonths(range), previous = previousIncomePeriod(range);
+export async function loadIncomeStatementData({ year, from, to, toYear, branch }: IncomeRange): Promise<IncomeStatementData> {
+  const range = { year, from, to, ...(toYear !== undefined ? { toYear } : {}), branch }, months = incomeStatementMonths(range), previous = previousIncomePeriod(range);
   const [balances, posted, taxLines] = await Promise.all([
     getTrialBalances([...months, previous].map(period => ({ asOf: period.to, from: period.from })), branch),
     countPostedEntries(months[months.length - 1].to, months[0].from, branch),

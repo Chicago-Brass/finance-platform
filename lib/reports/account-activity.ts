@@ -33,7 +33,7 @@ export type AccountActivityLine = {
 
 export type AccountActivity = DrillRange & {
   account: { code: string; name: string; normalBalance: NormalBalance };
-  /** Period totals from the trial balance; they cover every line even when the list is capped. */
+  /** Period totals from the trial balance; they cover every line independently of loaded pages. */
   debit: number;
   credit: number;
   lines: AccountActivityLine[];
@@ -46,7 +46,15 @@ export type AccountActivity = DrillRange & {
 
 export type AccountActivitySummary = Omit<AccountActivity, "lines" | "truncated">;
 export type AccountActivityLines = Pick<AccountActivity, "lines" | "truncated">;
-export type AccountActivityParts = { summary: AccountActivitySummary; lines: AccountActivityLines };
+export type ActivityCursor = { date: string; entry: number; line: number };
+export type AccountActivityPage = AccountActivityLines & {
+  total: number;
+  totalLines: number;
+  debitLines: number;
+  creditLines: number;
+  offsets: { value: string; label: string }[];
+};
+export type AccountActivityParts = { summary: AccountActivitySummary; lines: AccountActivityPage };
 
 export function toActivityLine(row: LedgerRow, details?: JournalPartyDetails): AccountActivityLine {
   return {

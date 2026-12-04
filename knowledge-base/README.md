@@ -39,9 +39,8 @@ The full category/query/field mapping is in the [ledger sync plan](../docs/ledge
 
 - Repository: [Chicago-Brass/finance-platform](https://github.com/Chicago-Brass/finance-platform).
 - Production: [Finance application](https://finance-platform-iota-bice.vercel.app), built from `main`.
-- Use a feature branch from current `main`; there is no required persistent `develop` branch.
-- Preserve `mae/testing`, the separate presentation/testing branch. Its account groupings use
-  workbook data and older P&L codes; its amounts are not live-ledger fixtures.
+- Review: [Finance develop](http://localhost:3100), built from `develop` and connected to the
+  separate hosted develop ledger. Keep `main` and `develop` aligned at release.
 - [DUAL ENTRY](https://supabase.com/dashboard/project/inzobaubbikyiekcfarj) is the hosted ledger.
   Local app development uses persistent Supabase develop, `vaaykmqshkuunewjrxuy`.
   See [environments](environments.md) for the required local settings and isolation.

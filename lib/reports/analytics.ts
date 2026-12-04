@@ -69,6 +69,7 @@ export function getBalanceAnalytics(report: Report, asOf: string, previousAccoun
 
 export function getIncomeAnalytics(report: Report, previousReport: Report): ReportAnalytics {
   const revenue = reportAmount(report, "t-revenue"), operating = reportAmount(report, "total-operating"), net = reportAmount(report, "net-income");
+  const multipleYears = new Set(report.columns.map(column => column.sublabel).filter(label => /^\d{4}$/.test(label ?? ""))).size > 1;
   const groups = [{ id: "t-personnel", label: "Personnel" }, { id: "t-occupancy", label: "Occupancy" }, { id: "t-finance", label: "Finance and administrative" }, { id: "t-technology", label: "Technology" }, { id: "t-other-operating", label: "General operating" }];
   return {
     kind: "income", asOf: report.periodLabel,
@@ -79,7 +80,7 @@ export function getIncomeAnalytics(report: Report, previousReport: Report): Repo
       comparisonLabel: `Compared with ${previousReport.periodLabel}`,
       metrics: [{ label: "Revenue", value: revenue, previous: reportAmount(previousReport, "t-revenue") }, { label: "Operating expenses", value: operating, previous: reportAmount(previousReport, "total-operating") }, { label: "Net income", value: net, previous: reportAmount(previousReport, "net-income") }],
       trendTitle: "Net income",
-      trend: report.columns.filter(column => column.key !== "total").map(column => ({ label: column.label, value: reportAmount(report, "net-income", column.key) })),
+      trend: report.columns.filter(column => column.key !== "total").map(column => ({ label: multipleYears ? `${column.label} ${column.sublabel}` : column.label, value: reportAmount(report, "net-income", column.key) })),
     },
   };
 }

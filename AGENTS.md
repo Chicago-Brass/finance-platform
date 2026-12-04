@@ -6,10 +6,12 @@ architecture, data contracts and operating guidance; do not add chat summaries o
 
 ## Scope and Git
 
+- Use [Finance develop](http://localhost:3100) for implementation and browser review. Keep its local
+  service running. Publish to production only when authorized by the current task.
 - Inspect `git status` first and preserve concurrent work. Commit, push, merge and deploy only
   when authorized by the current task.
-- `main` is the production baseline. Start feature branches from current `main`; do not assume
-  a persistent `develop` exists. Preserve `mae/testing` and follow [CLAUDE.md](CLAUDE.md) when Mae
+- `main` serves production and `develop` serves review. Keep releases aligned across both
+  branches. Use local worktrees for isolated work and follow [CLAUDE.md](CLAUDE.md) when Mae
   requests presentation work.
 - Treat this repository as public. Never commit secrets, raw tool/chat logs, private financial
   extracts or unreviewed screenshots of business records. Use synthetic fixtures.
@@ -69,8 +71,9 @@ legacy posting/reversal functions remain unless their removal is explicitly auth
   caches, modal behavior and currency/date formatters.
 - Preserve full-viewport reports, internal scrolling, keyboard support and Position/Movement tabs.
   General Ledger pages contain 100 lines. Full-journal detail must fetch every entry line.
-- Account and journal drawers share a responsive 640px width. Keep vertical scrolling over the
-  journal table chained to its drawer; only the outer boundary stops background scrolling.
+- Preserve the separate saved widths for account activity, record details and report analytics.
+  Keep vertical scrolling over the journal table chained to its drawer; only the outer boundary
+  stops background scrolling.
 - `/` owns sign-in; authenticated visitors go to Income Statement. Signup and custom cooldown
   flows are outside the implemented scope.
 
@@ -87,7 +90,14 @@ Payment Date, not Created Time. Deployment of this app does not publish Airtable
 ## Checks and documentation
 
 Use [knowledge-base/testing.md](knowledge-base/testing.md). Changed frontend logic needs focused
-regression checks and `npm run typecheck`; UI needs browser review where available. Use relevant
+regression checks and `npm run typecheck`. At the end of every implementation, use Browser Use
+to test the affected application flow functionally and review the rendered UI visually. Automated
+tests, source inspection and successful builds alone do not complete verification. Exercise the
+actual controls, loading, scrolling, filters and resulting data; inspect screenshots for layout,
+readability and small UI issues. Fix issues found and repeat the relevant browser checks before
+completing the task. Preserve the existing browser session and follow the tab-cleanup rules above.
+If Browser Use cannot be recovered, report exactly which flows remain unverified rather than
+claiming completion from automated checks alone. Use relevant
 native-script checks for automation changes and disposable database tests for financial read/writer
 changes. Do not run hosted financial tests or database resets as routine frontend verification.
 

@@ -13,14 +13,18 @@ function setup(pathname = "/income-statement?year=2026") {
   const user = deferred();
   const role = deferred();
   const calls = [];
-  const requestCookies = new Map();
+  const requestCookies = new Map([["existing", "retained"]]);
   const request = {
+    headers: new Headers({ "x-finance-request": "/forged", cookie: "existing=retained" }),
     nextUrl: Object.assign(new URL(pathname, "https://finance.example"), {
       clone() { return new URL(this); },
     }),
     cookies: {
       getAll: () => [...requestCookies].map(([name, value]) => ({ name, value })),
-      set: (name, value) => requestCookies.set(name, value),
+      set: (name, value) => {
+        requestCookies.set(name, value);
+        request.headers.set("cookie", [...requestCookies].map(([name, value]) => `${name}=${value}`).join("; "));
+      },
     },
   };
   let cookieAdapter;
@@ -162,4 +166,6 @@ test("session refresh cookies still reach the forwarded request and response", a
   const result = await run.result;
   assert.equal(run.requestCookies.get("session"), "refreshed");
   assert.equal(result.cookies.get("session"), "refreshed");
+  assert.equal(result.request.headers.get("x-finance-request"), "/income-statement?year=2026");
+  assert.equal(result.request.headers.get("cookie"), "existing=retained; session=refreshed");
 });

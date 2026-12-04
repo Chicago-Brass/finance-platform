@@ -21,7 +21,7 @@ export type ReportScreen =
   | { kind: "income"; options: IncomeStatementOptions; request: string }
   | { kind: "balance"; options: BalanceSheetOptions; request: string }
   | { kind: "trial"; options: { asOf: string; branch?: string }; request: string }
-  | { kind: "ledger"; options: LedgerOptions; entryNumber?: number; request: string; countRequest: string }
+  | { kind: "ledger"; options: LedgerOptions; entryNumber?: number; request: string; contextRequest: string }
   | { kind: "rules"; request: string };
 
 const request = (report: ReportKind, params: Record<string, string> = {}) => `/api/reports/data?${new URLSearchParams({ report, ...params })}`;
@@ -30,7 +30,7 @@ const request = (report: ReportKind, params: Record<string, string> = {}) => `/a
 export function parseReportScreen(pathname: string, params: Record<string, string | string[] | undefined>, today = todayChicago()): ReportScreen {
   if (pathname === REPORT_PATHS.income) {
     const options = parseIncomeStatementParams(params, today);
-    return { kind: "income", options, request: request("income", { ...(options.branch ? {branch:options.branch}:{}), year: String(options.year), from: String(options.from), to: String(options.to) }) };
+    return { kind: "income", options, request: request("income", { ...(options.branch ? {branch:options.branch}:{}), year: String(options.year), from: String(options.from), to: String(options.to), ...(options.toYear !== undefined ? { toYear: String(options.toYear) } : {}) }) };
   }
   if (pathname === REPORT_PATHS.balance) {
     const options = parseBalanceSheetParams(params, today);
@@ -49,7 +49,7 @@ export function parseReportScreen(pathname: string, params: Record<string, strin
       accountType: ledgerTypeParam(params.type), category: ledgerCategoryParam(params.category),
       min: ledgerAmountParam(params.min), max: ledgerAmountParam(params.max),
     };
-    return { kind: "ledger", options, entryNumber: ledgerEntryParam(params.entry), request: `/api/reports/data?report=ledger&${ledgerHref(options).slice(1)}`, countRequest: `/api/reports/data?report=ledger-count&${ledgerHref({ ...options, page: undefined }).slice(1)}` };
+    return { kind: "ledger", options, entryNumber: ledgerEntryParam(params.entry), request: `/api/reports/data?report=ledger&${ledgerHref(options).slice(1)}`, contextRequest: `/api/reports/data?report=ledger-context&${ledgerHref({ ...options, page: undefined }).slice(1)}` };
   }
   if (pathname === REPORT_PATHS.rules) return { kind: "rules", request: request("rules") };
   throw new RangeError("Unknown report.");

@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import type { LedgerAccountFilters, LedgerAccountOption, LedgerRow, TbRow } from "@/lib/reports/ledger";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { startOfYear } from "@/lib/dates";
-import type { AccountActivityCache } from "@/lib/reports/account-activity-client";
 import { formatDate } from "@/lib/reports/report-utils";
 import { useDrawerUrl } from "./useDrawerUrl";
 import { AccountDrawer } from "./AccountDrawer";
@@ -18,7 +17,6 @@ import "./ledger-tables.css";
 export function TrialBalanceTable({ rows, asOf, branch, query = "", type = "all" }: { rows: TbRow[]; asOf?: string; branch?: string; query?: string; type?: string }) {
   const visible = useMemo(() => filterTrialAccounts(rows, query, type), [rows, query, type]);
   const { params, update } = useDrawerUrl();
-  const activityCache = useMemo<AccountActivityCache>(() => new Map(), [rows, asOf, branch]);
   const accounts = useMemo(() => visible.map(row => ({
     code: row.account_number,
     label: [row.account_number, row.account_name].filter(Boolean).join(" "),
@@ -27,12 +25,13 @@ export function TrialBalanceTable({ rows, asOf, branch, query = "", type = "all"
   const target = accounts.find(account => account.code === params.get("detailAccount"));
   const setTarget = (value: DrillTarget | null) => update({
     ...(value && asOf ? { to: asOf } : {}), detailAccount: value?.code, detailQuery: null,
-    detailMonth: null, detailOffset: null, detailSide: null,
+    detailMonth: null, detailOffset: null, detailSide: null, detailLineAccount: null, detailOutcome: null,
   }, !value);
   const debit = moneyTotal(rows.map(row => row.total_debit));
   const credit = moneyTotal(rows.map(row => row.total_credit));
   const balanced = Math.round(debit * 100) === Math.round(credit * 100);
-  const filtered = query.trim() !== "" || type !== "all";
+  const searching = query.trim() !== "";
+  const filtered = searching || type !== "all";
   return (
     <section className="statement-panel ledger-table-panel" aria-label="Trial Balance accounts">
       <div className="table-wrap ledger-scroll" tabIndex={0} role="region" aria-label="Trial Balance table">
@@ -57,11 +56,11 @@ export function TrialBalanceTable({ rows, asOf, branch, query = "", type = "all"
               <td className="num-cell">{formatReportAmount(Number(row.balance))}</td>
             </tr>;
           })}</tbody>
-          <tfoot><tr><th scope="row" className="label-cell">All-account totals</th><td /><td className="num-cell">{formatReportAmount(debit)}</td><td className="num-cell">{formatReportAmount(credit)}</td><td /></tr></tfoot>
+          {!searching && <tfoot><tr><th scope="row" className="label-cell">All-account totals</th><td /><td className="num-cell">{formatReportAmount(debit)}</td><td className="num-cell">{formatReportAmount(credit)}</td><td /></tr></tfoot>}
         </table>
       </div>
-      <footer className="report-status ledger-table-footer"><span className={balanced ? "" : "ledger-balance-warning"}>{balanced && <ReportIcon name="check" />}{balanced ? "Debits = Credits" : `Debits and credits differ by ${formatReportAmount(Math.abs(debit - credit))}`}</span><span role="status">Showing {visible.length} of {rows.length} accounts</span>{filtered && <span>Totals include all accounts.</span>}</footer>
-      {asOf && target && <AccountDrawer key={target.code} target={target} range={{ mode: "balance", from: startOfYear(asOf), to: asOf, branch }} cache={activityCache} accounts={accounts} onSelect={setTarget} onClose={() => setTarget(null)} />}
+      <footer className="report-status ledger-table-footer">{!searching && <span className={balanced ? "" : "ledger-balance-warning"}>{balanced && <ReportIcon name="check" />}{balanced ? "Debits = Credits" : `Debits and credits differ by ${formatReportAmount(Math.abs(debit - credit))}`}</span>}<span role="status">Showing {visible.length} of {rows.length} accounts</span>{filtered && !searching && <span>Totals include all accounts.</span>}</footer>
+      {asOf && target && <AccountDrawer key={target.code} target={target} range={{ mode: "balance", from: startOfYear(asOf), to: asOf, branch }} accounts={accounts} onSelect={setTarget} onClose={() => setTarget(null)} />}
     </section>
   );
 }

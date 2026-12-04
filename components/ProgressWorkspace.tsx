@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
-import type { ProgressData, ProgressDetail, ProgressJournal, ProgressRule, ImplementationStatus } from "@/lib/progress/types";
+import type { ProgressData, ProgressDetail, ProgressJournal, ProgressAttempt, ProgressRule, ImplementationStatus } from "@/lib/progress/types";
 import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { todayChicago } from "@/lib/dates";
 import { formatDate } from "@/lib/reports/report-utils";
@@ -18,6 +18,9 @@ import { ReportPageHeader } from "./ReportPageHeader";
 import { ReportDataPanel } from "./ReportDataPanel";
 import { useReportQuery, useReportRefresh } from "./ReportData";
 import { ReportIcon } from "./ReportIcons";
+import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
+import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
+import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
 import { ReportLink } from "./ReportNavigation";
 import { CalendarMark } from "./ReportViewControls";
 import { journalLedgerHref, journalLedgerUrl, ledgerDatePresets, safeAuditLink } from "./ledger-table-utils";
@@ -125,56 +128,74 @@ export function ProgressRulesTable({ data, selected, onSelect, onPage, controls 
 }
 
 export function ProgressJournalList({ journals }: { journals: ProgressJournal[] }) {
-  return journals.length ? <div className="progress-journals">{journals.map(journal => {
+  return journals.length ? <div className="progress-journals">{journals.map(journal => <ProgressJournalCard key={journal.id} journal={journal} />)}</div>
+    : <p className="progress-empty">No journals have been posted for this rule in the selected period.</p>;
+}
+
+const ProgressJournalCard = memo(function ProgressJournalCard({ journal }: { journal: ProgressJournal }) {
     const audit = safeAuditLink(journal.auditLink);
-    return <section className="progress-journal" key={journal.id} aria-label={`Journal entry ${journal.entryNumber}`}>
+    return <section className="progress-journal" aria-label={`Journal entry ${journal.entryNumber}`}>
       <header className="progress-journal-heading"><div><strong className="progress-journal-link">Entry {formatJournalNumber(journal.entryNumber, journal.isReversal)}</strong><time dateTime={journal.entryDate}>{formatDate(journal.entryDate)}</time></div><div className="progress-journal-actions">{journal.isReversal && <span className="progress-stage deferred">Reversal</span>}<ReportLink className="progress-journal-redirect" href={progressLedgerHref(journal)} title="Open in General Ledger" aria-label={`Open General Ledger for journal ${journal.entryNumber}`}>Ledger<ReportIcon name="arrowRight" /></ReportLink>{audit && <a className="progress-journal-redirect" href={audit} target="_blank" rel="noopener noreferrer" title="Open Airtable record" aria-label={`Open Airtable source for journal ${journal.entryNumber}`}>Airtable<ReportIcon name="externalLink" /></a>}</div></header>
       <p className="progress-journal-description">{journal.description}</p>
       <table className="progress-journal-lines"><thead><tr><th scope="col">Account</th><th scope="col" className="num-cell">Debit</th><th scope="col" className="num-cell">Credit</th></tr></thead><tbody>{journal.lines.map(line => <tr key={line.lineNumber}><th scope="row"><AccountPill code={line.accountCode} name={line.accountName} /></th><td className="num-cell">{formatReportAmount(Number(line.debit))}</td><td className="num-cell">{formatReportAmount(Number(line.credit))}</td></tr>)}</tbody></table>
     </section>;
-  })}</div> : <p className="progress-empty">No journals have been posted for this rule in the selected period.</p>;
-}
+});
 
+const ruleRecordId = (record: ProgressJournal | ProgressAttempt) => record.id;
 function RuleDrawer({ code, range, controls, onClose }: { code: string; range: Range; controls: ToggleProps; onClose: () => void }) {
   const id = useId();
   const { params: drawerParams, update } = useDrawerUrl();
-  const rawPage = Number(drawerParams.get("rulePage"));
-  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 10000) : 1;
   const tab = drawerParams.get("ruleTab") === "attempts" ? "attempts" : "journals";
-  const setPage = (value: number) => update({ rulePage: value === 1 ? null : value }, true);
-  const setTab = (value: string) => update({ ruleTab: value === "journals" ? null : value }, true);
-  const params = new URLSearchParams({ rule: code, page: String(page) });
+  const setTab = (value: string) => update({ ruleTab: value === "journals" ? null : value, rulePage: null,
+    detailLineAccount: null, detailOffset: null, detailSide: null, detailOutcome: null }, true);
+  const { filters, setFilters } = useSidebarFilters();
+  const params = new URLSearchParams({ rule: code });
   if (range.from) params.set("from", range.from);
   if (range.to) params.set("to", range.to);
-  const url = `/api/progress?${params}`, query = useReportQuery<ProgressDetail>(url), retained = useRef<{ url: string; data: ProgressDetail } | null>(null);
-  if (query.data) retained.current = { url, data: query.data };
-  const data = query.data ?? (retained.current?.url === url ? retained.current.data : undefined);
-  const exportView = () => {
-    if (!data) return;
-    const context = [data.rule.name, `${range.from ?? "Earliest date"} to ${range.to ?? "Latest date"}`];
-    if (tab === "journals") {
-      downloadTableExcel(`${data.rule.displayCode} Journals`, [...context, `Journal page ${data.page}`], [
-        { label: "Entry #", width: 12 }, { label: "Date", width: 16, date: true }, { label: "Description", width: 48, wrap: true },
-        { label: "Account", width: 35, wrap: true }, { label: "Debit", width: 16, currency: true },
-        { label: "Credit", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
-        { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
-      ], data.journals.flatMap(journal => journal.lines.map(line => [
-        formatJournalNumber(journal.entryNumber, journal.isReversal), journal.entryDate, journal.description,
-        `${line.accountCode} ${line.accountName}`, Number(line.debit), Number(line.credit), safeAuditLink(line.auditLink ?? journal.auditLink),
-        journalLedgerUrl(journal.entryNumber, journal.entryDate),
-      ])));
-    } else {
-      downloadTableExcel(`${data.rule.displayCode} Attempts`, [...context, `Latest ${data.attempts.length} attempts`], [
-        { label: "Date and time", width: 27 }, { label: "Outcome", width: 16 }, { label: "Source record", width: 24 },
-        { label: "Error", width: 58, wrap: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
-      ], data.attempts.map(attempt => [timestamp(attempt.occurredAt), attempt.outcome, attempt.sourceRecordId, attempt.error, safeAuditLink(attempt.auditLink)]));
-    }
+  const query = useReportQuery<Pick<ProgressDetail, "rule" | "trackingSince" | "canManage">>(`/api/progress?${params}&view=summary`);
+  const data = query.data;
+  const list = useSidebarRecords<ProgressJournal | ProgressAttempt>({
+    url: appendSidebarFilters(`/api/reports/sidebar?kind=${tab === "journals" ? "rule" : "attempts"}&${params}`, filters), getId: ruleRecordId,
+  });
+  const [exporting, setExporting] = useState(false), [exportError, setExportError] = useState(false);
+  const exportView = async () => {
+    if (exporting || !data) return;
+    setExporting(true); setExportError(false);
+    try {
+      const records = await list.exportAll();
+      const context = [data.rule.name, `${range.from ?? "Earliest date"} to ${range.to ?? "Latest date"}`,
+        [filters.query && `Search - ${filters.query}`, filters.month && `Month - ${filters.month}`,
+          filters.account && `Account - ${filters.account}`, filters.side !== "all" && `Side - ${filters.side}`,
+          filters.outcome !== "all" && `Outcome - ${filters.outcome}`].filter(Boolean).join(" | ")];
+      if (tab === "journals") {
+        downloadTableExcel(`${data.rule.displayCode} Journals`, context, [
+          { label: "Entry #", width: 12 }, { label: "Date", width: 16, date: true }, { label: "Description", width: 48, wrap: true },
+          { label: "Account", width: 35, wrap: true }, { label: "Debit", width: 16, currency: true },
+          { label: "Credit", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
+          { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
+        ], (records as ProgressJournal[]).flatMap(journal => journal.lines.map(line => [
+          formatJournalNumber(journal.entryNumber, journal.isReversal), journal.entryDate, journal.description,
+          `${line.accountCode} ${line.accountName}`, Number(line.debit), Number(line.credit), safeAuditLink(line.auditLink ?? journal.auditLink),
+          journalLedgerUrl(journal.entryNumber, journal.entryDate),
+        ])));
+      } else {
+        downloadTableExcel(`${data.rule.displayCode} Attempts`, context, [
+          { label: "Date and time", width: 27 }, { label: "Outcome", width: 16 }, { label: "Source record", width: 24 },
+          { label: "Error", width: 58, wrap: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
+        ], (records as ProgressAttempt[]).map(attempt => [timestamp(attempt.occurredAt), attempt.outcome, attempt.sourceRecordId, attempt.error, safeAuditLink(attempt.auditLink)]));
+      }
+    } catch { setExportError(true); }
+    finally { setExporting(false); }
   };
   return <DetailDrawer titleId={`${id}-title`} className="progress-drawer" onClose={onClose}>
-    <header className="drill-header"><div className="drill-heading"><div className="progress-drawer-status"><span className="tchart-rule-code">{data?.rule.displayCode ?? "Rule activity"}</span>{data && <Implementation rule={data.rule} />}</div><h2 id={`${id}-title`} title={data?.rule.name}>{data?.rule.name ?? "Rule activity"}</h2></div><DrawerExportButton disabled={query.pending || !data} onClick={exportView} /><button type="button" className="drill-icon-button drill-close" data-drawer-close aria-label="Close rule activity" onClick={onClose}><span aria-hidden="true">×</span></button></header>
-    <div className="progress-drawer-body" aria-busy={query.pending}>
-      {query.pending && !data ? <div className="drill-state drill-loading" role="status"><span className="report-spinner" aria-hidden="true" />Loading rule activity...</div> : query.error || !data ? <div className="drill-state" role="alert"><p>Rule activity could not be loaded.</p><button className="btn btn-quiet" type="button" onClick={query.retry}>Try again</button></div> : <>
-        <section className="progress-rule-overview" aria-label="Rule details"><div className="progress-overview-top"><div><span className="progress-source-pill">{data.rule.sourceLabel}</span><span className="progress-overview-category">{categoryLabel(data.rule.category)}{data.rule.family ? ` / ${data.rule.family}` : ""}</span></div><div className="progress-posting-control"><span>Posting</span><RuleToggle rule={data.rule} controls={controls} /></div></div><div className="progress-overview-activity"><span className="progress-activity-legend">Succeeded / Failed / Posted</span><Activity rule={data.rule} /></div><dl className="progress-mapping"><div><dt>Debit</dt><dd aria-label="Debit accounts"><Accounts text={data.rule.debitLabel} /></dd></div><div><dt>Credit</dt><dd aria-label="Credit accounts"><Accounts text={data.rule.creditLabel} /></dd></div></dl></section>
+    <header className="drill-header"><div className="drill-heading"><div className="progress-drawer-status"><span className="tchart-rule-code">{data?.rule.displayCode ?? "Rule activity"}</span>{data && <Implementation rule={data.rule} />}</div><h2 id={`${id}-title`} title={data?.rule.name}>{data?.rule.name ?? "Rule activity"}</h2></div><DrawerExportButton disabled={list.pending || list.error || !data || exporting} exporting={exporting} onClick={exportView} /><button type="button" className="drill-icon-button drill-close" data-drawer-close aria-label="Close rule activity" onClick={onClose}><span aria-hidden="true">×</span></button></header>
+    <div ref={list.scrollRef} className="progress-drawer-body">
+      {exportError && <p role="alert">The export could not be downloaded. Try again.</p>}
+      {query.error ? <p role="alert">Rule details could not be loaded. <button className="btn btn-quiet" onClick={query.retry}>Try again</button></p>
+        : !data ? <div className="drill-state" role="status">Loading rule details...</div> : <>
+        <section className="progress-rule-overview" aria-label="Rule details"><div className="progress-overview-top"><div><span className="progress-source-pill">{data.rule.sourceLabel}</span><span className="progress-overview-category">{categoryLabel(data.rule.category)}{data.rule.family ? ` / ${data.rule.family}` : ""}</span></div><div className="progress-posting-control"><span>Posting</span><RuleToggle rule={data.rule} controls={controls} /></div></div><div className="progress-overview-activity"><span className="sidebar-context-label">Full selected period</span><span className="progress-activity-legend">Succeeded / Failed / Posted</span><Activity rule={data.rule} /></div><dl className="progress-mapping"><div><dt>Debit</dt><dd aria-label="Debit accounts"><Accounts text={data.rule.debitLabel} /></dd></div><div><dt>Credit</dt><dd aria-label="Credit accounts"><Accounts text={data.rule.creditLabel} /></dd></div></dl></section>
+
+      </>}
         <div className="progress-detail-tabs" role="tablist" aria-label="Rule activity type">{[{ value: "journals", label: "Journals" }, { value: "attempts", label: "Attempts" }].map((item, index) => <button type="button" role="tab" key={item.value} id={`${id}-${item.value}-tab`} aria-controls={`${id}-panel`} tabIndex={tab === item.value ? 0 : -1} aria-selected={tab === item.value} onKeyDown={event => {
           if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
           event.preventDefault();
@@ -182,13 +203,20 @@ function RuleDrawer({ code, range, controls, onClose }: { code: string; range: R
           setTab(next === 0 ? "journals" : "attempts");
           event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("button")[next]?.focus();
         }} onClick={() => setTab(item.value)}>{item.label}</button>)}</div>
-        <section id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}-tab`}>
-        {tab === "journals" ? <><ProgressJournalList journals={data.journals} /><Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={setPage} label="journals" /></> : <section className="progress-attempts" aria-label="Latest rule attempts"><p className="progress-tracking">Tracking started {timestamp(data.trackingSince)}. Earlier attempts are unavailable.</p><h3>Latest attempts (up to {data.attemptsLimit})</h3>{data.attempts.length ? <ul>{data.attempts.map(attempt => {
-          const audit = safeAuditLink(attempt.auditLink);
-          return <li key={attempt.id}><div className="progress-attempt-heading"><span className={`progress-stage ${attempt.outcome}`}>{attempt.outcome === "pending" ? "Pending review" : attempt.outcome === "failed" ? "Failed" : "Succeeded"}</span><time dateTime={attempt.occurredAt}>{timestamp(attempt.occurredAt)}</time>{audit && <a href={audit} target="_blank" rel="noopener noreferrer" className="progress-attempt-source" aria-label={`Open Airtable source ${attempt.sourceRecordId}`}><ReportIcon name="externalLink" /></a>}</div><span className="progress-record-id">{attempt.sourceRecordId}</span>{attempt.error && <p className="progress-attempt-error">{attempt.error}</p>}</li>;
-        })}</ul> : <p className="progress-empty">No attempts were recorded for this rule in the selected period.</p>}</section>}
-        </section>
-      </>}
+
+      <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showAccount={tab === "journals"} showSide={tab === "journals"} showOutcome={tab === "attempts"} />
+      {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
+      <section id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}-tab`}>
+        {!list.pending && !list.error && (tab === "journals" ? <ProgressJournalList journals={list.records as ProgressJournal[]} />
+          : <section className="progress-attempts" aria-label="Rule attempts">
+            {data && <p className="progress-tracking">Tracking started {timestamp(data.trackingSince)}. Earlier attempts are unavailable.</p>}
+            {list.records.length ? <ul>{(list.records as ProgressAttempt[]).map(attempt => {
+              const audit = safeAuditLink(attempt.auditLink);
+              return <li key={attempt.id}><div className="progress-attempt-heading"><span className={`progress-stage ${attempt.outcome}`}>{attempt.outcome === "pending" ? "Pending review" : attempt.outcome === "failed" ? "Failed" : "Succeeded"}</span><time dateTime={attempt.occurredAt}>{timestamp(attempt.occurredAt)}</time>{audit && <a href={audit} target="_blank" rel="noopener noreferrer" className="progress-attempt-source" aria-label={`Open Airtable source ${attempt.sourceRecordId}`}><ReportIcon name="externalLink" /></a>}</div><span className="progress-record-id">{attempt.sourceRecordId}</span>{attempt.error && <p className="progress-attempt-error">{attempt.error}</p>}</li>;
+            })}</ul> : <p className="progress-empty">No attempts match these filters.</p>}
+          </section>)}
+        <SidebarRecordsFooter state={list} />
+      </section>
     </div>
   </DetailDrawer>;
 }

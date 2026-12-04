@@ -47,10 +47,12 @@ RLS. The new attempt table grants approved users read access and no browser writ
 owned, sanitized validation messages are shown; raw SQL/transport details and financial packets
 are not stored in telemetry.
 
-The list is paginated at 50 rules. Each normal-width drawer page contains 25 full journals, every
-line in each journal, exact General Ledger drawer links (`entry=<entry number>`) and source Airtable links. The Attempts tab
-explicitly shows the latest 20 attempts. Filtering and navigation reuse the shared static controls,
-request cache, loading/error states and outside-click drawer behavior.
+The main list is paginated at 50 rules. Drawer journals and attempts share the 1,000-record
+infinite loader, full-result filters/summaries and private five-minute request cache. Rule context
+loads independently without fetching an unused sample of journals or attempts. Journal filters
+select complete entries; every line in a matching journal stays visible, with exact General Ledger
+links (`entry=<entry number>`) and source Airtable links. Attempts have search, month and outcome
+filters and no latest-20 cap. Exports include every matching record. See [shared sidebar records](sidebar-records.md).
 
 The table places implementation status beneath the permanent code and shows source types and
 account mappings as compact pills. Explicit mappings of up to five accounts retain separate pills;

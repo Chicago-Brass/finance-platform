@@ -3,8 +3,6 @@
 .searchable-select-field input{box-sizing:border-box;width:100%;min-width:110px;height:32px;padding:6px 27px 6px 9px;border:1px solid #cfd6df;border-radius:var(--control-radius,6px);background:white;color:var(--ink,#253247);font:inherit;font-size: var(--report-text-size);line-height:18px;transition:border-color .12s ease,box-shadow .12s ease}
 .searchable-select-field input[aria-expanded=false]{cursor:pointer;text-overflow:ellipsis}
 .searchable-select-field input::placeholder{color:#738093}
-.searchable-select-field input:hover:not(:disabled){border-color:#8c9caf}
-.searchable-select-field input:focus-visible{outline:2px solid var(--steel,#31536f);outline-offset:2px;border-color:var(--steel,#31536f)}
 .searchable-select-field input:disabled{background:#f3f5f7;color:#7b8796;cursor:not-allowed}
 .searchable-select-caret{position:absolute;right:8px;top:50%;display:grid;width:13px;height:13px;transform:translateY(-50%);pointer-events:none;color:var(--ink-2,#5d6879)}
 .searchable-select-caret svg,.searchable-select-check{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}

@@ -5,15 +5,22 @@ import { useSearchParams } from "next/navigation";
 import { todayChicago } from "@/lib/dates";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
-import { groupReconciliationLines, historyPageSize, reconciliationTotals, statementCents, type AccountSummary,
-  type ReconciliationOverview as OverviewData, type Session } from "@/lib/reconciliation/model";
+import { historyPageSize, reconciliationTotals, statementCents, type AccountSummary,
+  type ReconciliationOverview as OverviewData, type Session, type ReconciliationGroup } from "@/lib/reconciliation/model";
 import { Button } from "./Button";
-import { DetailDrawer } from "./DetailDrawer";
+import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import { FilterBar, InputField } from "./FilterControls";
 import { ReportDialog } from "./ReportDialog";
 import { ReportPageHeader } from "./ReportPageHeader";
 import { SearchableSelect } from "./SearchableSelect";
-import { journalLedgerHref, safeAuditLink } from "./ledger-table-utils";
+import { journalLedgerHref, journalLedgerUrl, safeAuditLink } from "./ledger-table-utils";
+import { useReportRead, useReportRefresh, useReportRevision } from "./ReportData";
+
+import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
+import { downloadTableExcel } from "@/lib/reports/export-excel";
+import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
+import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
+const statementGroupId = (group: ReconciliationGroup) => group.key;
 
 const endpoint = "/api/reports/reconciliation";
 const money = (value: number) => formatReportAmount(value / 100);
@@ -23,6 +30,7 @@ const completionDate = (value: string) => new Date(value).toLocaleDateString("en
 
 export function ReconciliationOverview({ initialData }: { initialData?: OverviewData }) {
   const parameters = useSearchParams();
+  const read = useReportRead(), refreshData = useReportRefresh(), revision = useReportRevision();
   const historyAccount = parameters.get("historyAccount") ?? "";
   const historyPage = Number(parameters.get("historyPage")) || 1;
   const log = parameters.get("log");
@@ -31,24 +39,25 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(!initialData);
   const [refresh, setRefresh] = useState(0);
-  const loaded = useRef<{ refresh: number; historyAccount: string; historyPage: number; allHistory?: OverviewData["history"] } | null>(
-    initialData ? { refresh: 0, historyAccount, historyPage,
+  const loaded = useRef<{ refresh: number; revision: number; historyAccount: string; historyPage: number; allHistory?: OverviewData["history"] } | null>(
+    initialData ? { refresh: 0, revision, historyAccount, historyPage,
       allHistory: !historyAccount && historyPage === 1 && initialData.historyCount <= historyPageSize ? initialData.history : undefined } : null
   );
   const [starting, setStarting] = useState<string | null>(null);
   const startDialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
   const draft = data?.draft;
-  const options = (data?.accounts ?? []).map(account => ({ value: account.code, label: `${account.code} ${account.name}` }));
+  const accounts = (data?.accounts ?? []).filter(account => !["112.200", "231.100"].includes(account.code));
+  const options = accounts.map(account => ({ value: account.code, label: `${account.code} ${account.name}` }));
 
   useEffect(() => {
-    const full = loaded.current?.refresh !== refresh;
+    const full = loaded.current?.refresh !== refresh || loaded.current?.revision !== revision;
     if (!full && loaded.current?.historyAccount === historyAccount && loaded.current.historyPage === historyPage) return;
     const cached = full ? undefined : loaded.current?.allHistory;
     setError("");
     if (cached) {
       const history = historyAccount ? cached.filter(row => row.account_code === historyAccount) : cached;
-      loaded.current = { refresh, historyAccount, historyPage, allHistory: cached };
+      loaded.current = { refresh, revision, historyAccount, historyPage, allHistory: cached };
       setData(current => current && { ...current, history: history.slice((historyPage - 1) * historyPageSize, historyPage * historyPageSize), historyCount: history.length });
       setLoading(false);
       return;
@@ -57,11 +66,9 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
     const controller = new AbortController();
     setLoading(true);
     const query = new URLSearchParams({ view: full ? "overview" : "history", historyAccount, page: String(historyPage) });
-    fetch(`${endpoint}?${query}`, { signal: controller.signal }).then(async response => {
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
+    read<OverviewData>(`${endpoint}?${query}`).then(result => {
       if (controller.signal.aborted) return;
-      loaded.current = { refresh, historyAccount, historyPage, allHistory: !historyAccount && historyPage === 1 && result.historyCount <= historyPageSize ? result.history : undefined };
+      loaded.current = { refresh, revision, historyAccount, historyPage, allHistory: !historyAccount && historyPage === 1 && result.historyCount <= historyPageSize ? result.history : undefined };
       setData(current => full ? result : { ...current, ...result });
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Reconciliations could not be loaded.");
@@ -69,7 +76,7 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [historyAccount, historyPage, refresh]);
+  }, [historyAccount, historyPage, refresh, revision, read]);
 
   function navigate(updates: Record<string, string>, replace = false) {
     const next = new URLSearchParams(parameters);
@@ -118,7 +125,7 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
               <th scope="col"><span className="reconcile-overview-desktop">Unreconciled amount</span><span className="reconcile-overview-mobile">Unreconciled</span></th>
               {data.canManage && <th scope="col" className="reconcile-action">Action</th>}
             </tr></thead>
-            <tbody>{data.accounts.map(account => {
+            <tbody>{accounts.map(account => {
               const lastStatement = account.last_statement_end ? formatDate(account.last_statement_end) : null;
               const lastEnding = account.last_ending_cents === null ? null : money(account.last_ending_cents);
               return <tr key={account.code}>
@@ -138,7 +145,7 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
               </tr>;
             })}</tbody>
           </table>
-          {!data.accounts.length && <p className="reconcile-table-empty">No bank or credit card accounts.</p>}
+          {!accounts.length && <p className="reconcile-table-empty">No bank or credit card accounts.</p>}
         </div>
       </section>
 
@@ -200,6 +207,7 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
               if (response.status === 409) setRefresh(value => value + 1);
               throw new Error(result.error);
             }
+            refreshData();
             startDialog.current?.close();
             resume(fields.account);
           } finally { setSaving(false); }
@@ -258,41 +266,47 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
 }) {
   const id = useId();
   const [session, setSession] = useState<Session>();
+  const read = useReportRead();
+  const { filters, setFilters } = useSidebarFilters();
+  const list = useSidebarRecords<ReconciliationGroup>({ url: appendSidebarFilters(`/api/reports/sidebar?${new URLSearchParams({ kind: "statement", account, statement })}`,
+    { ...filters, side: "all", offset: "", outcome: "all" }), getId: statementGroupId });
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     const query = new URLSearchParams({ view: "log", account, statement });
-    fetch(`${endpoint}?${query}`, { signal: controller.signal }).then(async response => {
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
+    read<{ session: Session }>(`${endpoint}?${query}`).then(result => {
       if (!controller.signal.aborted) setSession(result.session);
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "The statement could not be loaded.");
     });
     return () => controller.abort();
-  }, [account, statement]);
-  const lines = Object.values(session?.cleared ?? {}).sort((a, b) =>
-    (b.payment_date ?? b.entry_date).localeCompare(a.payment_date ?? a.entry_date) || b.entry_number - a.entry_number);
-  const groups = groupReconciliationLines(lines);
+  }, [account, statement, read]);
   const totals = session ? reconciliationTotals(session) : null;
   const dateBased = session?.reconciliation_basis === "payment_date";
   return <DetailDrawer titleId={id} className="journal-drawer reconciliation-detail" onClose={onClose}>
     <header className="drill-header"><div className="drill-heading"><h2 id={id}>{accountName ?? account}</h2>
-      {session && <div>{formatDate(session.statement_start)} to {formatDate(session.statement_end)}</div>}
-      {dateBased && <div>Payment-date run</div>}</div>
+      {session && <div>{formatDate(session.statement_start)} to {formatDate(session.statement_end)}</div>}</div>
+      <DrawerExportButton disabled={list.pending || list.error || list.exporting} exporting={list.exporting} onClick={() => {
+        void list.exportRecords(groups => downloadTableExcel(accountName ?? account, ["Reconciled transactions"],
+          [{ label: "Entry #", width: 12 }, { label: "Transaction", width: 50 }, { label: "Date", width: 16, date: true }, { label: "Amount", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" }, { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" }],
+          groups.flatMap(group => group.lines.map(line => [formatJournalNumber(line.entry_number, line.reversal), line.description, line.payment_date ?? line.entry_date, line.amount_cents / 100, safeAuditLink(line.audit_link), journalLedgerUrl(line.entry_number, line.entry_date)]))));
+      }} />
       <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close completed statement" onClick={onClose}>×</button>
     </header>
     {session && totals ? <>
+      {dateBased && <p className="sidebar-context-label">Payment-date run</p>}
       <dl className="reconcile-dialog-balances">
         <div><dt>Beginning balance</dt><dd>{money(session.opening_cents)}</dd></div>
         <div><dt>{dateBased ? "Calculated ending balance" : "Ending balance"}</dt><dd>{money(session.ending_cents)}</dd></div>
         <div><dt>{dateBased ? "Statement comparison" : "Difference"}</dt><dd>{dateBased ? "Pending" : money(totals.difference)}</dd></div>
       </dl>
       <h3>Reconciled transactions <span>{totals.count}</span></h3>
-      <div className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Reconciled transactions">
-        <table>
+      <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Reconciled transactions">
+        <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} />
+        {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
+        {!!list.records.length && <table>
           <thead><tr><th scope="col">Transaction</th><th scope="col" className="reconcile-detail-amount">Amount</th></tr></thead>
-          <tbody>{groups.map(group => {
+          <tbody>{list.records.map(group => {
             const line = group.lines[0];
             const audit = safeAuditLink(line.audit_link);
             return <tr key={group.key}><td>
@@ -310,8 +324,8 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
               </small>
             </td><td className="reconcile-detail-amount">{money(group.amount)}</td></tr>;
           })}</tbody>
-        </table>
-        {!lines.length && <p className="drill-state">No transactions were cleared in this statement.</p>}
+        </table>}
+        <SidebarRecordsFooter state={list} />
       </div>
     </> : <p className="drill-state" role={error ? "alert" : "status"}>{error || "Loading completed statement…"}</p>}
   </DetailDrawer>;

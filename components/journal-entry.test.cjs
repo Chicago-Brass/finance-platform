@@ -7,6 +7,7 @@ const React = require('react');
 const {renderToStaticMarkup} = require('react-dom/server');
 const root = path.resolve(__dirname,'..');
 function loader(mocks={}) {
+  mocks={...mocks,'./ReportData':{useReportRead:()=>async()=>({}),useReportRevision:()=>0,...mocks['./ReportData']}};
   const cache=new Map();
   function load(file) {
     if(file.endsWith('.css'))return {};

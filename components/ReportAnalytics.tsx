@@ -6,6 +6,7 @@ import type { ReportAnalytics as AnalyticsData } from "@/lib/reports/analytics";
 import { formatReportAmount } from "@/lib/format";
 import { useDrawerUrl } from "./useDrawerUrl";
 import { ReportIcon } from "./ReportIcons";
+import { SidebarResizeHandle } from "./SidebarResizeHandle";
 import "./report-analytics.css";
 
 const COLORS = ["#f4f7fa", "#a9bdcf", "#718fa8", "#d2dde6", "#54748e"];
@@ -98,7 +99,8 @@ export function ReportAnalytics({ analytics }: { analytics: AnalyticsData }) {
     event.preventDefault(); setTab(tabNames[next]); tabs.current[next]?.focus();
   };
   return (
-    <aside className={`report-analytics no-print${collapsed ? " is-collapsed" : ""}`} aria-label="Report analytics">
+    <aside id={`${id}-analytics`} className={`report-analytics no-print${collapsed ? " is-collapsed" : ""}`} aria-label="Report analytics">
+      {!collapsed && <SidebarResizeHandle group="analytics" controls={`${id}-analytics`} />}
       <button className="analytics-toggle" type="button" aria-label={collapsed ? "Expand analytics" : "Hide analytics"} title={collapsed ? "Expand analytics" : "Hide analytics"} aria-expanded={!collapsed} aria-controls={`${id}-content`} onClick={() => setCollapsed(!collapsed)}>
         <ReportIcon name="chevronRight" />
       </button>

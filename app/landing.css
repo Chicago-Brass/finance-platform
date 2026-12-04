@@ -28,8 +28,9 @@
 .landing-field label { font-family: inherit; font-size: 13px; font-weight: 600; line-height: 18px; }
 .landing-input { display: flex; align-items: center; gap: 10px; min-height: 46px; padding-left: 13px; border: 1px solid #c7d1de; border-radius: 8px; background: #fff; }
 .landing-input > svg { flex-shrink: 0; width: 18px; height: 18px; color: #4d6078; }
-.landing-input:focus-within { border-color: #31536f; box-shadow: 0 0 0 3px #17355312; }
+.landing-input:has(> input:focus) { border-color: var(--control-focus-color); box-shadow: var(--control-focus-border); }
 .landing .landing-input input { flex: 1; width: 0; min-width: 0; min-height: 44px; margin: 0; padding: 0 12px 0 0; border: 0; border-radius: 8px; background: transparent; color: var(--landing-navy); font: 400 14px/20px var(--font-landing-sans), Arial, sans-serif; box-shadow: none; outline: none; }
+.landing .landing-input input:focus { box-shadow: none; outline: none; }
 .landing-input input::placeholder { opacity: 1; color: #596d87; }
 .landing-input input:disabled { opacity: .7; }
 .landing-password-toggle { display: inline-grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border: 0; padding: 0; border-radius: 8px; background: transparent; color: #4d6078; cursor: pointer; }
@@ -42,7 +43,9 @@
 .landing-microsoft { background: white; color: var(--landing-navy); border-color: #c7d1de; }
 .landing-microsoft:hover { background: #f3f5f8; }
 .landing button:disabled { opacity: .65; cursor: default; }
-.landing button:focus-visible { outline: 2px solid #31536f; outline-offset: 3px; }
+.landing-password-toggle:focus-visible { outline: 2px solid var(--control-focus-color); outline-offset: -2px; }
+.landing-submit { --control-focus-color: var(--control-focus-on-dark); --control-focus-border: inset 0 0 0 1px var(--control-focus-color); }
+.landing :is(.landing-submit, .landing-microsoft):focus-visible { border-color: var(--control-focus-color); box-shadow: var(--control-focus-border); outline: none; }
 .landing-divider { display: flex; align-items: center; gap: 12px; font-size: 11px; color: #637086; }
 .landing-divider::before, .landing-divider::after { content: ""; flex: 1; height: 1px; background: #dce1e8; }
 .landing-card .landing-card-footer { margin: 24px 0 0; text-align: center; font-size: 12px; line-height: 20px; }

@@ -4,6 +4,19 @@ import { PROGRESS_PAGE_SIZE } from "./query";
 import type { ProgressData, ProgressDetail } from "./types";
 
 type Query = ReturnType<typeof progressQuery>;
+export function getRuleContext(query: Query): Promise<Pick<ProgressDetail, "rule" | "trackingSince" | "canManage"> | null> {
+  if (!query.rule) throw new RangeError("Choose a rule.");
+  return ledgerRead(async client => {
+    const [result, role] = await Promise.all([
+      client.rpc("get_ledger_rule_progress", { p_from: query.from, p_to: query.to, p_rule: query.rule, p_size: 1 }),
+      client.rpc("current_app_role"),
+    ]);
+    if (result.error || role.error) throw new Error("Rule context query failed.");
+    const rule = result.data?.rules?.[0];
+    return rule ? { rule, trackingSince: result.data.trackingSince, canManage: role.data === "admin" } : null;
+  });
+}
+
 export function getProgress(query: Query): Promise<ProgressData | ProgressDetail | null> {
   return ledgerRead(async client => {
     const [result, role] = await Promise.all([

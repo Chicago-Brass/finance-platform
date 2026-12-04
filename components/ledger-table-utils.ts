@@ -79,9 +79,14 @@ export function accountLedgerHref(account: string, asOf: string, branch?: string
 
 export function ledgerDatePresets(today: string) {
   const year = Number(today.slice(0, 4)), month = Number(today.slice(5, 7));
+  const quarter = Math.floor((month - 1) / 3) * 3;
+  const date = (monthIndex: number, day: number) => new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
   return [
     { label: "Year to date", from: `${year}-01-01`, to: today },
     { label: "Last month", from: new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10), to: new Date(Date.UTC(year, month - 1, 0)).toISOString().slice(0, 10) },
+    { label: "Month to date", from: date(month - 1, 1), to: today },
+    { label: "Quarter to date", from: date(quarter, 1), to: today },
+    { label: "Last quarter", from: date(quarter - 3, 1), to: date(quarter, 0) },
     { label: "Last year", from: `${year - 1}-01-01`, to: `${year - 1}-12-31` },
   ];
 }

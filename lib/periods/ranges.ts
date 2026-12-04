@@ -1,4 +1,14 @@
 export type PeriodRange = { from: string; to: string };
+export const periodMonthParam = (value: string | null) => value && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(value) ? value : undefined;
+
+export function initialPeriod(params: Pick<URLSearchParams, "get">, today: string) {
+  const month = periodMonthParam(params.get("periodMonth")) ?? today.slice(0, 7) + "-01";
+  return { month, range: { from: month.slice(0, 4) + "-01-01", to: month.slice(0, 4) + "-12-31" } };
+}
+
+export function periodDataRequest(selected: PeriodRange, overview: PeriodRange, tab: string, page: number, status: string) {
+  return `/api/periods?${new URLSearchParams({ from: selected.from, to: selected.to, overviewFrom: overview.from, overviewTo: overview.to, tab, page: String(page), status })}`;
+}
 export type PeriodGrouping = "month" | "quarter" | "year";
 export type PeriodOverview = {
   period_month: string;

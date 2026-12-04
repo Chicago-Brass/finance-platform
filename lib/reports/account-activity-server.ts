@@ -2,9 +2,11 @@ import { branchParam } from "./branch";
 import { ledgerAccountParam } from "@/components/ledger-table-utils";
 import { cleanDate } from "@/lib/dates";
 import { dayBefore, naturalNet, shiftYears, toActivityLine } from "./account-activity";
-import type { AccountActivityLines, AccountActivitySummary, DrillRange } from "./account-activity";
-import { getAccountLedgerPage, getGeneralLedger, getLedgerPartyDetails, getTrialBalances, type LedgerRow } from "./ledger";
+import { NO_ACTIVITY_FILTERS } from "./account-activity";
+import type { AccountActivityLines, AccountActivityPage, AccountActivitySummary, ActivityCursor, ActivityFilters, DrillRange } from "./account-activity";
+import { getGeneralLedger, getLedgerPartyDetails, getTrialBalances, type LedgerRow } from "./ledger";
 import { cents } from "./report-utils";
+import { ledgerRead } from "./report-session";
 
 export type AccountActivityInput = DrillRange & { account: string };
 
@@ -38,17 +40,35 @@ export async function getAccountActivitySummary({ account, from, to, mode, branc
   };
 }
 
-/** Read the newest 2,000 lines in up to four 500-line pages. */
-export async function getAccountActivityLines({ account, from, to, branch }: AccountActivityInput): Promise<AccountActivityLines> {
-  const rows: LedgerRow[] = [];
-  let truncated = false;
-  for (let page = 1; page <= 4; page++) {
-    const result = await getAccountLedgerPage(from, to, page, account, branch);
-    rows.push(...result.rows);
-    truncated = result.hasNext;
-    if (!truncated) break;
+export function accountActivityPageInput(input: Record<string, string | undefined>) {
+  const filters: ActivityFilters = { query: input.q?.trim() ?? "", month: input.month ?? "", offset: input.offset ?? "", side: "all" };
+  if (filters.query.length > 200 || (filters.month && !cleanDate(`${filters.month}-01`, ""))
+    || (filters.offset && !["split", "none"].includes(filters.offset) && !ledgerAccountParam(filters.offset))
+    || (input.side && !["all", "debit", "credit"].includes(input.side))) throw new RangeError("Invalid account activity filters.");
+  filters.side = input.side === "debit" || input.side === "credit" ? input.side : "all";
+  let cursor: ActivityCursor | undefined;
+  if (input.afterDate !== undefined || input.afterEntry !== undefined || input.afterLine !== undefined) {
+    const date = cleanDate(input.afterDate, ""), entry = Number(input.afterEntry), line = Number(input.afterLine);
+    if (!date || !Number.isSafeInteger(entry) || entry < 1 || !Number.isSafeInteger(line) || line < 1 || line > 2147483647) {
+      throw new RangeError("Invalid account activity cursor.");
+    }
+    cursor = { date, entry, line };
   }
-  return { lines: await enrichLines(rows), truncated };
+  return { filters, cursor };
+}
+
+/** One user-scoped read filters every matching line before taking the next 1,000. */
+export async function getAccountActivityLines({ account, from, to, branch }: AccountActivityInput,
+  { filters = NO_ACTIVITY_FILTERS, cursor }: { filters?: ActivityFilters; cursor?: ActivityCursor } = {}): Promise<AccountActivityPage> {
+  return ledgerRead(async client => {
+    const { data, error } = await client.rpc("get_account_activity_filtered", {
+      p_account: account, p_from: from, p_to: to, p_branch: branch ?? null,
+      p_query: filters.query, p_month: filters.month, p_offset: filters.offset, p_side: filters.side,
+      p_after_date: cursor?.date ?? null, p_after_entry: cursor?.entry ?? null, p_after_line: cursor?.line ?? null,
+    });
+    if (error) throw new Error("Account activity query failed.");
+    return data as AccountActivityPage;
+  });
 }
 
 

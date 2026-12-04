@@ -27,8 +27,8 @@
 .progress-toggle-track>span{width:13px;height:13px;flex:none;border-radius:50%;background:white;box-shadow:0 1px 2px #14273d26;transition:transform .12s}
 .progress-rule-toggle[aria-checked=true] .progress-toggle-track{background:var(--navy)}
 .progress-rule-toggle[aria-checked=true] .progress-toggle-track>span{transform:translateX(12px)}
-.progress-rule-toggle:hover:not(:disabled) .progress-toggle-track{box-shadow:0 0 0 3px #dbe5f0}
-.progress-rule-toggle:focus-visible{outline:2px solid var(--steel);outline-offset:4px}
+.progress-rule-toggle:hover:not(:disabled) .progress-toggle-track{filter:brightness(.94)}
+.progress-rule-toggle:focus-visible{outline:2px solid var(--control-focus-color);outline-offset:-2px}
 .progress-rule-toggle:disabled{cursor:default;opacity:.6}.progress-rule-toggle[aria-busy=true]{cursor:wait;opacity:.75}
 .progress-toggle-error{display:block;max-width:160px;margin-top:5px;color:#91372d;font-size:11px;line-height:15px;font-weight:400;white-space:normal}
 .progress-drawer .drill-header{padding:12px 20px 11px;align-items:center}
@@ -49,7 +49,7 @@
 .progress-detail-tabs{position:sticky;top:0;z-index:2;display:flex;gap:16px;padding:0 20px;background:var(--surface);border-bottom:1px solid var(--rule)}
 .progress-detail-tabs button{padding:8px 0 7px;border:0;border-bottom:2px solid transparent;background:none;color:var(--ink-2);font:inherit;font-size:13px;cursor:pointer}
 .progress-detail-tabs button[aria-selected=true]{border-bottom-color:var(--navy);color:var(--navy);font-weight:600}
-.progress-detail-tabs button:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+.progress-detail-tabs button:focus-visible{outline:2px solid var(--control-focus-color);outline-offset:-2px}
 .progress-journals{display:flex;flex-direction:column;gap:10px;padding:12px 20px;background:var(--surface-2)}
 .progress-journal{padding:10px;border:1px solid var(--rule);border-radius:var(--control-radius);background:var(--surface)}
 .progress-journal-heading,.progress-journal-heading>div,.progress-journal-actions{display:flex;align-items:center;gap:10px;min-width:0}

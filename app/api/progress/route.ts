@@ -1,5 +1,5 @@
 import { reportUser } from "@/lib/reports/report-session";
-import { getProgress, ProgressMutationError, setProgressEnabled } from "@/lib/progress/data";
+import { getProgress, getRuleContext, ProgressMutationError, setProgressEnabled } from "@/lib/progress/data";
 import { progressQuery, progressToggle } from "@/lib/progress/query";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +9,8 @@ export async function GET(request: Request) {
   try { await reportUser(); }
   catch { return Response.json({ error: "Sign in to view rule progress." }, { status: 401, headers }); }
   try {
-    const data = await getProgress(progressQuery(new URL(request.url).searchParams));
+    const params = new URL(request.url).searchParams, query = progressQuery(params);
+    const data = params.get("view") === "summary" ? await getRuleContext(query) : await getProgress(query);
     if (!data) return Response.json({ error: "Rule is not available." }, { status: 404, headers });
     return Response.json(data, { headers });
   } catch (error) {

@@ -1,4 +1,4 @@
-import { accountActivityInput, getAccountActivityExportPage, getAccountActivityLines, getAccountActivitySummary } from "@/lib/reports/account-activity-server";
+import { accountActivityInput, accountActivityPageInput, getAccountActivityExportPage, getAccountActivityLines, getAccountActivitySummary } from "@/lib/reports/account-activity-server";
 import { reportUser } from "@/lib/reports/report-session";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
       }
       return Response.json(await getAccountActivityExportPage(input, page), { headers });
     }
-    const data = section === "summary" ? await getAccountActivitySummary(input) : await getAccountActivityLines(input);
+    const data = section === "summary" ? await getAccountActivitySummary(input) : await getAccountActivityLines(input, accountActivityPageInput(Object.fromEntries(params)));
     return Response.json(data, { headers });
   } catch (error) {
     if (error instanceof RangeError) return Response.json({ error: error.message }, { status: 400, headers });

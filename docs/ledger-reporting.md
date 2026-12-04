@@ -15,10 +15,17 @@ full-viewport desktop layout. The table scrolls inside its card, with fixed colu
 account labels. The dark analytics sidebar fills the remaining workspace height and scrolls
 independently. Narrow layouts stack the report and analytics; print returns to document flow.
 
-Date presets and custom periods retain GET query parameters. Column modes and Summary/Details
-are separate from the date filters and Excel/PDF actions. Account search, zero-row visibility and
-collapse controls affect the visible rows; financial totals and sidebar calculations still describe
-the selected report period.
+Date fields appear above compact presets. Presets fill the fields, and Apply updates the report and its URL. Income Statement custom periods
+allow independent start and end years, such as January 2025 through December 2026. Monthly,
+quarterly and annual views cover that complete range; prior comparisons shift the entire range
+back one year. The optional `toYear` parameter extends existing single-year URLs, and single-year
+presets reset both year fields before Apply. The picker rejects reversed ranges or more than 99 months; malformed deep links
+show an explicit message and the current year-to-date window instead of crashing or trimming dates. Column modes and Summary/Details
+are separate from the date filters and Excel/PDF actions. Account search shows only matching
+account rows, including named derived account rows, and hides section headings, subtotals,
+grand totals and full-report success summaries. Clearing search restores the complete report.
+Zero-row visibility and collapse controls retain financial totals when no search is active.
+Analytics and account-drawer context still describe the selected report period.
 
 The dark sidebar has Position and Movement tabs:
 
@@ -38,16 +45,20 @@ The dark sidebar has Position and Movement tabs:
 Clicking an account row on the Income Statement or Balance Sheet opens a
 slide-over drawer above the page. It is separate from the analytics sidebar and closes with
 Escape, its close button or a click on the dimmed backdrop; focus returns to the row. The drawer
-holds no URL state, so View/Display parameters are unaffected. Statement drawers step to the
+keeps its selected account and filters in the URL without changing View/Display parameters. Statement drawers step to the
 previous or next account in report order.
 
-The `/api/reports/account-activity` GET endpoint runs as the signed-in user. The browser requests
-`section=summary` and `section=lines` concurrently; either can render before the other. Totals use
-one batched trial-balance call for current/prior dates. Lines read account-filtered `v_ledger` in
-500-row pages, up to the existing 2,000-line cap. Each section has its own loading indicator and retry.
-The owning report caches successful sections until refresh/data or range changes; errors and
-aborted results are not cached. Summary amounts always cover every line. When the list is capped, a notice above the charts states
-that charts and line counts use only the first 2,000 lines; footer totals cover only visible lines. Ranges:
+The account context and shared `/api/reports/sidebar?kind=account` record read run as the signed-in
+user and start concurrently; either can render before the other. Context totals use one batched
+trial-balance call for current/prior dates. Lines use the invoker-only
+`get_account_activity_filtered` RPC, returning the newest 1,000 matches and full-range counts and
+offset choices in one read. Subsequent pages use a date/entry/line cursor; scrolling near the end
+loads the next page, with a keyboard-accessible Load more button and explicit retry on failure.
+Each section has its own loading indicator and retry.
+The shared private provider caches successful and pending reads for five minutes, including
+reopening after report navigation. Errors are not cached. Page keys include source, date/branch
+scope, filters and cursor. The full account context remains separate from the matching summary,
+whose count and debit/credit totals include every filtered line. Ranges:
 
 - Income Statement and General Ledger use the selected dates (`period` mode). The comparison is
   the same dates one year earlier.
@@ -56,10 +67,12 @@ that charts and line counts use only the first 2,000 lines; footer totals cover 
 
 Amounts in the drawer follow the account's normal balance (debit-normal accounts count debits as
 positive), with debits and credits shown separately. A statement can present the same account
-with a different sign, such as interest below operating income. The analytics show the monthly net and
-the offsetting-account mix. Search, month, offsetting-account and debit/credit filters apply to the
-loaded lines, and the footer totals the filtered lines. "Lines tie to the trial balance" appears
-only when the unfiltered lines add up to the trial-balance debits and credits.
+with a different sign, such as interest below operating income. Search, month, offsetting-account
+and debit/credit filters apply in the database before pagination, including source, party and
+reference searches. Filter changes reset the cursor and scroll position and ignore stale responses
+without aborting a request shared by another consumer.
+The count shows loaded matches against the full matching count. Exports still include every
+matching line, including rows not yet loaded into the drawer.
 
 All report headings use one row for the title, divider and entity description. Date filters carry
 the dates without duplicate Trial Balance or General Ledger captions. Monthly/quarterly/annual
@@ -68,9 +81,15 @@ exact as-of date inline in the compact heading. Analytics use compact, right-ali
 
 Financial links and GET filters update the URL through Next's native history integration. One
 persistent client report application selects the destination header and controls immediately,
-then fetches its financial data from `/api/reports/data`. SSR sends controls and a data indicator;
-financial page files contain metadata, not pending financial reads. Non-financial routes continue
-using the Next router. Only table/analytics panels load, and exports wait for ready data.
+then reads from its private cache or `/api/reports/data`. On a direct visit, the server layout starts
+the existing GET readers during the authenticated page request and streams their promises into
+the cache. Headers and controls do not await those promises; initial data avoids a second browser
+round trip. Financial page files contain metadata. Reconciliation, Periods and
+Maintenance use the same immediate navigation path. Reconciliation and Periods reads also share
+the private five-minute request cache, which is invalidated after a successful reconciliation or period change.
+Account and authentication pages continue using the Next router. Only table/analytics panels
+load, and exports wait for ready data. Middleware runs in Oregon alongside the database while
+retaining live session and membership checks on every protected request.
 
 View (Monthly/Quarterly/Annual/As of) and Display (Summary/Details) switches reuse loaded statement
 data. Their request keys exclude display choices. Dates and Ledger account/offset/side/search/page
@@ -88,7 +107,8 @@ Both reports and their Excel/PDF outputs show currency symbols, two decimal plac
 and parentheses for negative amounts. Missing values remain distinct from zero. General Ledger
 and Trial Balance use the same cents formatter and combine account codes/names in pills. Exports use the currently visible
 rows; print hides the navigation, filters, view controls and analytics sidebar.
-Excel discloses hidden detail rows while retaining complete financial totals. Labels wrap, text
+Excel follows the same visible rows: account searches omit report totals and full-report success
+summaries; zero-row or collapse filters disclose hidden detail while retaining financial totals. Labels wrap, text
 stays literal, and invalid XML control characters are removed. PDF uses the native print dialog;
 compact landscape table padding preserves room for monthly columns and repeated headers.
 
@@ -113,6 +133,8 @@ above their controls. Cold financial navigation needs no server route/RSC reques
 the active data key if that key is missing from the private cache.
 General Ledger's date/account filters share one desktop row; quick dates are inside its period picker.
 Account dropdown choices read `accounts` metadata without calculating a cumulative trial balance.
+Ledger totals and account/category choices share a single parallel read, separately from rows.
+Its cache key excludes page number, so changing pages fetches only the next row page.
 The header uses the tightly cropped 250 x 78 official site logo at 2x display density.
 
 `vercel.json` places server functions in `pdx1`, matching the database's Oregon (`us-west-2`) region.
@@ -218,8 +240,8 @@ lines and Posting information. Entry details contains source system, source tabl
 and transaction type. Posting information contains rule, created/posted timestamps and journal ID.
 Event/user labels and separators between sections are hidden. The header divider and table
 borders remain visible. The line table shows only Account, Debit, Credit and an icon source link. Detailed line reference
-fields remain in the read data but are hidden in this view. The journal drawer inherits the same
-640px responsive width as the statement account drawer.
+fields remain in the read data but are hidden in this view. The journal drawer uses the shared
+record detail width. See [sidebar widths and controls](sidebar-records.md).
 Long cells clamp to two visible lines with full values retained in text/tooltips. The selected
 line stays highlighted; normal balanced entries have no extra balance caption. Only a real totals
 mismatch shows a warning. Vertical scrolling over the table chains to the drawer; horizontal

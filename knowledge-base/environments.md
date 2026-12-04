@@ -53,7 +53,8 @@ See [Supabase session limits](https://supabase.com/docs/guides/auth/sessions).
 Develop has its own Auth users and sessions. The branch began with no Auth users; production
 passwords and sessions were not copied. Existing five finance app memberships were copied, but
 an Auth account must exist separately before localhost sign-in can work. Its reference account,
-selector and rule catalogs were aligned with production; journals remain empty.
+selector and rule catalogs were aligned with production. Develop contains a limited set of journal
+samples for report review and synthetic requests under Maintenance > Periods > Pending review.
 
 Do not add production `AIRTABLE_PAT` or `LEDGER_WEBHOOK_SECRET` to develop Edge secrets.
 Develop currently has no custom Edge secrets and rejects sync with 503 before reading/writing FIN.

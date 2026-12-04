@@ -55,8 +55,10 @@ context. No server/service secret is used by report clients.
 ## Rendering and requests
 
 The report layout owns one persistent client application. Financial page files provide metadata
-and return null. Initial rendering supplies headers, controls and a loading indicator; financial
-rows are fetched separately. Financial links use Next's patched native history so the URL and
+and return null. Middleware forwards the actual request path, overwriting any inbound value.
+The layout starts the existing authenticated GET readers and streams their promises into the
+private provider cache alongside the headers and controls. Initial data needs no second browser
+request. Later uncached reads use the JSON APIs. Financial links use Next's patched native history so the URL and
 destination controls change without waiting for report data. Other routes use the Next router.
 
 | Endpoint | Read |
@@ -78,12 +80,14 @@ commits on Enter or blur. Account-choice metadata loads independently of Ledger 
 
 The `/reconciliation` overview shows eligible bank and card accounts with their most recent
 completed statement, current posted ledger balance, and the count and net amount of posted items
-still unreconciled. The outstanding totals start at the first completed statement's start date, or
+still unreconciled. Cash - Fidelity (112.200) and Credit Card Payable (231.100) are excluded from
+the accounts table and history filter; their ledger data and saved statements remain available.
+The outstanding totals start at the first completed statement's start date, or
 include all posted history if the account has no completed statement. Draft selections stay in the
 totals until completion. Completed history is sorted by completion
 date, filterable by account, and opens a drawer with the saved cleared transaction snapshots.
 Historical payment-date runs label the source of their calculated balances. Their bank statement
-comparison remains pending. The initial overview renders with the page. Overview refreshes and
+comparison remains pending. The overview header renders immediately and its data uses the shared private request cache. Overview refreshes and
 draft loads each use one authenticated read. History filters reuse the loaded history when it fits on one page; larger histories page separately
 from the account balances. Balance summaries read posted lines and cleared IDs in sets.
 
@@ -107,17 +111,23 @@ The report header uses the shared navy with light navigation, refresh and accoun
 active-route underline sits below the link text. The header's white transparent logo preserves the
 official mark's alpha exactly; exports retain the original dark logo for white pages.
 
-- Income Statement uses selected full months and monthly, quarterly or annual columns. It includes
+- Income Statement uses selected full months across start and end years, with monthly, quarterly
+  or annual columns. `year`/`from` and optional `toYear`/`to` preserve the range in URLs, data-cache
+  keys and account drawers. Each year has separate period keys and headings; comparisons shift
+  the entire selected range back one year. Ranges allow up to 99 months within one batched read. It includes
   revenue, COGS, gross profit, operating groups, net other income/expense, taxes and net income.
 - Balance Sheet uses cumulative snapshots and classified asset/liability blocks. Each column has
   its own prior-year earnings baseline. Annual columns are snapshots, never summed.
-- Trial Balance preserves all-account totals while filtering visible account rows.
+- Account search on Income Statement, Balance Sheet and Trial Balance shows matching account
+  rows without section/subtotal/grand-total rows or full-report success summaries. Clearing the
+  search restores them. Statement exports use the same visible rows. Other display filters keep
+  their existing totals; Trial Balance account-type filtering alone preserves all-account totals.
 - General Ledger uses 100 lines per page and one lookahead, sorted by date, entry and line number.
   `filter_ledger` applies global search, account/offset, side, account type, T-Chart rule and inclusive
   line-amount limits before pagination. The thin footer shows the displayed range and the full
-  matching line count. `count_ledger` runs independently with the same filters; its private client
-  cache key excludes page number. Search includes journal entry numbers. Account/category metadata
-  loads independently; the Filters menu owns transaction category and minimum/maximum amounts.
+  matching line count. `count_ledger` and account/category choices share one request independently
+  of the row page; its private client cache key excludes page number. The three database reads
+  run in parallel. Search includes journal entry numbers. The Filters menu owns transaction category and minimum/maximum amounts.
   URLs and pagination preserve every active scope. Split offsets render one account pill per line
   using the returned offset codes and existing account catalog, without another data request.
   Account names stay on one line with ellipsis and a full-name hover title.
@@ -134,11 +144,20 @@ viewport; narrow layouts wrap/stack and print expands tables into document flow.
 The statement analytics sidebar collapses to a thin rail using its top left-border toggle. The
 table takes the freed width; expanding restores the selected Position or Movement tab.
 
-Statement accounts open account activity: summary/lines start in parallel, with independent errors
-and an owning-report cache. The drawer shows compact totals followed by searchable journal lines,
-with Month, Offsetting account and Entry side dropdowns, without account activity charts.
-Lines are capped at 2,000 and disclose truncation; totals cover the
-whole range. Ledger rows instead open the complete journal entry, unaffected by report filters.
+All record drawers share `useSidebarRecords`, filter controls, matching summaries and loading states.
+Account, rule journals/attempts, journal lines, completed statements, payment groups and review
+postings use `/api/reports/sidebar`. Each loads up to 1,000 records and a stable next cursor, then
+appends when scrolling near the end. A Load more button supports keyboard use; failures retain
+the rows already shown. Search commits on Enter or blur. Every filter applies to the full source
+before paging. Matched counts and amounts cover all matching records, independently of loaded rows.
+Full account balances, journal balancing and saved statement differences remain separate context.
+
+The existing private provider caches in-flight and successful reads for five minutes, bounded to
+32 ready keys. Keys include source identity, date/branch scope, filters and cursor. Refresh,
+mutations, sign-out and identity changes invalidate it. Closing one drawer does not abort a shared
+read, and stale results cannot append after scope changes. New posts ahead of the cursor appear
+after refresh. Large ledger/rule sources filter in SQL; complete saved snapshots and proposed
+postings filter on the server without reconstructing historical data from the live ledger.
 The account drawer uses about three quarters of the viewport. Journals use up to 768px.
 Both share modal focus and dismissal behavior.
 
@@ -177,14 +196,16 @@ show every line in the journal. Branch choices are static and require no metadat
 Statements keep the analytics tab and collapsed state in the URL. They use `detailAccount` and the account drawer's `detailQuery`, `detailMonth`,
 `detailOffset` and `detailSide` parameters. General Ledger uses `entry` and optional
 `line`. Periods uses `entry`, `review` or `periodAction` with the corresponding month and
-request identifiers. Maintenance Progress uses `rule` and optional journal page, activity tab
+request identifiers. All record drawers share `detailQuery`, `detailMonth`, `detailLineAccount`,
+`detailOffset`, `detailSide` and `detailOutcome` for relevant filters. Cursors stay out of shareable
+URLs. Maintenance Progress uses `rule` and the activity tab
 and date range. Opening a drawer adds a history entry. The URL can restore its detail view
 after reload or navigation.
 
-**Export Current View** writes the existing drawer data to an Excel workbook. Account export
-fetches the full account range when the displayed list is capped, then applies the active filters.
-The workbook lists those filters and totals every matching row. Journal exports use the selected
-journal's lines. Maintenance exports use the selected activity tab and journal page. Each
+**Export Current View** walks the same filtered cursor pages to completion, including matches not
+yet loaded onscreen. It rejects duplicate or changing results and stops delivery after close or
+scope changes. The workbook lists the filters and totals matching rows. Maintenance exports use
+the selected activity tab rather than a limited journal page or latest-attempt sample. Each
 export has fixed columns. Empty fields remain blank. Journal rows use short Airtable and Ledger
 hyperlinks, with Ledger links pointing to the environment the export came from. Titles and filter
 context span the table, and the export uses wrapped text, native date cells and styled totals.

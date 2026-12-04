@@ -8,7 +8,7 @@ const React = require('react');
 test('Menus dismiss on outside pointer or focus, preserve nested interactions and release listeners', () => {
   const previousDocument = global.document, listeners = new Map(), cleanups = [];
   let focused = 0;
-  const inside = {}, nestedPopup = {}, outside = {};
+  const inside = {}, nestedPopup = {}, outside = { contains: () => false };
   const menu = { open: true, contains: target => target === inside || target === nestedPopup, querySelector: () => ({ focus() { focused++; } }) };
   global.document = {
     addEventListener: (name, handler, capture) => listeners.set(name, { handler, capture }),
@@ -33,9 +33,15 @@ test('Menus dismiss on outside pointer or focus, preserve nested interactions an
         listeners.get(name).handler({ target });
         assert.equal(menu.open, true, `${name} inside keeps menu open`);
       }
-      listeners.get(name).handler({ target: outside });
+      listeners.get(name).handler({ type: name, target: outside });
       assert.equal(menu.open, false, `${name} outside closes menu`);
     }
+    const reportContainer = { contains: node => node === menu };
+    menu.open = true;
+    listeners.get('focusin').handler({ type: 'focusin', target: reportContainer });
+    assert.equal(menu.open, true, 'focus on the surrounding report after an inside click keeps the menu open');
+    listeners.get('pointerdown').handler({ type: 'pointerdown', target: reportContainer });
+    assert.equal(menu.open, false, 'an actual click on the surrounding report still dismisses');
     let prevented = 0, stopped = 0;
     tree.props.onKeyDown({ key: 'Escape', currentTarget: menu, preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
     assert.equal(menu.open, false);

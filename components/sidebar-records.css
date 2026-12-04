@@ -1,0 +1,16 @@
+.sidebar-record-filter-root { position: sticky; top: 0; z-index: 4; background: var(--surface); }
+.sidebar-record-filters.filter-control-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); align-items: end; gap: 8px; margin: 0; padding: 10px 20px; border-width: 0 0 1px; border-radius: 0; background: var(--surface); }
+.sidebar-record-filters .filter-search-field { min-width: 0; max-width: none; }
+.sidebar-record-filters .searchable-select { min-width: 0; }
+.sidebar-record-filters > .btn { min-height: 32px; white-space: nowrap; }
+.sidebar-record-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; padding: 10px 20px; background: var(--surface-2); border-bottom: 1px solid var(--rule); }
+.sidebar-record-summary > div { min-width: 0; padding: 7px 9px; border: 1px solid var(--rule); border-radius: var(--panel-radius); background: var(--surface); }
+.sidebar-record-summary span { display: block; color: var(--ink-2); font-size: 11px; line-height: 14px; }
+.sidebar-record-summary strong { display: block; margin-top: 3px; color: var(--navy); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-record-status { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 20px; color: var(--ink-2); font-size: 12px; }
+.sidebar-record-more { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 20px 20px; }
+.sidebar-record-more p { margin: 0; color: var(--ink-2); font-size: 12px; }
+.sidebar-context-label { margin: 0 0 6px; color: var(--ink-2); font-size: 11px; line-height: 14px; }
+.sidebar-record-scroll { max-height: 60vh; min-height: 0; overflow: auto; overscroll-behavior-x: contain; overscroll-behavior-y: auto; }
+.account-drawer .drill-table th, .sidebar-record-scroll thead th { position: sticky; top: var(--sidebar-filter-height, 0px); z-index: 3; background: var(--surface-2); }
+@media (max-width: 520px) { .sidebar-record-filters.filter-control-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 16px; } .sidebar-record-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 16px; } }

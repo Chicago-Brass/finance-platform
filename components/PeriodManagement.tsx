@@ -6,17 +6,21 @@ import { todayChicago } from "@/lib/dates";
 import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
 import { formatReportAmount } from "@/lib/format";
-import { useReportQuery, useReportRefresh, useReportRevision } from "./ReportData";
+import { useReportQuery, useReportRead, useReportRefresh, useReportRevision } from "./ReportData";
 import { SearchableSelect } from "./SearchableSelect";
 import { FilterBar, FilterField } from "./FilterControls";
 import { DismissibleMenu } from "./DismissibleMenu";
 import { CalendarMark } from "./ReportViewControls";
-import { periodGroups, periodPresets, periodRange, type PeriodGrouping, type PeriodOverview, type PeriodRange } from "@/lib/periods/ranges";
+import { initialPeriod, periodDataRequest, periodMonthParam, periodGroups, periodPresets, periodRange, type PeriodGrouping, type PeriodOverview, type PeriodRange } from "@/lib/periods/ranges";
 import { ledgerEntryParam } from "./ledger-table-utils";
 import { useDrawerUrl } from "./useDrawerUrl";
 import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import type { JournalEntry } from "@/lib/reports/journal-entry";
-import { exportJournalEntry, JournalEntryDrawer, JournalEntryDetails } from "./JournalEntryDrawer";
+import { JournalEntryDrawer, JournalEntryDetails, JournalSidebarRecords } from "./JournalEntryDrawer";
+import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
+import type { ReviewSidebarRecord } from "@/lib/reports/sidebar-bounded-server";
+import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
+import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
 import "./period-management.css";
 
 type Period = PeriodOverview & {
@@ -105,32 +109,6 @@ type Action = {
   month?: string;
   postingDate?: string;
 };
-const periodMonthParam = (value: string | null) => value && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(value) ? value : undefined;
-function reviewAccount(ref: Posting["debitAccount"], accounts: ReviewDetails["accounts"]) {
-  const code = ref.number === "0747" ? "112.300" : ref.number;
-  const account = accounts.find(value => (ref.recordId && value.airtable_record_id === ref.recordId) || value.code === code);
-  return account ? `${account.code} ${account.name}` : ref.number || ref.recordId;
-}
-
-function exportReview(details: ReviewDetails) {
-  const item = details.item;
-  const source = item.payload.source?.recordName || item.payload.paymentName || item.source_record_id;
-  const context = [source, item.accounting_date, titleCase(item.status)];
-  const currency = { width: 16, currency: true };
-  if (item.kind === "reversal") {
-    downloadTableExcel("Review reversal", context, [
-      { label: "Original journal", width: 40 }, { label: "Account", width: 35, wrap: true },
-      { label: "Debit", ...currency }, { label: "Credit", ...currency },
-    ], details.lines.map(line => [line.entry_id, line.account_code, Number(line.credit), Number(line.debit)]));
-  } else {
-    downloadTableExcel("Review journal entries", context, [
-      { label: "Rule", width: 16 }, { label: "Debit account", width: 35, wrap: true }, { label: "Credit account", width: 35, wrap: true }, { label: "Amount", ...currency },
-    ], item.payload.categories?.flatMap(category => category.postings.map(posting => [
-      category.ruleCode, reviewAccount(posting.debitAccount, details.accounts), reviewAccount(posting.creditAccount, details.accounts), Number(posting.amount),
-    ])) ?? []);
-  }
-}
-
 const requestParam = (value: string | null) => value && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : undefined;
 
 const monthLabel = (month: string) =>
@@ -219,23 +197,22 @@ function ReviewJournalPreview({ journals }: { journals: ReviewJournal[] }) {
   return <section className="period-review-entry" aria-label="Saved journal entries">
     <h3>Journal entries</h3>
     <div className="period-review-journals" role="group" aria-label="Select a journal">
-      <DrawerExportButton disabled={query.pending || !query.data} onClick={() => query.data && exportJournalEntry(query.data)} />
       {entries.map(entry => <button key={entry.id} type="button" className="btn btn-quiet" aria-pressed={active === entry.entry_number}
         onClick={() => setActive(entry.entry_number)}>Entry #{entry.entry_number}</button>)}
     </div>
     {active && (query.pending ? <p role="status">Loading journal lines...</p> : query.error || !query.data
       ? <p role="alert">Journal entry could not be loaded. <button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></p>
-      : <JournalEntryDetails entry={query.data} />)}
+      : <JournalEntryDetails entry={query.data} recordList={<JournalSidebarRecords entry={query.data} />} />)}
     {journals.filter(journal => journal.status === "rejected").map(journal => <p key={journal.id}>Entry #{journal.entry_number} was rejected.</p>)}
   </section>;
 }
 
 export function PeriodManagement() {
   const { params, update } = useDrawerUrl();
-  const today = todayChicago(), initial = periodMonthParam(params.get("periodMonth")) ?? today.slice(0, 7) + "-01";
-  const [range, setRange] = useState<PeriodRange>({from: initial.slice(0, 4) + "-01-01", to: initial.slice(0, 4) + "-12-31"});
+  const today = todayChicago(), initial = initialPeriod(params, today);
+  const [range, setRange] = useState<PeriodRange>(initial.range);
   const [grouping, setGrouping] = useState<PeriodGrouping>("month");
-  const [month, setMonth] = useState(initial),
+  const [month, setMonth] = useState(initial.month),
     [tab, setTab] = useState(params.has("review") ? "pending" : "posted"),
     [page, setPage] = useState(1),
     [reviewFilter, setReviewFilter] = useState("pending"),
@@ -269,6 +246,7 @@ export function PeriodManagement() {
   };
   useEffect(() => { setReason(""); setDefer(false); }, [actionType, actionMonth, requestId, selected]);
   const refreshReports = useReportRefresh();
+  const read = useReportRead();
   const revision = useReportRevision();
   const selectedMonthButton = useRef<HTMLButtonElement>(null);
   const groups = useMemo(() => periodGroups(range, grouping, overview?.periods), [range, grouping, overview?.periods]);
@@ -278,15 +256,7 @@ export function PeriodManagement() {
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    fetch(
-      `/api/periods?${new URLSearchParams({ from: group.from, to: group.to, overviewFrom: range.from, overviewTo: range.to, tab, page: String(page), status: reviewFilter })}`,
-      { signal: controller.signal, cache: "no-store" },
-    )
-      .then(async (r) => {
-        const body = await r.json();
-        if (!r.ok) throw Error(body.error);
-        return body as Data;
-      })
+    read<Data>(periodDataRequest(group, range, tab, page, reviewFilter))
       .then((body) => {
         if (!controller.signal.aborted) { setData(body); setOverview({periods: body.periods, canManage: body.canManage}); }
       })
@@ -297,21 +267,13 @@ export function PeriodManagement() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [group.from, group.to, range.from, range.to, tab, page, reviewFilter, version, revision]);
+  }, [group.from, group.to, range.from, range.to, tab, page, reviewFilter, version, revision, read]);
   useEffect(() => {
     setDetails(null);
     setDetailError("");
     if (!selected) return;
     const controller = new AbortController();
-    fetch(
-      `/api/periods?${new URLSearchParams({ month, requestId: selected })}`,
-      { signal: controller.signal, cache: "no-store" },
-    )
-      .then(async (r) => {
-        const body = await r.json();
-        if (!r.ok) throw Error(body.error);
-        return body;
-      })
+    read<ReviewDetails>(`/api/periods?${new URLSearchParams({ month, requestId: selected })}`)
       .then((body) => {
         if (!controller.signal.aborted) setDetails(body);
       })
@@ -319,7 +281,7 @@ export function PeriodManagement() {
         if (!controller.signal.aborted) setDetailError(e.message);
       });
     return () => controller.abort();
-  }, [selected, month, version]);
+  }, [selected, month, version, revision, read]);
   const period = overview?.periods.find((p) => p.period_month === month);
   const monthly = grouping === "month";
   const changeRange = (value: PeriodRange) => {
@@ -723,8 +685,6 @@ export function PeriodManagement() {
               <p className="drill-eyebrow">Period exception</p>
               <h2 id="review-title">Review journal entries</h2>
             </div>
-            {details?.item.id === selected && !details.item.journals?.length &&
-              <DrawerExportButton onClick={() => exportReview(details)} />}
             <button
               data-drawer-close
               className="drill-icon-button"
@@ -783,62 +743,8 @@ export function PeriodManagement() {
                   <dd>{details.item.event_type}</dd>
                 </dl>
                 {!!details.item.journals?.length && <ReviewJournalPreview key={details.item.id} journals={details.item.journals} />}
-                {!details.item.journals?.length && details.item.payload.categories?.map((category, i) => (
-                  <section key={i}>
-                    <h3>
-                      {category.ruleCode}
-                      {category.entryKey ? ` / ${category.entryKey}` : ""}
-                    </h3>
-                    <p>{category.transactionType}</p>
-                    <table className="period-table">
-                      <thead>
-                        <tr>
-                          <th>Debit account</th>
-                          <th>Credit account</th>
-                          <th>Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {category.postings.map((posting, j) => {
-                          return (
-                            <tr key={j}>
-                              <td>{reviewAccount(posting.debitAccount, details.accounts)}</td>
-                              <td>{reviewAccount(posting.creditAccount, details.accounts)}</td>
-                              <td>
-                                {formatReportAmount(Number(posting.amount))}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </section>
-                ))}
-                {details.item.kind === "reversal" && !details.item.journals?.length && (
-                  <>
-                    <h3>Reversal lines</h3>
-                    <table className="period-table">
-                      <thead>
-                        <tr>
-                          <th>Original journal</th>
-                          <th>Account</th>
-                          <th>Debit</th>
-                          <th>Credit</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {details.lines.map((line, i) => (
-                          <tr key={i}>
-                            <td>{line.entry_id}</td>
-                            <td>{line.account_code}</td>
-                            <td>{formatReportAmount(Number(line.credit))}</td>
-                            <td>{formatReportAmount(Number(line.debit))}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </>
-                )}
+                {!details.item.journals?.length && <ReviewPostingRecords key={details.item.id} requestId={details.item.id}
+                  periodMonth={details.item.accounting_date.slice(0, 7) + "-01"} />}
                 {details.item.last_error && (
                   <p role="alert">{details.item.last_error}</p>
                 )}
@@ -862,6 +768,7 @@ export function PeriodManagement() {
         <DetailDrawer
           titleId="period-action-title"
           descriptionId="period-action-month"
+          resize={false}
           onClose={() => !busy && setAction(null)}
         >
           <header className="drill-header">
@@ -934,4 +841,27 @@ export function PeriodManagement() {
       )}
     </article>
   );
+}
+
+const reviewRecordId = (record: ReviewSidebarRecord) => record.id;
+function ReviewPostingRecords({ requestId, periodMonth }: { requestId: string; periodMonth: string }) {
+  const { filters, setFilters } = useSidebarFilters();
+  const list = useSidebarRecords<ReviewSidebarRecord>({ url: appendSidebarFilters(`/api/reports/sidebar?${new URLSearchParams({ kind: "review", requestId, periodMonth })}`, filters), getId: reviewRecordId });
+  return <section aria-label="Proposed journal records">
+    <h3>Proposed journal records</h3>
+    <DrawerExportButton disabled={list.pending || list.error || list.exporting} exporting={list.exporting} onClick={() => {
+      void list.exportRecords(records => downloadTableExcel("Review journal entries", [periodMonth],
+        [{ label: "Rule", width: 16 }, { label: "Account", width: 36 }, { label: "Debit", width: 16, currency: true }, { label: "Credit", width: 16, currency: true }, { label: "Description", width: 45 }, { label: "Original journal", width: 36 }],
+        records.map(record => [record.rule, `${record.accountCode} ${record.accountName}`, record.debit / 100, record.credit / 100, record.description, record.entryId])));
+    }} />
+    <div ref={list.scrollRef} className="sidebar-record-scroll" tabIndex={0}>
+      <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showAccount />
+      {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
+      {!!list.records.length && <table className="period-table period-review-records"><thead><tr><th>Rule</th><th>Account</th><th className="period-review-money">Debit</th><th className="period-review-money">Credit</th><th>Description</th></tr></thead>
+        <tbody>{list.records.map(record => <tr key={record.id}><td>{record.rule}</td><td>{record.accountCode} {record.accountName}</td>
+          <td className="period-review-money">{formatReportAmount(record.debit / 100)}</td><td className="period-review-money">{formatReportAmount(record.credit / 100)}</td><td>{record.description}{record.entryId && <small>{record.entryId}</small>}</td></tr>)}</tbody>
+      </table>}
+      <SidebarRecordsFooter state={list} />
+    </div>
+  </section>;
 }

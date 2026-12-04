@@ -5,13 +5,8 @@ const ts = require('typescript');
 const React = require('react');
 
 function sidebar() {
-  const values = [];
-  let cursor = 0;
-  const hooks = { ...React, useId: () => 'analytics', useRef: () => ({ current: [] }), useState(initial) {
-    const index = cursor++;
-    if (!(index in values)) values[index] = initial;
-    return [values[index], value => { values[index] = value; }];
-  } };
+  const params = new URLSearchParams();
+  const hooks = { ...React, useId: () => 'analytics', useRef: () => ({ current: [] }) };
   const module = { exports: {} };
   const source = fs.readFileSync(`${__dirname}/ReportAnalytics.tsx`, 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
@@ -20,9 +15,18 @@ function sidebar() {
     if (name.endsWith('.css')) return {};
     if (name === '@/lib/format') return { formatReportAmount: String };
     if (name === './ReportIcons') return { ReportIcon: () => null };
+    if (name === './SidebarResizeHandle') return { SidebarResizeHandle: () => null };
+    if (name === './useDrawerUrl') return {
+      useDrawerUrl: () => ({ params, update: values => {
+        for (const [key, value] of Object.entries(values)) {
+          if (value === null) params.delete(key);
+          else params.set(key, value);
+        }
+      } }),
+    };
     return require(name);
   }, module, module.exports);
-  return analytics => { cursor = 0; return module.exports.ReportAnalytics({ analytics }); };
+  return analytics => module.exports.ReportAnalytics({ analytics });
 }
 
 function find(node, predicate) {
@@ -42,6 +46,7 @@ for (const kind of ['income', 'balance']) test(`${kind} analytics collapse hides
   assert.equal(toggle().props['aria-expanded'], true);
   assert.equal(toggle().props['aria-label'], 'Hide analytics');
   assert.equal(toggle().props.type, 'button');
+  assert.equal(find(tree, node => node.props.group === 'analytics').props.controls, tree.props.id);
   assert.equal(toggle().props['aria-controls'], find(tree, node => node.props.className === 'analytics-content').props.id);
   find(tree, node => node.props.role === 'tab' && node.props.children === 'Movement').props.onClick();
   tree = render(data);
@@ -51,10 +56,12 @@ for (const kind of ['income', 'balance']) test(`${kind} analytics collapse hides
   assert.equal(toggle().props['aria-expanded'], false);
   assert.equal(toggle().props['aria-label'], 'Expand analytics');
   assert.equal(find(tree, node => node.props.className === 'analytics-content').props.hidden, true);
+  assert.equal(find(tree, node => node.props.group === 'analytics'), undefined);
   toggle().props.onClick();
   tree = render(data);
   assert.doesNotMatch(tree.props.className, /is-collapsed/);
   assert.equal(find(tree, node => node.props.className === 'analytics-content').props.hidden, false);
+  assert.ok(find(tree, node => node.props.group === 'analytics'));
   assert.equal(find(tree, node => node.props.role === 'tab' && node.props.children === 'Movement').props['aria-selected'], true);
 });
 

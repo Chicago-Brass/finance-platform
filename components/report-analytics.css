@@ -10,7 +10,9 @@
   color: white; background: var(--navy); border: 1px solid #54728d; border-radius: 50%; cursor: pointer;
 }
 .report-analytics .analytics-toggle:hover { background: #234563; }
-.report-analytics .analytics-toggle:focus-visible { outline: 2px solid var(--steel); outline-offset: 3px; }
+.report-analytics .analytics-toggle:focus-visible {
+  border-color: var(--control-focus-on-dark); box-shadow: inset 0 0 0 1px var(--control-focus-on-dark); outline: 0;
+}
 .report-analytics.is-collapsed { border-radius: 2px; }
 .report-analytics.is-collapsed .analytics-toggle svg { transform: rotate(180deg); }
 .report-analytics .analytics-panel:not([hidden]) {
@@ -26,7 +28,8 @@
   font: inherit; font-size: 12px; cursor: pointer;
 }
 .report-analytics .analytics-tabs button[aria-selected="true"] { color: var(--navy); background: white; font-weight: 600; }
-.report-analytics .analytics-tabs button:focus-visible { outline-color: white; }
+.report-analytics .analytics-tabs button:focus-visible { outline-color: var(--control-focus-on-dark); outline-offset: -2px; }
+.report-analytics .analytics-tabs button[aria-selected="true"]:focus-visible { outline-color: var(--control-focus-color); }
 .report-analytics .analytics-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin-bottom: 8px; }
 .report-analytics .analytics-heading h2 { margin: 0; color: white; font-size: 14px; line-height: 19px; font-weight: 600; }
 .report-analytics .analytics-heading p { flex: 1; min-width: 110px; margin: 0; text-align: right; }

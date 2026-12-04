@@ -20,6 +20,14 @@ function load(file) {
 const view = load(path.join(__dirname, 'ReportView.tsx'));
 const analytics = load(path.join(__dirname, 'ReportAnalytics.tsx'));
 const drawer = load(path.join(__dirname, 'AccountDrawer.tsx'));
+const emptySidebarFilters = { query: '', month: '', account: '', offset: '', side: 'all', outcome: 'all' };
+const pendingSidebar = { records: [], total: 0, next: null, summary: {}, options: { months: [] }, pending: true, error: false, loadingMore: false, moreError: false,
+  scrollRef: { current: null }, sentinelRef: { current: null }, loadMore: async () => {}, retry() {}, exportAll: async () => [] };
+load(path.join(__dirname, 'ReportData.tsx')).useReportQuery = () => ({ data: undefined, pending: true, error: false, retry() {} });
+const sidebarHooks = load(path.join(__dirname, 'useSidebarRecords.ts'));
+sidebarHooks.useSidebarFilters = () => ({ filters: emptySidebarFilters, setFilters() {}, filtered: false });
+sidebarHooks.useSidebarRecords = () => pendingSidebar;
+
 load(path.join(__dirname, 'ReportNavigation.tsx')).useReportNavigate = () => () => {};
 const workspace = load(path.join(__dirname, 'StatementWorkspace.tsx'));
 const display = patch => ({ query: '', hideZero: false, collapsed: new Set(), setQuery() {}, setHideZero() {}, setCollapsed() {}, ...patch });
@@ -36,12 +44,13 @@ const lines = [
 test('Account drawer opens its header immediately with separate loading areas and no false zero amounts', () => {
   const markup = renderToStaticMarkup(React.createElement(drawer.AccountDrawer, {
     target: { code: '112.100', label: 'Operating bank' }, range: { mode: 'period', from: '2026-01-01', to: '2026-11-05' },
-    cache: new Map(), onSelect: () => {}, onClose: () => {},
+    onSelect: () => {}, onClose: () => {},
   }));
   assert.match(markup, /Operating bank/);
   assert.match(markup, /Loading account totals/);
-  assert.match(markup, /Loading ledger lines/);
-  assert.match(markup, /aria-label="Account summary"[^>]*aria-busy="true"/);
+  assert.match(markup, /Loading records/);
+  assert.match(markup, /Filter sidebar records/);
+  assert.match(markup, /aria-label="Full account period summary"[^>]*aria-busy="true"/);
   assert.doesNotMatch(markup, /No posted lines|\$0\.00/);
 });
 
@@ -53,8 +62,60 @@ test('Account filters preserve derived totals, missing values and nonzero period
   assert.equal(filtered.at(-1), lines.at(-1));
   assert.deepEqual(filtered.at(-1).values, {a:-37.34,b:-30});
   const codeMatch = view.filterReportLines(lines, ' 004.006 ', false);
-  assert.deepEqual(codeMatch.filter(item => item.accountCode).map(item => item.id), ['Returns']);
-  assert.ok(codeMatch.some(item => item.id === 'Revenue total'));
+  assert.deepEqual(codeMatch.map(item => item.id), ['Returns']);
+});
+
+test('Account search returns only matching rows, including derived account labels, and clearing restores the report', () => {
+  const source = [...lines, line('Illinois Sales Tax Expense', 'account', 1, {a:0,b:0})];
+  const original = structuredClone(source);
+  for (const [query, hideZero, expected] of [
+    ['  rEtUrNs  ', false, ['Returns']], ['004.006', false, ['Returns']],
+    ['Zero', false, ['Zero']], ['Zero', true, []], ['Unavailable', true, ['Unavailable']],
+    ['Illinois', false, ['Illinois Sales Tax Expense']], ['Illinois', true, []],
+    ['Revenue', false, []], ['no such account', false, []],
+  ]) {
+    assert.deepEqual(view.filterReportLines(source, query, hideZero).map(item => item.id), expected);
+  }
+  assert.deepEqual(view.filterReportLines(source, '   ', false), source);
+  assert.deepEqual(view.filterReportLines(source, '', false), source);
+  assert.deepEqual(source, original, 'display searches never change source amounts or rows');
+  const summary = source.map(({accountCode, ...row}) => row);
+  assert.deepEqual(view.filterReportLines(summary, 'Returns', false), summary, 'disabled Summary search ignores retained Details text');
+});
+
+test('Income Statement and Balance Sheet searches hide headings, all totals and full-report success summaries', () => {
+  for (const title of ['Income Statement', 'Balance Sheet']) {
+    const report = { title, columns: [{key:'a',label:'2026',kind:'amount'}], lines, checks: [{ok:true,label:'Gross margin',detail:'All accounts'}] };
+    const markup = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: display({query:'Returns',collapsed:'all'}) }));
+    assert.match(markup, /data-account="004.006"/);
+    assert.doesNotMatch(markup, /row-section|row-subtotal|row-total|row-grandTotal|Gross margin|Totals include all accounts/);
+    assert.match(markup, /1 matching account\. Only matching account rows are shown and exported/);
+    const empty = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: display({query:'Revenue'}) }));
+    assert.match(empty, /No accounts match the display filters\./);
+    assert.doesNotMatch(empty, /Financial totals remain|data-account=|row-grandTotal/);
+    const restored = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: display() }));
+    assert.match(restored, /row-section/);
+    assert.match(restored, /row-grandTotal/);
+    assert.match(restored, /Gross margin/);
+  }
+  const report = {title:'Income Statement',columns:[],checks:[],lines:[...lines,line('Illinois Sales Tax Expense','account',1,{a:1})]};
+  const derived = renderToStaticMarkup(React.createElement(view.ReportView,{report,display:display({query:'Illinois'})}));
+  assert.match(derived,/Illinois Sales Tax Expense/);
+  assert.match(derived,/1 matching account\./);
+  assert.doesNotMatch(derived,/No accounts match/);
+});
+
+test('Summary leaves all groups visible without disclosure controls or inherited Details collapse state', () => {
+  const report = { title: 'Income Statement (summary)', columns: [], checks: [], lines: [
+    line('Operating expenses', 'section', 0),
+    line('t-personnel', 'account', 1, {a: 25}),
+    line('Total operating expenses', 'subtotal', 0, {a: 25}),
+  ] };
+  const summaryDisplay = display({ summary: true, collapsed: 'all' });
+  const markup = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: summaryDisplay }));
+  assert.doesNotMatch(markup, /row-toggle|row-caret/);
+  assert.match(markup, /row-summary-group/);
+  assert.deepEqual(view.reportRows(report, summaryDisplay), report.lines);
 });
 
 test('Collapse hides descendants but retains same-level financial totals', () => {
@@ -164,7 +225,9 @@ test('Statement column headings keep each period and year together in one header
 
 test('Display rows and exported rows use the same account filters and collapse state', () => {
   const report = { lines };
-  assert.deepEqual(view.reportRows(report, display({ query: '004.006' })).filter(line => line.accountCode).map(line => line.id), ['Returns']);
+  assert.deepEqual(view.reportRows(report, display({ query: '004.006', collapsed:'all' })).map(line => line.id), ['Returns']);
+  assert.deepEqual(view.reportRows(report, display({ query: 'Salary', collapsed:new Set(['Operating expenses','Personnel']) })).map(line => line.id), ['Salary']);
+  assert.deepEqual(view.reportRows(report, display()), lines);
   const collapsed = view.reportRows(report, display({ collapsed: 'all' }));
   assert.deepEqual(collapsed.map(line => line.id), ['Revenue', 'Revenue total', 'Operating expenses', 'Net income']);
   assert.equal(collapsed.at(-1).values.a, -37.34);
@@ -174,18 +237,18 @@ test('Statement account rows open their drawer from amount cells and keep the ac
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname,'ReportView.tsx'),'utf8'), {
     compilerOptions: {module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
   }).outputText;
-  let selected = null;
+  let selected = null, urlPatch;
   const hooks = {...React,useMemo:fn=>fn()};
-  const drawerUrl = {useDrawerUrl:()=>({params:new URLSearchParams(selected ? {detailAccount:selected} : {}),update:value=>{selected=value.detailAccount??null;}})};
+  const drawerUrl = {useDrawerUrl:()=>({params:new URLSearchParams(selected ? {detailAccount:selected} : {}),update:value=>{urlPatch=value;selected=value.detailAccount??null;}})};
   const module = {exports:{}};
   new Function('require','module','exports','window',code)(
     name=>name==='react'?hooks:name==='./useDrawerUrl'?drawerUrl:name.startsWith('@/')?load(path.join(root,name.slice(2))):name.startsWith('.')?load(path.join(__dirname,name)):require(name),
     module,module.exports,{getSelection:()=>null},
   );
   const visit=(node,match)=>Array.isArray(node)?node.flatMap(item=>visit(item,match)):React.isValidElement(node)?[...(match(node)?[node]:[]),...visit(node.props.children,match)]:[];
-  for (const [title,mode] of [['Income Statement','period'],['Balance Sheet','balance']]) {
+  for (const [title,mode,from] of [['Income Statement','period','2026-01-01'],['Income Statement','period','2025-01-01'],['Balance Sheet','balance','2026-01-01']]) {
     selected=null;
-    const range={mode,from:'2026-01-01',to:'2026-11-19',branch:'Chicago'};
+    const range={mode,from,to:'2026-11-19',branch:'Chicago'};
     const render=()=>module.exports.ReportView({report:{title,lines,columns:[{key:'a',label:'2026'}],checks:[]},drill:range,display:display()});
     const first=render();
     const [row]=visit(first,node=>node.type==='tr'&&node.props['data-account']==='004.006');
@@ -198,6 +261,7 @@ test('Statement account rows open their drawer from amount cells and keep the ac
     assert.equal(selected,null);
     row.props.onClick(event);
     assert.equal(focused,true);
+    if (mode === 'period') assert.equal(urlPatch.toYear, from.startsWith('2025') ? '2026' : null);
     const [opened]=visit(render(),node=>node.type===drawer.AccountDrawer);
     assert.equal(opened.props.target.code,'004.006');
     assert.deepEqual(opened.props.range,range);
@@ -207,56 +271,78 @@ test('Statement account rows open their drawer from amount cells and keep the ac
   }
 });
 
-test('Account cards scroll with the table and capped counts are disclosed', async () => {
+test('Account sidebar preserves whole-period context, fixed columns and full filtered exports while loading incrementally', async () => {
   const source = fs.readFileSync(path.join(__dirname, 'AccountDrawer.tsx'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  const texts = node => !React.isValidElement(node) ? typeof node === 'string' || typeof node === 'number' ? String(node) : '' : React.Children.toArray(node.props.children).map(texts).join('');
   for (const mode of ['period', 'balance']) for (const truncated of [false, true]) for (const parties of ['both', 'client', 'vendor', 'none']) {
-    const cache = new Map(), range = { mode, from: '2026-01-01', to: '2026-01-31' };
-    const lines = [{ id: 'line', date: '2026-01-09', entry: 8680, lineNo: 1, offsetCode: '211.100', offsetName: 'Payable', offsetSplit: false, debit: 100, credit: 0, auditLink: 'https://airtable.com/source', clientNames: ['both', 'client'].includes(parties) ? ['Example Client With a Longer Name'] : [], vendorNames: ['both', 'vendor'].includes(parties) ? ['Example Vendor With a Longer Name'] : [], referenceNumber: parties === 'none' ? null : 'INV.42', sourceRecordName: 'Example source record with an unusually long display name' }];
-    const loaded = { key: `112.100|${mode}|${range.from}|${range.to}|0`, cache, lines: { lines, truncated }, summary: { ...range, account: { code: '112.100', name: 'Bank', normalBalance: 'debit' }, debit: truncated ? 10000 : 100, credit: 0, opening: mode === 'balance' ? 200 : null, previous: null } };
-    let stateIndex = 0, exportArgs, drawerParams = "";
-    const hooks = { ...React, useRef: () => ({ current: null }), useId: () => 'test', useEffect() {}, useMemo: fn => fn(), useState: initial => [stateIndex++ === 0 ? loaded : initial, () => {}] };
+    const range = { mode, from: '2026-01-01', to: '2026-01-31' };
+    const original = { id: 'line', date: '2026-01-09', entry: 8680, lineNo: 1, offsetCode: '211.100', offsetName: 'Payable', offsetSplit: false, debit: 100, credit: 0,
+      auditLink: 'https://airtable.com/source', clientNames: ['both', 'client'].includes(parties) ? ['Example Client With a Longer Name'] : [],
+      vendorNames: ['both', 'vendor'].includes(parties) ? ['Example Vendor With a Longer Name'] : [], referenceNumber: parties === 'none' ? null : 'INV.42',
+      sourceRecordName: 'Example source record with an unusually long display name' };
+    const context = { data: { ...range, account: { code: '112.100', name: 'Bank', normalBalance: 'debit' }, debit: 10000, credit: 0,
+      opening: mode === 'balance' ? 200 : null, previous: null }, pending: false, error: false, retry() {} };
+    let filters = { ...emptySidebarFilters }, exportArgs;
+    const list = { ...pendingSidebar, records: [original], total: truncated ? 1005 : 1, next: truncated ? 'next-cursor' : null, summary: { debit: 10000, credit: 0 }, pending: false };
+    const hooks = { ...React, memo: component => component, useRef: initial => ({ current: initial }), useId: () => 'test', useState: initial => [initial, () => {}] };
     const module = { exports: {} };
-    new Function('require', 'module', 'exports', code)(specifier => specifier === 'react' ? hooks : specifier === '@/lib/reports/account-activity-client' ? { readAccountActivityExport: async () => [...lines, { ...lines[0], id: 'outside-display-limit', entry: 2, debit: 0, credit: 731 }] } : specifier === './useDrawerUrl' ? {useDrawerUrl:()=>({params:new URLSearchParams(drawerParams),update(){}})} : specifier === '@/lib/reports/export-excel' ? {downloadTableExcel:(...args)=>{exportArgs=args;}} : specifier.startsWith('@/') ? load(path.join(root, specifier.slice(2))) : specifier.startsWith('.') ? load(path.join(__dirname, specifier)) : require(specifier), module, module.exports);
-    const render = () => {
-      stateIndex = 0;
-      return module.exports.AccountDrawer({ target: { code: '112.100', label: 'Bank' }, range, cache, onClose() {}, onSelect() {} });
-    };
-    drawerParams = "detailSide=credit";
-    const header = React.Children.toArray(render().props.children).find(child => child.type === 'header');
+    new Function('require', 'module', 'exports', code)(specifier => specifier === 'react' ? hooks
+      : specifier === './ReportData' ? { useReportQuery: () => context }
+      : specifier === './useSidebarRecords' ? { useSidebarFilters: () => ({ filters, setFilters() {}, filtered: Object.entries(filters).some(([key, value]) => value !== emptySidebarFilters[key]) }), useSidebarRecords: () => list }
+      : specifier === '@/lib/reports/export-excel' ? { downloadTableExcel: (...args) => { exportArgs = args; } }
+      : specifier.startsWith('@/') ? load(path.join(root, specifier.slice(2))) : specifier.startsWith('.') ? load(path.join(__dirname, specifier)) : require(specifier), module, module.exports);
+    const render = () => module.exports.AccountDrawer({ target: { code: '112.100', label: 'Bank' }, range, onClose() {}, onSelect() {} });
+    const tree = render(), markup = renderToStaticMarkup(tree);
+    assert.match(markup, /Full selected period/);
+    assert.match(markup, /\$100\.00/);
+    if (mode === 'balance') assert.match(markup, /\$102\.00/, 'book closing balance is not reduced to the loaded page');
+    assert.match(markup, /Entry #<\/th><th[^>]*>Source record name<\/th><th[^>]*>Debit<\/th><th[^>]*>Credit<\/th><th[^>]*>Client<\/th><th[^>]*>Vendor<\/th>/);
+    assert.match(markup, /<colgroup>.*drill-col-entry.*drill-col-source.*drill-col-standard.*drill-col-party.*drill-col-standard.*drill-col-audit.*<\/colgroup>/);
+    const row = /<tbody>(.*?)<\/tbody>/.exec(markup)[1];
+    assert.equal((row.match(/<td(?:\s|>)/g) || []).length, 9, 'missing party/reference values retain their fixed columns');
+    assert.equal(row.includes('Example Client With a Longer Name'), original.clientNames.length > 0);
+    assert.equal(row.includes('Example Vendor With a Longer Name'), original.vendorNames.length > 0);
+    assert.equal(row.includes('INV.42'), original.referenceNumber !== null);
+    assert.match(markup, /href="\/general-ledger\?from=2026-01-09&amp;to=2026-01-09&amp;entry=8680"[^>]*>008680<\/a>/);
+    assert.match(markup, /class="drill-audit"><a[^>]+href="https:\/\/airtable\.com\/source"[^>]+aria-label="Open the source record for entry 8680"/);
+    assert.match(markup, new RegExp(truncated ? '1 shown · 1 loaded · 1,005 matching records' : '1 shown · 1 loaded · 1 matching records'));
+    if (truncated) assert.match(markup, /Load more records/);
+    assert.doesNotMatch(markup, /Line counts use|Footer totals cover/);
+    const scroll = React.Children.toArray(tree.props.children).find(child => child.props?.className === 'drill-activity-scroll');
+    const children = React.Children.toArray(scroll.props.children);
+    const controls = children.find(child => child.type?.name === 'SidebarRecordFilters');
+    assert.equal(controls.props.showOffset, true);
+    assert.equal(children[0].props['aria-label'], 'Full account period summary');
+
+    filters = { ...emptySidebarFilters, side: 'credit' };
+    const credit = { ...original, id: 'credit-visible', debit: 0, credit: 100 };
+    const outside = { ...credit, id: 'outside-loaded-page', entry: 2, credit: 731 };
+    const exported = truncated ? [credit, outside] : [credit];
+    Object.assign(list, { records: [credit], total: exported.length, summary: { debit: 0, credit: truncated ? 831 : 100 }, exportAll: async () => exported });
+    const selected = render(), selectedMarkup = renderToStaticMarkup(selected);
+    assert.match(selectedMarkup, /Matching credits/);
+    assert.match(selectedMarkup, truncated ? /\$8\.31/ : /\$1\.00/);
+    assert.match(selectedMarkup, /\$100\.00/, 'whole-period context stays independent of sidebar filters');
+    if (mode === 'balance') assert.match(selectedMarkup, /\$102\.00/);
+    const header = React.Children.toArray(selected.props.children).find(child => child.type === 'header');
     const originalWindow = global.window;
     global.window = { location: { origin: 'https://finance.example.test' } };
     try { await React.Children.toArray(header.props.children).find(child => child.type?.name === 'DrawerExportButton').props.onClick(); }
     finally { global.window = originalWindow; }
     assert.match(exportArgs[1].join(' '), /Side - credit/);
-    assert.deepEqual(exportArgs[3].map(row => row[3]), truncated ? [7.31] : [], 'export applies the credits filter even beyond the drawer limit');
-    assert.deepEqual(exportArgs[4], [['Total', null, 0, truncated ? 7.31 : 0]]);
-    drawerParams = "";
-    const tree = render();
-    const text = texts(tree);
-    assert.match(text, /Entry #Source record nameDebitCreditClientVendorRef\. #DateAudit/);
-    assert.ok(text.includes('8680' + lines[0].sourceRecordName + '$1.00-' + lines[0].clientNames.join(', ') + lines[0].vendorNames.join(', ') + (lines[0].referenceNumber ?? '') + 'Jan 9, 2026'));
-    assert.doesNotMatch(text, /Open in General Ledger|Footer totals/);
-    const scroll = React.Children.toArray(tree.props.children).find(child => child.props?.className === 'drill-activity-scroll');
-    const scrollChildren = React.Children.toArray(scroll.props.children);
-    assert.ok(scrollChildren.some(child => child.props?.className === 'drill-filters'));
-    const markup = renderToStaticMarkup(tree);
-    assert.match(markup, /href="\/general-ledger\?from=2026-01-09&amp;to=2026-01-09&amp;entry=8680"[^>]*>008680<\/a>/);
-    assert.match(markup, /<colgroup>.*drill-col-entry.*drill-col-source.*drill-col-standard.*drill-col-party.*drill-col-standard.*drill-col-audit.*<\/colgroup>/);
-    assert.match(markup, /class="drill-audit"><a[^>]+href="https:\/\/airtable\.com\/source"[^>]+aria-label="Open the source record for entry 8680"/);
-    if (truncated) {
-      assert.match(text, /Line counts use the first 1 lines. Summary amounts include all posted lines./);
-      assert.match(texts(scrollChildren.find(child => child.props?.className === 'drill-analytics')), /Line counts use/);
-      assert.doesNotMatch(text, /Totals above include every line|Lines tie to the trial balance/);
-    } else {
-      assert.doesNotMatch(text, /Line counts use|Footer totals cover/);
-    }
+    assert.deepEqual(exportArgs[3].map(row => row[3]), truncated ? [1, 7.31] : [1], 'export walks all filtered matches beyond the loaded page');
+    assert.deepEqual(exportArgs[4], [['Total', null, 0, truncated ? 8.31 : 1]]);
+    assert(exportArgs[3].every(row => row[8] === 'https://airtable.com/source'));
+    assert(exportArgs[3].every(row => row[9].startsWith('https://finance.example.test/general-ledger?')));
+    filters = { ...emptySidebarFilters, query: 'No matching record' };
+    Object.assign(list, { records: [], total: 0, next: null, summary: { debit: 0, credit: 0 } });
+    assert.match(renderToStaticMarkup(render()), /No records match these filters/);
   }
   const css = fs.readFileSync(path.join(__dirname, 'account-drawer.css'), 'utf8');
+  const shared = fs.readFileSync(path.join(__dirname, 'sidebar-records.css'), 'utf8');
   assert.match(css, /\.drill-activity-scroll\s*\{[^}]*overflow:\s*auto/);
-  assert.match(css, /\.filter-control-bar\.drill-filters\s*\{[^}]*position:\s*sticky/);
-  assert.match(css, /\.drill-table th\s*\{[^}]*top:\s*var\(--drill-filter-height\)/);
+  assert.match(shared, /\.sidebar-record-filter-root\s*\{[^}]*position:\s*sticky/);
+  assert.match(shared, /top:\s*var\(--sidebar-filter-height,\s*0px\)/);
 });
 
 test('PDF printing hides the fixed skip link and compacts wide financial tables', () => {

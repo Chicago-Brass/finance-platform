@@ -10,20 +10,17 @@ Go-live: Dec 15, 2026, on live Supabase ledger data.
 
 ## Branches
 - `main` is the consolidated baseline and live-app branch: https://finance-platform-iota-bice.vercel.app.
-  Use feature branches from current `main`; no persistent `develop` branch is required.
-- `mae/testing` is Mae's testing branch, a copy of `main`. Its preview is
-  https://finance-platform-git-mae-testing-chicago-brass1.vercel.app
-  and it uses the same login and the same approved-users list as the live app.
+- `develop` is the review branch. It uses the separate hosted develop ledger and approved
+  develop accounts.
 
 ## When Mae asks for a change
-1. Commit ONLY to the `mae/testing` branch. Never commit to, push to, or merge into `main`.
+1. Use `develop` for review. Publish to production only when explicitly authorized.
 2. Keep to presentation and report content: `app/(reports)/`, `components/`, `app/globals.css`,
    `lib/format.ts`, `lib/reports/`. Do NOT touch `middleware.ts`, `app/auth/`, `app/login/`,
    `lib/supabase/`, `supabase/`, `package.json` or `next.config.mjs`.
 3. Never create test logins, passwords, or any way around sign-in.
-4. After each change, give Mae the preview link above (it updates about a minute after each commit).
-5. When Mae says a change is approved, open (or update) a pull request from `mae/testing` into
-   `main` and tell her Ram will review it. Never merge it yourself.
+4. After each change, share the develop review link and confirm the review account has access.
+5. Route approved changes to Ram for release review.
 6. Database or accounting-engine design Mae asks for (schema, RPCs, period close, budgets) is a
    written proposal in the chat only. Ram and Jerrick build the database.
 

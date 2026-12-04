@@ -4,17 +4,24 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
-import { groupReconciliationLines, linkedInvoiceUrls, reconciliationGroupStatus, reconciliationTotals, type ReconciliationOverview as OverviewData, type Session, type Workspace } from "@/lib/reconciliation/model";
+import { groupReconciliationLines, linkedInvoiceUrls, reconciliationGroupStatus, reconciliationTotals, type Session, type Workspace, type Line, type ReconciliationGroup } from "@/lib/reconciliation/model";
 import { Button } from "./Button";
 import { CheckboxField, FilterBar, SearchField } from "./FilterControls";
 import { ReportDialog } from "./ReportDialog";
 import { SearchableSelect } from "./SearchableSelect";
 import { ReconciliationOverview } from "./ReconciliationOverview";
 import { JournalEntryDrawer } from "./JournalEntryDrawer";
-import { DetailDrawer } from "./DetailDrawer";
+import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import { ReportPageHeader } from "./ReportPageHeader";
-import { journalLedgerHref, safeAuditLink } from "./ledger-table-utils";
+import { useReportRead, useReportRefresh } from "./ReportData";
+import { journalLedgerHref, journalLedgerUrl, safeAuditLink } from "./ledger-table-utils";
 import "./reconciliation.css";
+
+import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
+import { downloadTableExcel } from "@/lib/reports/export-excel";
+import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
+import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
+const paymentLineId = (line: Line) => line.line_id;
 
 const endpoint = "/api/reports/reconciliation";
 const money = (cents: number) => formatReportAmount(cents / 100);
@@ -25,14 +32,14 @@ const clearingOptions = [
   { value: "cleared", label: "Cleared" },
 ];
 
-export function ReconciliationWorkspace({ initialOverview }: { initialOverview?: OverviewData }) {
+export function ReconciliationWorkspace() {
   const account = useSearchParams().get("account");
-  const initial = useRef(initialOverview);
-  useEffect(() => { initial.current = undefined; }, []);
-  return account ? <DraftWorkspace key={account} accountCode={account} /> : <ReconciliationOverview initialData={initial.current} />;
+  return account ? <DraftWorkspace key={account} accountCode={account} /> : <ReconciliationOverview />;
 }
 
 function DraftWorkspace({ accountCode }: { accountCode: string }) {
+  const refreshData = useReportRefresh();
+  const read = useReportRead();
   const parameters = useSearchParams();
   const lineId = parameters.get("line");
   const [workspace, setWorkspace] = useState<Workspace>();
@@ -50,9 +57,7 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams({ view: "draft", account: accountCode });
-    fetch(endpoint + "?" + params, { signal: controller.signal, cache: "no-store" }).then(async response => {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
+    read<Workspace>(endpoint + "?" + params).then(data => {
       if (controller.signal.aborted) return;
       setWorkspace(data);
       setLoading(false);
@@ -62,7 +67,7 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
       setLoading(false);
     });
     return () => controller.abort();
-  }, [accountCode]);
+  }, [accountCode, read]);
 
   const account = workspace?.accounts.find(item => item.code === accountCode);
   const session = workspace?.session;
@@ -116,6 +121,7 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
+      refreshData();
       setVerified(false);
       if (action === "clear_group" || action === "unclear_group") {
         setWorkspace(current => current ? { ...current, session: data.session as Session } : current);
@@ -262,21 +268,36 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
     {selected && (selected.lines.length === 1
       ? <JournalEntryDrawer entryNumber={selected.lines[0].entry_number} selectedLineId={selected.lines[0].line_id}
           linkedInvoices={linkedInvoiceUrls(selected.lines[0].invoice_ids)} onClose={() => openLine()} />
-      : <DetailDrawer titleId="reconcile-payment-title" className="journal-drawer reconciliation-detail" onClose={() => openLine()}>
-        <header className="drill-header"><div className="drill-heading"><h2 id="reconcile-payment-title">Payment breakdown</h2>
-          <div>{formatDate(selected.lines[0].payment_date ?? selected.lines[0].entry_date)} · {money(selected.amount)}</div></div>
-          <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close payment breakdown" onClick={() => openLine()}>×</button>
-        </header>
-        <div className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Payment ledger lines">
-          <table><thead><tr><th scope="col">Ledger entry</th><th scope="col" className="reconcile-detail-amount">Amount</th></tr></thead>
-            <tbody>{selected.lines.map(line => <tr key={line.line_id}>
-              <td><strong>{line.description}</strong><small>
-                <a href={journalLedgerHref(line.entry_number, line.entry_date)}>Entry {formatJournalNumber(line.entry_number, line.reversal)}</a>
-                {line.rule_code && ` · ${line.rule_code}`}
-              </small></td><td className="reconcile-detail-amount">{money(line.amount_cents)}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-      </DetailDrawer>)}
+      : <PaymentBreakdown group={selected} account={accountCode} onClose={() => openLine()} />)}
   </section>;
+}
+
+function PaymentBreakdown({ group, account, onClose }: { group: ReconciliationGroup; account: string; onClose: () => void }) {
+  const { filters, setFilters } = useSidebarFilters();
+  const list = useSidebarRecords<Line>({ url: appendSidebarFilters(`/api/reports/sidebar?${new URLSearchParams({ kind: "payment", account, line: group.lines[0].line_id })}`,
+    { ...filters, side: "all", offset: "", outcome: "all" }), getId: paymentLineId });
+  return <DetailDrawer titleId="reconcile-payment-title" className="journal-drawer reconciliation-detail" onClose={onClose}>
+    <header className="drill-header"><div className="drill-heading"><h2 id="reconcile-payment-title">Payment breakdown</h2>
+      <div>{formatDate(group.lines[0].payment_date ?? group.lines[0].entry_date)} · {money(group.amount)}</div></div>
+      <DrawerExportButton disabled={list.pending || list.error || list.exporting} exporting={list.exporting} onClick={() => {
+        void list.exportRecords(lines => downloadTableExcel("Payment breakdown", [account],
+          [{ label: "Entry #", width: 12 }, { label: "Transaction", width: 50 }, { label: "Date", width: 16, date: true }, { label: "Amount", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" }, { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" }],
+          lines.map(line => [formatJournalNumber(line.entry_number, line.reversal), line.description, line.payment_date ?? line.entry_date, line.amount_cents / 100, safeAuditLink(line.audit_link), journalLedgerUrl(line.entry_number, line.entry_date)])));
+      }} />
+      <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close payment breakdown" onClick={onClose}>×</button>
+    </header>
+    <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Payment ledger lines">
+      <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} />
+      {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
+      {!!list.records.length && <table><thead><tr><th scope="col">Ledger entry</th><th scope="col" className="reconcile-detail-amount">Amount</th></tr></thead>
+        <tbody>{list.records.map(line => <tr key={line.line_id}>
+          <td><strong>{line.description}</strong><small>
+            <a href={journalLedgerHref(line.entry_number, line.entry_date)}>Entry {formatJournalNumber(line.entry_number, line.reversal)}</a>
+            {line.rule_code && ` · ${line.rule_code}`}
+          </small></td><td className="reconcile-detail-amount">{money(line.amount_cents)}</td>
+        </tr>)}</tbody>
+      </table>}
+      <SidebarRecordsFooter state={list} />
+    </div>
+  </DetailDrawer>;
 }

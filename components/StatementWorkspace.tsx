@@ -78,10 +78,10 @@ function StatementShell({ title, period, branch, controls, exports, data, displa
 }
 
 export function IncomeStatementWorkspace({ data, options: initial }: { data: ReportQuery<IncomeStatementData>; options: IncomeStatementOptions }) {
-  const view = useStatementView(initial.grain, initial.summary), display = useReportDisplay();
+  const view = useStatementView(initial.grain, initial.summary), display = useReportDisplay(view.summary);
   const options = { ...initial, grain: view.grain, summary: view.summary };
   const build = useCallback((value: IncomeStatementData) => buildIncomeStatementView(value, view.grain, view.summary).report, [view.grain, view.summary]);
-  return <StatementShell title="Income Statement" branch={initial.branch} period={`${formatDate(monthStart(initial.year, initial.from))} to ${formatDate(monthEnd(initial.year, initial.to))}`} data={data} display={display}
+  return <StatementShell title="Income Statement" branch={initial.branch} period={`${formatDate(monthStart(initial.year, initial.from))} to ${formatDate(monthEnd(initial.toYear ?? initial.year, initial.to))}`} data={data} display={display}
     controls={<ReportDisplayControls display={display} summary={view.summary}><ReportFilters options={options} /><BranchFilter value={options.branch} /><ReportViewControls grains={INCOME_GRAINS} {...view} /></ReportDisplayControls>}
     exports={<ExportArea data={data} build={build} display={display} />}>
     {data.data && <IncomeData data={data.data} grain={view.grain} summary={view.summary} display={display} />}
@@ -90,12 +90,12 @@ export function IncomeStatementWorkspace({ data, options: initial }: { data: Rep
 
 function IncomeData({ data, grain, summary, display }: { data: IncomeStatementData; grain: IncomeGrain; summary: boolean; display: ReportDisplayState }) {
   const built = useMemo(() => buildIncomeStatementView(data, grain, summary), [data, grain, summary]);
-  const drill = useMemo(() => ({ mode: "period" as const, from: monthStart(data.year, data.from), to: monthEnd(data.year, data.to), branch: data.branch }), [data.year, data.from, data.to, data.branch]);
+  const drill = useMemo(() => ({ mode: "period" as const, from: monthStart(data.year, data.from), to: monthEnd(data.toYear ?? data.year, data.to), branch: data.branch }), [data.year, data.from, data.to, data.toYear, data.branch]);
   return <ReportView report={built.report} analytics={built.analytics} drill={drill} display={display} />;
 }
 
 export function BalanceSheetWorkspace({ data, options: initial }: { data: ReportQuery<BalanceSheetData>; options: BalanceSheetOptions }) {
-  const view = useStatementView(initial.grain, initial.summary), display = useReportDisplay();
+  const view = useStatementView(initial.grain, initial.summary), display = useReportDisplay(view.summary);
   const options = { ...initial, grain: view.grain, summary: view.summary };
   const build = useCallback((value: BalanceSheetData) => buildBalanceSheetView(value, view.grain, view.summary).report, [view.grain, view.summary]);
   return <StatementShell title="Balance Sheet" branch={initial.branch} period={`As of ${formatDate(initial.asOf)}`} data={data} display={display}

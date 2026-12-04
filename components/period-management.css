@@ -199,6 +199,8 @@
   vertical-align: top;
   overflow-wrap: anywhere;
 }
+.period-review-records { min-width: 560px; }
+.period-review-records .period-review-money { width: 90px; min-width: 90px; white-space: nowrap; overflow-wrap: normal; text-align: right; }
 .period-table small {
   display: block;
   margin-top: 4px;
@@ -308,7 +310,7 @@
 .period-list button:focus-visible,
 .period-tabs button:focus-visible,
 .period-text-button:focus-visible {
-  outline: 2px solid var(--steel);
+  outline: 2px solid var(--control-focus-color);
   outline-offset: -2px;
 }
 @media (max-width: 850px) {
