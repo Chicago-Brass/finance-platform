@@ -51,8 +51,8 @@ previous or next account in report order.
 The account context and shared `/api/reports/sidebar?kind=account` record read run as the signed-in
 user and start concurrently; either can render before the other. Context totals use one batched
 trial-balance call for current/prior dates. Lines use the invoker-only
-`get_account_activity_filtered` RPC, returning the newest 1,000 matches and full-range counts and
-offset choices in one read. Subsequent pages use a date/entry/line cursor; scrolling near the end
+`get_account_activity_filtered` RPC, returning the newest 150 matches and full-range counts and
+offset choices in one read. Subsequent pages read up to 1,000 matches by date/entry/line cursor; scrolling near the end
 loads the next page, with a keyboard-accessible Load more button and explicit retry on failure.
 Each section has its own loading indicator and retry.
 The shared private provider caches successful and pending reads for five minutes, including

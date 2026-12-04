@@ -25,12 +25,12 @@ const page = (ids, next = null, total = ids.length) => ({ records: ids.map(id =>
 function network() {
   const calls = [], cache = new Map();
   let revision = 0;
-  const { readReport } = load(path.join(root, 'lib/reports/report-data-client.ts'));
+  const { cachedReport, readReport } = load(path.join(root, 'lib/reports/report-data-client.ts'));
   const fetch = global.fetch;
   global.fetch = (url, options) => new Promise((resolve, reject) => calls.push({ url, options, resolve: data => resolve(Response.json(data)), reject }));
   const read = url => readReport(cache, url);
   const refresh = () => { cache.clear(); revision++; };
-  return { calls, read, refresh, get revision() { return revision; }, restore: () => { global.fetch = fetch; } };
+  return { calls, read, peek: url => cachedReport(cache, url), refresh, get revision() { return revision; }, restore: () => { global.fetch = fetch; } };
 }
 
 function harness(net, initialUrl = '/api/sidebar?kind=account&key=112.100') {
@@ -44,6 +44,7 @@ function harness(net, initialUrl = '/api/sidebar?kind=account&key=112.100') {
       return [slots[index].value, next => { slots[index].value = typeof next === 'function' ? next(slots[index].value) : next; }];
     },
     useRef(initial) { const index = at++; slots[index] ??= { current: initial }; return slots[index]; },
+    useMemo(factory, deps) { const index = at++; if (!slots[index] || !same(slots[index].deps, deps)) slots[index] = { value: factory(), deps }; return slots[index].value; },
     useCallback(callback, deps) { const index = at++; if (!slots[index] || !same(slots[index].deps, deps)) slots[index] = { value: callback, deps }; return slots[index].value; },
     useEffect(callback, deps) {
       const index = at++;
@@ -56,7 +57,7 @@ function harness(net, initialUrl = '/api/sidebar?kind=account&key=112.100') {
   };
   const { useSidebarRecords } = load(path.join(__dirname, 'useSidebarRecords.ts'), {
     react: hooks,
-    './ReportData': { useReportRead: () => net.read, useReportRefresh: () => net.refresh, useReportRevision: () => net.revision },
+    './ReportData': { useReportPeek: () => net.peek, useReportRead: () => net.read, useReportRefresh: () => net.refresh, useReportRevision: () => net.revision },
     './useDrawerUrl': { useDrawerUrl: () => ({ params: new URLSearchParams(), update() {} }) },
   });
   const render = nextUrl => {
@@ -94,8 +95,9 @@ test('Two sidebar consumers share a cached read and closing one never aborts the
     await tick();
     assert.deepEqual(second.render().records, [{ id: 'one' }]);
     const reopened = harness(net);
-    reopened.render(); await tick();
-    assert.deepEqual(reopened.render().records, [{ id: 'one' }]);
+    const immediate = reopened.render();
+    assert.equal(immediate.pending, false);
+    assert.deepEqual(immediate.records, [{ id: 'one' }]);
     assert.equal(net.calls.length, 1);
   } finally { net.restore(); }
 });

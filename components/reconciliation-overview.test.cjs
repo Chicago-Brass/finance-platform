@@ -17,9 +17,11 @@ function load(file) {
   const code = ts.transpileModule(fs.readFileSync(file, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  const requireLocal = name => name === "react" ? { ...React, useState: initial => React.useState(initial === undefined && statementFixture ? statementFixture : initial) }
+  const requireLocal = name => name === "react" ? React
     : name === "next/navigation" ? { useSearchParams: () => search }
-    : name === "./ReportData" ? { useReportRead: () => async () => {}, useReportRefresh: () => () => {}, useReportRevision: () => 0 }
+    : name === "./ReportData" ? { useReportPeek: () => url => statementFixture && url.includes("kind=statement")
+      ? { records: [], total: 0, next: null, summary: {}, options: { months: [] }, statement: statementFixture } : undefined,
+      useReportRead: () => async () => {}, useReportRefresh: () => () => {}, useReportRevision: () => 0 }
     : name === "./SearchableSelect" ? { SearchableSelect: props => { options = props.options; return null; } }
     : name.startsWith("@/") ? load(path.join(root, name.slice(2)))
     : name.startsWith(".") ? load(path.resolve(path.dirname(file), name)) : require(name);
@@ -50,7 +52,7 @@ test("reconciliation offers the four statement accounts while preserving saved h
 test("Payment-date statement keeps its header to account and dates while retaining the basis in the body", () => {
   search = new URLSearchParams({ log: "178b3462-6435-41ea-91fc-82c349302a24", logAccount: "112.100" });
   statementFixture = { id: search.get("log"), account_code: "112.100", statement_start: "2032-01-01", statement_end: "2032-01-31",
-    opening_cents: 0, ending_cents: 0, cleared: {}, finished_at: "2032-02-01T00:00:00Z", reconciliation_basis: "payment_date" };
+    opening_cents: 0, ending_cents: 0, difference: 0, transactionCount: 0, finished_at: "2032-02-01T00:00:00Z", reconciliation_basis: "payment_date" };
   try {
     const html = renderToStaticMarkup(React.createElement(ReconciliationOverview, { initialData: { canManage: false, accounts, draft: null, history: [], historyCount: 0 } }));
     const header = html.match(/<header class="drill-header">[\s\S]*?<\/header>/)[0];

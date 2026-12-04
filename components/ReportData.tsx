@@ -84,6 +84,11 @@ export function useReportQuery<T>(url: string | null): ReportQuery<T> {
   return { data, pending: url !== null && data === undefined && !error, error, retry };
 }
 
+export function useReportPeek() {
+  const { cache } = useData();
+  return useCallback(<T,>(url: string) => cachedReport<T>(cache, url), [cache]);
+}
+
 export function useReportRevision() { return useData().revision; }
 export function useReportRead() { return useData().read; }
 export function useReportRefresh() { return useData().refresh; }

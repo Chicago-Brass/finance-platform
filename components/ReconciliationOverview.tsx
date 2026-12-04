@@ -6,8 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { todayChicago } from "@/lib/dates";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
-import { historyPageSize, reconciliationTotals, statementCents, type AccountSummary,
-  type ReconciliationOverview as OverviewData, type Session, type ReconciliationGroup } from "@/lib/reconciliation/model";
+import { historyPageSize, statementCents, type AccountSummary,
+  type ReconciliationOverview as OverviewData, type ReconciliationGroup } from "@/lib/reconciliation/model";
 import { Button } from "./Button";
 import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import { FilterBar, InputField } from "./FilterControls";
@@ -266,23 +266,12 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
   account: string; accountName?: string; statement: string; onClose: () => void;
 }) {
   const id = useId();
-  const [session, setSession] = useState<Session>();
-  const read = useReportRead();
   const { filters, setFilters } = useSidebarFilters();
   const list = useSidebarRecords<ReconciliationGroup>({ url: appendSidebarFilters(`/api/reports/sidebar?${new URLSearchParams({ kind: "statement", account, statement })}`,
     { ...filters, side: "all", offset: "", outcome: "all" }), getId: statementGroupId });
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    const query = new URLSearchParams({ view: "log", account, statement });
-    read<{ session: Session }>(`${endpoint}?${query}`).then(result => {
-      if (!controller.signal.aborted) setSession(result.session);
-    }).catch(reason => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "The statement could not be loaded.");
-    });
-    return () => controller.abort();
-  }, [account, statement, read]);
-  const totals = session ? reconciliationTotals(session) : null;
+  const snapshot = useRef(list.statement);
+  if (list.statement) snapshot.current = list.statement;
+  const session = snapshot.current;
   const dateBased = session?.reconciliation_basis === "payment_date";
   return <DetailDrawer titleId={id} className="journal-drawer reconciliation-detail" onClose={onClose}>
     <header className="drill-header"><div className="drill-heading"><h2 id={id}>{accountName ?? account}</h2>
@@ -294,14 +283,14 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
       }} />
       <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close completed statement" onClick={onClose}>×</button>
     </header>
-    {session && totals ? <>
+    {session ? <>
       {dateBased && <p className="sidebar-context-label">Payment-date run</p>}
       <dl className="reconcile-dialog-balances">
         <div><dt>Beginning balance</dt><dd>{money(session.opening_cents)}</dd></div>
         <div><dt>{dateBased ? "Calculated ending balance" : "Ending balance"}</dt><dd>{money(session.ending_cents)}</dd></div>
-        <div><dt>{dateBased ? "Statement comparison" : "Difference"}</dt><dd>{dateBased ? "Pending" : money(totals.difference)}</dd></div>
+        <div><dt>{dateBased ? "Statement comparison" : "Difference"}</dt><dd>{dateBased ? "Pending" : money(session.difference)}</dd></div>
       </dl>
-      <h3>Reconciled transactions <span>{totals.count}</span></h3>
+      <h3>Reconciled transactions <span>{session.transactionCount}</span></h3>
       <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Reconciled transactions">
         <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} />
         {!!list.records.length && <SidebarTable>
@@ -327,6 +316,6 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
         </SidebarTable>}
         <SidebarRecordsFooter state={list} />
       </div>
-    </> : <p className="drill-state" role={error ? "alert" : "status"}>{error || "Loading completed statement…"}</p>}
+    </> : <SidebarRecordsFooter state={list} />}
   </DetailDrawer>;
 }

@@ -1,3 +1,4 @@
+import { GET as journal } from "@/app/api/reports/journal-entry/route";
 import { GET as report } from "@/app/api/reports/data/route";
 import { GET as periods } from "@/app/api/periods/route";
 import { GET as progress } from "@/app/api/progress/route";
@@ -21,14 +22,22 @@ export function initialReportReads(path: string, maintenance: boolean): InitialR
     const { month, range } = initialPeriod(params, todayChicago());
     const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : params.has("review") ? "pending" : "posted";
     urls = [periodDataRequest({ from: month, to: monthEnd(month) }, range, tab, 1, "pending")];
+    const requestId = params.get("review");
+    if (requestId && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId))
+      urls.push(`/api/periods?${new URLSearchParams({ month, requestId })}`);
   } else if (page.pathname === "/reconciliation") {
     const account = params.get("account");
     urls = [`/api/reports/reconciliation?${account
       ? new URLSearchParams({ view: "draft", account })
       : new URLSearchParams({ view: "overview", historyAccount: params.get("historyAccount") ?? "", page: String(Number(params.get("historyPage")) || 1) })}`];
   }
+  const entry = params.get("entry");
+  if ((page.pathname === "/general-ledger" || (page.pathname === "/periods" && !params.has("review"))) &&
+    entry && /^\d+$/.test(entry) && Number.isSafeInteger(Number(entry)) && Number(entry) > 0) {
+    urls.push(`/api/reports/journal-entry?entry=${Number(entry)}`);
+  }
   const handlers: Record<string, (request: Request) => Promise<Response>> = {
-    "/api/reports/data": report, "/api/periods": periods, "/api/progress": progress,
+    "/api/reports/data": report, "/api/reports/journal-entry": journal, "/api/periods": periods, "/api/progress": progress,
     "/api/maintenance/issues": issues, "/api/reports/reconciliation": reconciliation,
   };
   return urls.map(url => ({ url, result: handlers[new URL(url, page).pathname](new Request(new URL(url, page)))

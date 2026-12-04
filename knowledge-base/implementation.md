@@ -146,8 +146,8 @@ table takes the freed width; expanding restores the selected Position or Movemen
 
 Paginated record drawers share `useSidebarRecords`, filter controls and loading states.
 Account, rule journals/attempts, completed statements, payment groups and review
-postings use `/api/reports/sidebar`. Each loads up to 1,000 records and a stable next cursor, then
-appends when scrolling near the end. A Load more button supports keyboard use; failures retain
+postings use `/api/reports/sidebar`. Account sidebars start with 150 records. Later account batches
+and other sources load up to 1,000 records with a stable cursor and append near the end of the list. A Load more button supports keyboard use; failures retain
 the rows already shown. Search commits on Enter or blur. Every filter applies to the full source
 before paging. The list footer reports matching counts independently of loaded rows.
 Full account balances, journal balancing and saved statement differences remain separate context.

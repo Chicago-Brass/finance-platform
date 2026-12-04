@@ -13,9 +13,9 @@ export async function GET(request: Request) {
   catch { return Response.json({ error: "Sign in to load journal entries." }, { status: 401, headers }); }
   try {
     const entryNumber = journalEntryNumber(new URL(request.url).searchParams.get("entry"));
-    const entry = await getJournalEntry(entryNumber);
+    const entry = await getJournalEntry(entryNumber, header => journalCanShowReversal(header).catch(() => false));
     if (!entry) return Response.json({ error: "Journal entry is not available." }, { status: 404, headers });
-    return Response.json({ ...entry, canReverse: await journalCanShowReversal(entry).catch(() => false) }, { headers });
+    return Response.json(entry, { headers });
   } catch (error) {
     if (error instanceof RangeError) return Response.json({ error: error.message }, { status: 400, headers });
     return Response.json({ error: "Journal entry could not be loaded. Try again." }, { status: 503, headers });

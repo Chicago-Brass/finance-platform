@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { EMPTY_SIDEBAR_FILTERS, parseSidebarFilters, sidebarFiltered } from "@/lib/reports/sidebar-records";
 import type { SidebarFilters, SidebarOptions, SidebarPage, SidebarSummary } from "@/lib/reports/sidebar-records";
-import { useReportRead, useReportRefresh, useReportRevision } from "./ReportData";
+import { useReportPeek, useReportRead, useReportRefresh, useReportRevision } from "./ReportData";
 import { useDrawerUrl } from "./useDrawerUrl";
 
 const drawerKeys = { query: "detailQuery", month: "detailMonth", account: "detailLineAccount", offset: "detailOffset", side: "detailSide", outcome: "detailOutcome" };
@@ -63,7 +63,7 @@ function checkedPage<T>(page: SidebarPage<T>, getId: (row: T) => string, seen: S
 }
 
 export function useSidebarRecords<T>({ url, getId }: { url: string; getId: (row: T) => string }): SidebarRecordsState<T> {
-  const read = useReportRead(), revision = useReportRevision(), refresh = useReportRefresh();
+  const peek = useReportPeek(), read = useReportRead(), revision = useReportRevision(), refresh = useReportRefresh();
   const key = `${revision}:${url}`, activeKey = useRef(key), generation = useRef(0);
   activeKey.current = key;
   const [state, setState] = useState<Load<T> | null>(null);
@@ -73,13 +73,21 @@ export function useSidebarRecords<T>({ url, getId }: { url: string; getId: (row:
   const scrollRef = useRef<HTMLDivElement>(null), sentinelRef = useRef<HTMLDivElement>(null);
   const commit = useCallback((value: Load<T>) => { latest.current = value; setState(value); }, []);
 
+  const cachedPage = peek<SidebarPage<T>>(url);
+  const cached = useMemo(() => {
+    if (!cachedPage) return null;
+    try {
+      return { ...checkedPage(cachedPage, getId, new Set(), null), key, shown: RENDER_STEP, pending: false, error: false, loadingMore: false, moreError: false };
+    } catch { return null; }
+  }, [cachedPage, getId, key]);
+
   useEffect(() => {
     const request = ++generation.current;
     let current = true;
     inFlight.current = null;
     scrollRef.current?.scrollTo({ top: 0 });
     const loading: Load<T> = { key, shown: RENDER_STEP, records: [], total: 0, next: null, summary: {}, options: emptyOptions, pending: true, error: false, loadingMore: false, moreError: false };
-    commit(loading);
+    if (!peek(url)) commit(loading);
     read<SidebarPage<T>>(url).then(page => {
       if (!current || activeKey.current !== key || generation.current !== request) return;
       commit({ ...checkedPage(page, getId, new Set(), null), key, shown: RENDER_STEP, pending: false, error: false, loadingMore: false, moreError: false });
@@ -87,7 +95,7 @@ export function useSidebarRecords<T>({ url, getId }: { url: string; getId: (row:
       if (current && activeKey.current === key && generation.current === request) commit({ ...loading, pending: false, error: true });
     });
     return () => { current = false; if (generation.current === request) generation.current++; };
-  }, [key, url, read, getId, commit]);
+  }, [key, url, read, getId, commit, peek]);
 
   const loadMore = useCallback(async () => {
     const listed = latest.current;
@@ -116,7 +124,7 @@ export function useSidebarRecords<T>({ url, getId }: { url: string; getId: (row:
     }
   }, [key, url, read, getId, commit]);
 
-  const current = state?.key === key ? state : null;
+  const current = state?.key === key ? state : cached;
   // Metadata can finish after the record page and mount its scroll root on a later render.
   useEffect(() => {
     if (!current || (current.shown >= current.records.length && !current.next) || current.moreError || !scrollRef.current || !sentinelRef.current) return;
@@ -165,7 +173,7 @@ export function useSidebarRecords<T>({ url, getId }: { url: string; getId: (row:
 
   return { records: current?.records.slice(0, current.shown) ?? [], loadedCount: current?.records.length ?? 0,
     hasMore: !!current && (current.shown < current.records.length || current.next !== null), total: current?.total ?? 0, next: current?.next ?? null,
-    accountCounts: current?.accountCounts, summary: current?.summary ?? {} as SidebarSummary, options: current?.options ?? emptyOptions,
+    accountCounts: current?.accountCounts, statement: current?.statement, summary: current?.summary ?? {} as SidebarSummary, options: current?.options ?? emptyOptions,
     pending: !current || current.pending, error: current?.error ?? false, loadingMore: current?.loadingMore ?? false, moreError: current?.moreError ?? false,
     exporting: exportState?.key === key && exportState.pending, exportError: exportState?.key === key && exportState.error,
     loadMore, retry: refresh, scrollRef, sentinelRef, exportAll, exportRecords };

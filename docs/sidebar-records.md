@@ -6,13 +6,14 @@ The browser remembers separate widths for account activity, record details and r
 Journal, reconciliation, rule activity and period review drawers share the record detail width.
 On phones the drawers fill the screen and analytics stacks under the report.
 
-Paginated record sidebars use the same URL filters, private request cache, initial
-1,000-record batch, infinite loading, retry and full filtered export behavior. Source-specific
+Paginated record sidebars use the same URL filters, private request cache, infinite loading,
+retry and full filtered export behavior. Account sidebars start with 150 records. Later account
+batches and other paginated sources load up to 1,000 records. Source-specific
 headers, financial context and actions remain intact. Action forms without record lists retain
 their existing controls.
 
 The browser initially renders 100 records and reveals another 100 near the end of the list.
-These reveals use the already cached 1,000-record batch; another request starts only when that
+These reveals use the already cached batch. Another request starts only when that
 batch is exhausted. The footer distinguishes shown, loaded and matching counts. Rendering a
 small first group avoids rebuilding thousands of table cells whenever a cached drawer opens.
 

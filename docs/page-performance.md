@@ -109,3 +109,35 @@ These are small, same-connection samples with ongoing production posting, not a 
 mobile-network benchmark. They show cache and rendering improvements, not uniform latency for
 every new filter or source. No financial writes were exercised. Browser coverage and export
 checks are recorded in [shared sidebar records](sidebar-records.md).
+
+## Sidebar readiness on develop
+
+Three runs per path in signed-in desktop Chrome on localhost connected to hosted Supabase develop.
+The timer started before the open action and stopped at the first visible data row. Each first
+open followed a page reload. A cached reopen followed dismissal on the same page. Timings include
+browser automation overhead and development-server variability. Compare medians within this run.
+
+| Sidebar | First open before | First open after | Cached before | Cached after |
+| --- | ---: | ---: | ---: | ---: |
+| Income Statement account | 2.561 s | 0.947 s | 0.806 s | 0.811 s |
+| Balance Sheet account | 1.852 s | 0.920 s | 0.786 s | 0.799 s |
+| Trial Balance account | 2.811 s | 1.534 s | 0.782 s | 0.729 s |
+| General Ledger journal | 1.844 s | 1.610 s | 0.792 s | 0.107 s |
+| Periods posted journal | 2.013 s | 1.509 s | 0.730 s | 0.073 s |
+| Maintenance rule journals | 1.290 s | 0.949 s | 0.807 s | 0.127 s |
+| Completed reconciliation | 2.423 s | 1.260 s | 0.743 s | 0.121 s |
+
+The average of the seven first-open medians fell from 2.113 to 1.247 seconds. The Balance Sheet
+sample's first account RPC payload fell from 605,535 to 92,114 uncompressed JSON bytes. It still
+reported 2,767 matches, returned 150 lines on the first page and 1,000 on the continuation,
+with no overlap between pages.
+
+Journal lines, original-entry lookup and reversal availability can load in parallel after the
+journal header. Direct journal and period-review links start their drawer reads alongside page
+data. Completed reconciliation includes the statement metadata and records in one response.
+Cached lists can render on their first React pass. Develop had no pending review or active
+reconciliation draft available for a populated drawer timing.
+
+After the changes, Maintenance Attempts reached its results state in 0.846 seconds on first
+switch and 0.095 seconds when cached. Report analytics expanded from preloaded data in about
+0.033 seconds with keyboard activation. These two paths have no before sample in this run.

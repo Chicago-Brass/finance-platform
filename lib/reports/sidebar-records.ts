@@ -1,3 +1,4 @@
+import type { StatementSummary } from "@/lib/reconciliation/model";
 import { cleanDate } from "@/lib/dates";
 import { ledgerAccountParam } from "@/components/ledger-table-utils";
 
@@ -11,7 +12,7 @@ export type SidebarSummary = { debit?: number; credit?: number; net?: number; su
 export type SidebarOption = { value: string; label: string };
 export type SidebarOptions = { months: SidebarOption[]; accounts?: SidebarOption[]; offsets?: SidebarOption[] };
 export type SidebarAccountCounts = { total: number; debit: number; credit: number };
-export type SidebarPage<T> = { accountCounts?: SidebarAccountCounts; records: T[]; total: number; next: string | null; summary: SidebarSummary; options: SidebarOptions };
+export type SidebarPage<T> = { accountCounts?: SidebarAccountCounts; statement?: StatementSummary & { transactionCount: number; difference: number }; records: T[]; total: number; next: string | null; summary: SidebarSummary; options: SidebarOptions };
 
 export function parseSidebarFilters(params: Pick<URLSearchParams, "get">): SidebarFilters {
   const filters = { query: params.get("q")?.trim() ?? "", month: params.get("month") ?? "", account: params.get("lineAccount") ?? "",

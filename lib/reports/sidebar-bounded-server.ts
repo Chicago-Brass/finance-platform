@@ -83,9 +83,15 @@ export async function readBoundedSidebar(params: URLSearchParams): Promise<Sideb
       if (!uuid.test(statement)) throw new RangeError("Choose a valid statement.");
       const { session } = await readJson<{ session: Session }>(reconciliationRead,
         new URLSearchParams({ view: "log", account, statement }), "/api/reports/reconciliation");
-      const lines = Object.values(session.cleared).sort((a, b) =>
+      const { cleared, ...statementSummary } = session;
+      const lines = Object.values(cleared).sort((a, b) =>
         (b.payment_date ?? b.entry_date).localeCompare(a.payment_date ?? a.entry_date) || b.entry_number - a.entry_number || a.line_id.localeCompare(b.line_id));
-      return boundedSidebarPage(groupReconciliationLines(lines).map(group => reconciliationRecord<ReconciliationGroup>(group, group.lines, group.key, account)), params);
+      const groups = groupReconciliationLines(lines);
+      return {
+        ...boundedSidebarPage(groups.map(group => reconciliationRecord<ReconciliationGroup>(group, group.lines, group.key, account)), params),
+        statement: { ...statementSummary, transactionCount: groups.length,
+          difference: session.opening_cents + lines.reduce((sum, line) => checkCents(sum + line.amount_cents), 0) - session.ending_cents },
+      };
     }
     const line = params.get("line") ?? "";
     if (!/^\d{1,19}$/.test(line)) throw new RangeError("Choose a valid payment line.");

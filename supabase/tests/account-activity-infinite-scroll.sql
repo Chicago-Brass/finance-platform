@@ -28,13 +28,13 @@ do $$
 declare first_page jsonb; next_page jsonb; last_line jsonb; filtered jsonb;
 begin
   first_page := public.get_account_activity_filtered('977.511','2032-01-01','2032-01-31');
-  assert jsonb_array_length(first_page->'lines') = 1000, 'First page must have exactly 1000 lines';
+  assert jsonb_array_length(first_page->'lines') = 150, 'First page should be sized for the initial render';
   assert (first_page->>'totalLines')::integer = 1005 and (first_page->>'debitLines')::integer = 1005, 'Counts must cover the whole account';
   assert (first_page->>'truncated')::boolean, 'Next page must be available';
-  last_line := first_page->'lines'->999;
+  last_line := first_page->'lines'->149;
   next_page := public.get_account_activity_filtered('977.511','2032-01-01','2032-01-31',
     p_after_date=>(last_line->>'date')::date,p_after_entry=>(last_line->>'entry')::bigint,p_after_line=>(last_line->>'lineNo')::integer);
-  assert jsonb_array_length(next_page->'lines') = 5 and not (next_page->>'truncated')::boolean, 'All remaining lines must be reachable';
+  assert jsonb_array_length(next_page->'lines') = 855 and not (next_page->>'truncated')::boolean, 'All remaining lines must be reachable';
   assert not exists (select from jsonb_array_elements(first_page->'lines') a join jsonb_array_elements(next_page->'lines') b on a->>'id'=b->>'id'), 'Pages must not repeat lines';
   filtered := public.get_account_activity_filtered('977.511','2032-01-01','2032-01-31',p_query=>'Beyond first page client');
   assert (filtered->>'total')::integer = 1 and filtered->'lines'->0->>'referenceNumber' = 'REF-1', 'Search must find a client beyond the first page';

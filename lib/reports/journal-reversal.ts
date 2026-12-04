@@ -30,13 +30,14 @@ export async function getJournalReversalTarget(entryNumber: number) {
 }
 
 export async function journalCanShowReversal(entry: { id: string; rule_code: string | null } & Parameters<typeof isJournalReversalSource>[0]) {
-  if (!isJournalReversalSource(entry) || !await canReverseJournals()) return false;
+  if (!isJournalReversalSource(entry)) return false;
   return ledgerRead(async client => {
-    const [reversal, rule] = await Promise.all([
+    const [allowed, reversal, rule] = await Promise.all([
+      canReverseJournals(),
       client.from("journal_entries").select("id").eq("reverses_entry_id", entry.id)
         .in("status", ["posted", "pending"]).maybeSingle(),
       entry.rule_code ? client.from("ledger_rules").select("reversible").eq("rule_code", entry.rule_code).maybeSingle() : null,
     ]);
-    return !reversal.error && !rule?.error && !reversal.data && rule?.data?.reversible !== false;
+    return allowed && !reversal.error && !rule?.error && !reversal.data && rule?.data?.reversible !== false;
   });
 }
