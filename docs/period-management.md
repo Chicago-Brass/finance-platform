@@ -26,8 +26,10 @@ Missing periods display Closed without creating a period or bypassing the review
 Mixed groups keep a neutral Mixed pill. Posted journals, review requests and append-only history
 aggregate over the selected group. Yellow badges show pending-review counts on both the group and tab.
 Close period and Reopen period appear only in month grouping for authorized users. Grouped views
-do not change several months at once. Posted entries reuse the journal drawer.
-Selecting a review row opens its saved journal lines in a sidebar. Authorized reviewers can keep
+do not change several months at once. Posted journals show the same ledger-line columns as General
+Ledger for the selected accounting period. Selecting a line opens the full journal with that line selected.
+Selecting a review row opens the shared journal drawer with a posting review panel above the entry.
+Authorized reviewers can keep
 the original accounting date as an exception or choose a new date in a different open month. Both
 decisions require a reason. The review preserves the original request date, journal IDs and source
 date, and records the original and final posting dates in history. Requests awaiting Airtable

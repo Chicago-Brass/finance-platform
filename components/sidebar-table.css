@@ -1,0 +1,30 @@
+.sidebar-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--report-text-size, 13px);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-table :is(th, td) {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+.sidebar-table thead th {
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sidebar-table tbody th { font-weight: 400; }
+.sidebar-table tfoot :is(th, td) {
+  background: var(--surface-2);
+  font-weight: 650;
+}
+.sidebar-table :is(th, td).num {
+  text-align: right;
+  white-space: nowrap;
+}
+.sidebar-table > :last-child > tr:last-child > :is(th, td) { border-bottom: 0; }

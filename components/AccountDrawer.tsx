@@ -1,5 +1,6 @@
 "use client";
 
+import { SidebarTable } from "./SidebarTable";
 import { memo, useId, useRef, useState } from "react";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { dayBefore, lineTotals, naturalNet, rangeMonths } from "@/lib/reports/account-activity";
@@ -10,7 +11,7 @@ import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
 import { ReportLink } from "./ReportNavigation";
 import { useReportQuery } from "./ReportData";
-import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
+import { SidebarRecordFilters, SidebarRecordsFooter } from "./SidebarRecords";
 import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
 import { journalLedgerHref, journalLedgerUrl, safeAuditLink } from "./ledger-table-utils";
 import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
@@ -37,6 +38,8 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
     url: appendSidebarFilters(`/api/reports/sidebar?kind=account&${params}`, filters), getId: lineId,
   });
   const data = context.data, visible = list.records;
+  const counts = list.accountCounts;
+  const months = Math.max(1, rangeMonths(from, to).length);
   const net = data ? naturalNet(data.debit, data.credit, data.account.normalBalance) : 0;
   const previous = data?.previous?.net;
   const change = previous == null || previous === 0 ? null : (net - previous) / Math.abs(previous);
@@ -87,21 +90,23 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
             <p className="sidebar-context-label">Full selected period</p>
             <div className="drill-tiles">{mode === "balance" ? <>
               <div className="drill-tile"><span>Opening · {formatDate(dayBefore(from))}</span><strong>{money(data.opening ?? 0)}</strong></div>
-              <div className="drill-tile"><span>Debits</span><strong>{money(data.debit)}</strong></div>
-              <div className="drill-tile"><span>Credits</span><strong>{money(data.credit)}</strong></div>
-              <div className="drill-tile is-result"><span>Closing · {formatDate(to)}</span><strong>{money((data.opening ?? 0) + net)}</strong></div>
+              <div className="drill-tile"><span>Debits</span><strong>{money(data.debit)}</strong>{counts && <small>{counts.debit.toLocaleString("en-US")} lines</small>}</div>
+              <div className="drill-tile"><span>Credits</span><strong>{money(data.credit)}</strong>{counts && <small>{counts.credit.toLocaleString("en-US")} lines</small>}</div>
+              <div className="drill-tile is-result"><span>Current balance</span><strong>{money((data.opening ?? 0) + net)}</strong><small>As of {formatDate(to)}</small></div>
             </> : <>
               <div className="drill-tile"><span>Net activity</span><strong>{money(net)}</strong><small>{data.account.normalBalance === "credit" ? "Credit" : "Debit"}-normal account</small></div>
               <div className="drill-tile"><span>vs same dates {data.previous?.from.slice(0, 4)}</span><strong>{percent(change)}</strong><small>Prior {money(previous ?? 0)}</small></div>
-              <div className="drill-tile"><span>Avg per month</span><strong>{money(Math.round(net / Math.max(1, rangeMonths(from, to).length)))}</strong></div>
+              <div className="drill-tile"><span>Posted lines</span><strong>{counts?.total.toLocaleString("en-US") ?? (list.pending ? "…" : "N/A")}</strong>
+                {counts && <small>{counts.debit.toLocaleString("en-US")} debits / {counts.credit.toLocaleString("en-US")} credits</small>}
+              </div>
+              <div className="drill-tile"><span>Avg per month</span><strong>{money(Math.round(net / months))}</strong><small>{months} {months === 1 ? "month" : "months"}</small></div>
             </>}</div>
           </>}
       </section>
       <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showOffset />
-      {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
       {!list.pending && !list.error && <>
             <div className="drill-lines" role="region" aria-label="Account ledger lines">
-              <table className="drill-table">
+              <SidebarTable className="drill-table">
                 <colgroup>
                   <col className="drill-col-entry" /><col className="drill-col-source" />
                   <col className="drill-col-standard" span={2} />
@@ -119,7 +124,7 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
                 <tbody>
                   {visible.length === 0 ? <tr><td colSpan={9} className="drill-empty">{filtered ? "No records match these filters." : "No posted records for this account in these dates."}</td></tr> : visible.map(line => <AccountActivityRow key={line.id} line={line} selected={line.id === target.lineId} />)}
                 </tbody>
-              </table>
+              </SidebarTable>
             </div>
 
       </>}

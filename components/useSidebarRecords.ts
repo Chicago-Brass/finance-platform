@@ -165,7 +165,7 @@ export function useSidebarRecords<T>({ url, getId }: { url: string; getId: (row:
 
   return { records: current?.records.slice(0, current.shown) ?? [], loadedCount: current?.records.length ?? 0,
     hasMore: !!current && (current.shown < current.records.length || current.next !== null), total: current?.total ?? 0, next: current?.next ?? null,
-    summary: current?.summary ?? {} as SidebarSummary, options: current?.options ?? emptyOptions,
+    accountCounts: current?.accountCounts, summary: current?.summary ?? {} as SidebarSummary, options: current?.options ?? emptyOptions,
     pending: !current || current.pending, error: current?.error ?? false, loadingMore: current?.loadingMore ?? false, moreError: current?.moreError ?? false,
     exporting: exportState?.key === key && exportState.pending, exportError: exportState?.key === key && exportState.error,
     loadMore, retry: refresh, scrollRef, sentinelRef, exportAll, exportRecords };

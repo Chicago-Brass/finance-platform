@@ -6,7 +6,7 @@ The browser remembers separate widths for account activity, record details and r
 Journal, reconciliation, rule activity and period review drawers share the record detail width.
 On phones the drawers fill the screen and analytics stacks under the report.
 
-Every record sidebar uses the same URL filters, private request cache, matching summary, initial
+Paginated record sidebars use the same URL filters, private request cache, initial
 1,000-record batch, infinite loading, retry and full filtered export behavior. Source-specific
 headers, financial context and actions remain intact. Action forms without record lists retain
 their existing controls.
@@ -16,19 +16,20 @@ These reveals use the already cached 1,000-record batch; another request starts 
 batch is exhausted. The footer distinguishes shown, loaded and matching counts. Rendering a
 small first group avoids rebuilding thousands of table cells whenever a cached drawer opens.
 
-| Sidebar | Authoritative records | Matching summary |
-| --- | --- | --- |
-| Income, Balance Sheet and Trial Balance account | Posted account lines | Count, debit and credit cents |
-| Rule journals | Complete matching posted journals | Count and all lines' debit/credit cents |
-| Rule attempts | Stored rule outcomes | Count and succeeded/failed/pending counts |
-| Journal entry / saved review journal | Complete entry lines | Filtered line count and debit/credit cents |
-| Completed reconciliation | Saved cleared transaction snapshot | Count and natural signed amount |
-| Payment breakdown | Members of the selected reconciliation group | Count and natural signed amount |
-| Proposed or reversal review | Proposed posting pairs or reversed source lines | Count and debit/credit cents |
+| Sidebar | Authoritative records |
+| --- | --- |
+| Income, Balance Sheet and Trial Balance account | Posted account lines |
+| Rule journals | Complete matching posted journals |
+| Rule attempts | Stored rule outcomes |
+| Completed reconciliation | Saved cleared transaction snapshot |
+| Payment breakdown | Members of the selected reconciliation group |
+| Proposed or reversal review | Proposed posting pairs or reversed source lines |
+
+Sidebar tables use the shared SidebarTable component for headings, cell spacing and amounts.
+Individual journal entries and saved review journals show the complete entry in line order.
 
 Search commits on Enter or blur. Month and relevant account, offset, side or outcome filters run
-on the full authoritative dataset before paging. Options cover the full source scope. The matching
-summary covers every match, not only the records currently loaded. Rule account/side filters
+on the full authoritative dataset before paging. Options cover the full source scope. Rule account/side filters
 select journals containing a matching line; complete journals and their total amounts remain intact.
 Rule months retain the existing Chicago posting-time semantics.
 

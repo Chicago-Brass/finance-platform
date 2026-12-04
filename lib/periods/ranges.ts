@@ -1,3 +1,5 @@
+export const PERIOD_PAGE_SIZE = 50;
+
 export type PeriodRange = { from: string; to: string };
 export const periodMonthParam = (value: string | null) => value && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(value) ? value : undefined;
 

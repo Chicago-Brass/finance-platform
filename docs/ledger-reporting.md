@@ -57,8 +57,8 @@ loads the next page, with a keyboard-accessible Load more button and explicit re
 Each section has its own loading indicator and retry.
 The shared private provider caches successful and pending reads for five minutes, including
 reopening after report navigation. Errors are not cached. Page keys include source, date/branch
-scope, filters and cursor. The full account context remains separate from the matching summary,
-whose count and debit/credit totals include every filtered line. Ranges:
+scope, filters and cursor. The context cards show the full-range posted line counts and balances independently of the
+sidebar filters. The visible record count follows the filters. Ranges:
 
 - Income Statement and General Ledger use the selected dates (`period` mode). The comparison is
   the same dates one year earlier.
@@ -235,13 +235,11 @@ signed-in user's RLS session. It reads one posted `journal_entries` header and e
 `journal_lines` record in line order, in 500-line pages. Account names come from the account FK.
 The query applies no report date, account, side or search filter. No schema change is required.
 
-The drawer uses a single-row header with an icon source link, followed by Entry details, Journal
-lines and Posting information. Entry details contains source system, source table/record, date
-and transaction type. Posting information contains rule, created/posted timestamps and journal ID.
-Event/user labels and separators between sections are hidden. The header divider and table
-borders remain visible. The line table shows only Account, Debit, Credit and an icon source link. Detailed line reference
-fields remain in the read data but are hidden in this view. The journal drawer uses the shared
-record detail width. See [sidebar widths and controls](sidebar-records.md).
+General Ledger, Periods and saved period reviews share the journal drawer. The entry number,
+accounting date, posting status and rule lead into the journal lines and totals. Source record names,
+clients, vendors, references and notes are grouped below the table. The source link appears once
+when every line points to it. Distinct line links remain in the table, and technical identifiers and
+timestamps are under Audit details. Pending review places posting controls above the entry.
 Long cells clamp to two visible lines with full values retained in text/tooltips. The selected
 line stays highlighted; normal balanced entries have no extra balance caption. Only a real totals
 mismatch shows a warning. Vertical scrolling over the table chains to the drawer; horizontal

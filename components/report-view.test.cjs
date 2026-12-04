@@ -320,8 +320,10 @@ test('Account sidebar preserves whole-period context, fixed columns and full fil
     const exported = truncated ? [credit, outside] : [credit];
     Object.assign(list, { records: [credit], total: exported.length, summary: { debit: 0, credit: truncated ? 831 : 100 }, exportAll: async () => exported });
     const selected = render(), selectedMarkup = renderToStaticMarkup(selected);
-    assert.match(selectedMarkup, /Matching credits/);
-    assert.match(selectedMarkup, truncated ? /\$8\.31/ : /\$1\.00/);
+    assert.doesNotMatch(selectedMarkup, /Matching record summary|Matching credits/);
+    assert.match(selectedMarkup, /\$1\.00/);
+    if (mode === 'balance') assert.match(selectedMarkup, /Current balance/);
+    else assert.match(selectedMarkup, /Posted lines/);
     assert.match(selectedMarkup, /\$100\.00/, 'whole-period context stays independent of sidebar filters');
     if (mode === 'balance') assert.match(selectedMarkup, /\$102\.00/);
     const header = React.Children.toArray(selected.props.children).find(child => child.type === 'header');

@@ -1,27 +1,24 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { SidebarTable } from "./SidebarTable";
 import type { ReactNode } from "react";
+import { useId, useRef, useState } from "react";
 import type { JournalEntry, JournalLine } from "@/lib/reports/journal-entry";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
-import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
-import { journalLedgerUrl, moneyTotal, safeAuditLink } from "./ledger-table-utils";
+import { moneyTotal, safeAuditLink } from "./ledger-table-utils";
 import { AccountPill } from "./AccountPill";
-import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
+import { DetailDrawer } from "./DetailDrawer";
 import { useReportQuery, useReportRefresh } from "./ReportData";
 import { ReportDataBoundary } from "./ReportNavigation";
 import { ReportIcon } from "./ReportIcons";
-import { appendSidebarFilters, type SidebarFilters } from "@/lib/reports/sidebar-records";
-import { useSidebarFilters, useSidebarRecords, type SidebarRecordsState } from "./useSidebarRecords";
-import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
 import "./journal-entry-drawer.css";
 
-type Field = [string, string | number | null];
+type Field = [string, ReactNode];
 const timestamp = (value: string | null) => value ? new Date(value).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : null;
 
 function Fields({ items }: { items: Field[] }) {
-  const fields = items.filter(([, value]) => value !== null && value !== "");
+  const fields = items.filter(([, value]) => value != null && value !== "");
   return fields.length ? <dl className="journal-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : null;
 }
 
@@ -30,81 +27,123 @@ function SourceLink({ url, label }: { url: string | null; label: string }) {
   return href ? <a className="journal-source-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={label} title={label}><ReportIcon name="externalLink" /></a> : null;
 }
 
-function JournalLineTable({ lines, selectedLineId, totals }: { lines: JournalLine[]; selectedLineId?: string; totals?: { debit: number; credit: number } }) {
-  return (
-        <table className="journal-lines">
-          <thead><tr><th scope="col">Account</th><th scope="col" className="journal-money">Debit</th><th scope="col" className="journal-money">Credit</th><th scope="col">Branch</th><th scope="col"><span className="sr-only">Source</span></th></tr></thead>
-          <tbody>{lines.map(line => <tr key={line.id} aria-selected={String(line.id) === selectedLineId} className={String(line.id) === selectedLineId ? "journal-selected-line" : undefined}>
-            <th scope="row" className="journal-account" title={`${line.account_code} ${line.account?.name ?? ""}`}><AccountPill code={line.account_code} name={line.account?.name ?? null} />{line.notes && <small className="journal-line-note">{line.notes}</small>}</th>
-            <td className="journal-money">{Number(line.debit) ? formatReportAmount(Number(line.debit)) : <span className="drill-muted">-</span>}</td><td className="journal-money">{Number(line.credit) ? formatReportAmount(Number(line.credit)) : <span className="drill-muted">-</span>}</td>
+type DisplayJournalLine = Pick<JournalLine, "id" | "account_code" | "account" | "debit" | "credit" | "notes" | "audit_link" | "branch">;
+
+export function JournalLines({ lines, selectedLineId, sourceUrl, total = lines.length, totals }: {
+  lines: DisplayJournalLine[]; selectedLineId?: string; sourceUrl?: string | null;
+  total?: number; totals?: { debit: number; credit: number };
+}) {
+  const debit = totals?.debit ?? moneyTotal(lines.map(line => line.debit));
+  const credit = totals?.credit ?? moneyTotal(lines.map(line => line.credit));
+  const hasSource = lines.some(line => line.audit_link !== sourceUrl && !!safeAuditLink(line.audit_link));
+  const difference = Math.abs(debit - credit);
+  return <section className="journal-section" aria-label="Journal lines">
+    <div className="journal-section-heading">
+      <h3>Journal lines</h3>
+      <span>{total} {total === 1 ? "line" : "lines"}</span>
+    </div>
+    {lines.length ? <div className="journal-lines-scroll" tabIndex={0} role="region" aria-label="All lines in this journal entry">
+      <SidebarTable className="journal-lines">
+        <thead><tr>
+          <th scope="col">Account</th>
+          <th scope="col" className="num">Debit</th>
+          <th scope="col" className="num">Credit</th>
+          <th scope="col" className="journal-branch">Branch</th>
+          {hasSource && <th scope="col" className="journal-source-cell">Audit</th>}
+        </tr></thead>
+        <tbody>{lines.map(line => {
+          const selected = String(line.id) === selectedLineId;
+          return <tr key={line.id} aria-selected={selected} className={selected ? "journal-selected-line" : undefined}>
+            <th scope="row" className="journal-account" title={`${line.account_code} ${line.account?.name ?? ""}`}>
+              <AccountPill code={line.account_code} name={line.account?.name ?? null} />
+              {line.notes && <small className="journal-line-note">{line.notes}</small>}
+            </th>
+            <td className="num">{Number(line.debit) ? formatReportAmount(Number(line.debit)) : <span className="drill-muted">-</span>}</td>
+            <td className="num">{Number(line.credit) ? formatReportAmount(Number(line.credit)) : <span className="drill-muted">-</span>}</td>
             <td>{line.branch || "No branch"}</td>
-            <td className="journal-source-cell"><SourceLink url={line.audit_link} label={`Open source for ${line.account_code}`} /></td>
-          </tr>)}</tbody>
-          {totals && <tfoot><tr><th scope="row">Entry totals</th><td className="journal-money">{formatReportAmount(totals.debit)}</td><td className="journal-money">{formatReportAmount(totals.credit)}</td><td colSpan={2} /></tr></tfoot>}
-        </table>
-  );
+            {hasSource && <td className="journal-source-cell"><SourceLink url={line.audit_link === sourceUrl ? null : line.audit_link} label={`Open source for ${line.account_code}`} /></td>}
+          </tr>;
+        })}</tbody>
+        <tfoot><tr>
+          <th scope="row">Entry totals</th>
+          <td className="num">{formatReportAmount(debit)}</td>
+          <td className="num">{formatReportAmount(credit)}</td>
+          <td colSpan={hasSource ? 2 : 1} />
+        </tr></tfoot>
+      </SidebarTable>
+    </div> : <p className="journal-empty">This entry has no journal lines.</p>}
+    {Math.round(difference * 100) > 0 && <p className="journal-warning" role="alert">Debit and credit totals differ by {formatReportAmount(difference)}.</p>}
+  </section>;
 }
 
-const journalLineId = (line: JournalLine) => String(line.id);
-function JournalRecordList({ list, filters, setFilters, selectedLineId }: { list: SidebarRecordsState<JournalLine>; filters: SidebarFilters; setFilters: (patch: Partial<SidebarFilters>) => void; selectedLineId?: string }) {
-  return <div ref={list.scrollRef} className="sidebar-record-scroll" tabIndex={0} role="region" aria-label="Journal record list">
-    <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showAccount />
-    {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
-    {!!list.records.length && <JournalLineTable lines={list.records} selectedLineId={selectedLineId} />}
-    <SidebarRecordsFooter state={list} />
+export function JournalEntryDetails({ entry, selectedLineId, linkedInvoices = [] }: { entry: JournalEntry; selectedLineId?: string; linkedInvoices?: string[] }) {
+  const sourceUrl = safeAuditLink(entry.audit_link);
+  const sourceName = entry.source_record_name?.trim();
+  const transaction = entry.transaction_type?.trim();
+  const description = transaction && sourceName && entry.description === `${transaction} - ${sourceName}`
+    ? transaction : entry.description;
+  const sourceRecord = sourceUrl ? <a className="journal-record-link" href={sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={sourceName ? `Open source record: ${sourceName}` : "Open source record"}>
+    {sourceName || "Open source record"} <ReportIcon name="externalLink" />
+  </a> : sourceName;
+  const referenceFields: Field[] = [
+    ["Source record", sourceRecord],
+    ["Client", entry.client_names?.join(", ")],
+    ["Vendor", entry.vendor_names?.join(", ")],
+    ["Reference number", entry.reference_number],
+    ["Transaction type", transaction === description ? null : transaction],
+    ["Vendor type", entry.vendor_type],
+    ["Source date", entry.source_date && entry.source_date !== entry.entry_date ? formatDate(entry.source_date) : null],
+  ];
+  const hasSource = referenceFields.some(([, value]) => value) || linkedInvoices.length > 0;
+  const sourceHeading = hasSource ? (entry.notes ? "Source and notes" : "Source") : "Notes";
+  return <div className="journal-detail">
+    <section className="journal-overview" aria-label="Entry overview">
+      <p className="journal-meta">
+        <time dateTime={entry.entry_date} aria-label={`Accounting date ${formatDate(entry.entry_date)}`}>{formatDate(entry.entry_date)}</time>
+        <span className={`journal-status ${entry.status}`}>{entry.status === "pending" ? "Pending review" : "Posted"}</span>
+        {entry.rule_code && <span>Rule {entry.rule_code}</span>}
+      </p>
+      {description && <p className="journal-description">{description}</p>}
+      {entry.reverses_entry_id && <p className="journal-reversal-label">{entry.reversed_entry_number ? `Reverses ${formatJournalNumber(entry.reversed_entry_number)}` : "Reversal entry"}</p>}
+    </section>
+    <JournalLines lines={entry.lines} selectedLineId={selectedLineId} sourceUrl={sourceUrl} />
+    {(hasSource || entry.notes) && <section className="journal-section journal-reference" aria-label={sourceHeading}>
+      <h3>{sourceHeading}</h3>
+      <Fields items={referenceFields} />
+      {linkedInvoices.length > 0 && <div className="journal-links">
+        {linkedInvoices.map((href, index) => <a key={href} href={href} target="_blank" rel="noreferrer">Open invoice {index + 1} in Airtable <ReportIcon name="externalLink" /></a>)}
+      </div>}
+      {entry.notes && <div className="journal-notes">{hasSource && <h4>Notes</h4>}<p>{entry.notes}</p></div>}
+    </section>}
+    <details className="journal-audit">
+      <summary>Audit details</summary>
+      <Fields items={[
+        ["Source system", entry.source_system],
+        ["Source table", entry.source_table],
+        ["Source record ID", entry.source_record_id === entry.id ? null : entry.source_record_id],
+        ["Source event", entry.source_event_type],
+        ["Created", timestamp(entry.created_at)],
+        ["Created by", entry.created_by],
+        ["Posted", timestamp(entry.posted_at)],
+        ["Posted by", entry.posted_by],
+        ["Reversal reason", entry.reversal_reason],
+        ["Journal ID", entry.id],
+      ]} />
+    </details>
   </div>;
 }
 
-export function JournalSidebarRecords({ entry, selectedLineId }: { entry: JournalEntry; selectedLineId?: string }) {
-  const { filters, setFilters } = useSidebarFilters();
-  const list = useSidebarRecords<JournalLine>({ url: appendSidebarFilters(`/api/reports/sidebar?kind=journal&entry=${entry.entry_number}`, filters), getId: journalLineId });
-  return <>
-    <DrawerExportButton disabled={list.pending || list.error || list.exporting} exporting={list.exporting} onClick={() => { void list.exportRecords(lines => exportJournalEntry({ ...entry, lines })); }} />
-    <JournalRecordList list={list} filters={filters} setFilters={setFilters} selectedLineId={selectedLineId} />
-  </>;
-}
-
-/** Compact journal lines; detailed line references stay available in the read data. */
-export function JournalEntryDetails({ entry, selectedLineId, recordList }: { entry: JournalEntry; selectedLineId?: string; recordList?: ReactNode }) {
-  const debit = moneyTotal(entry.lines.map(line => line.debit)), credit = moneyTotal(entry.lines.map(line => line.credit));
-  const balanced = Math.round(debit * 100) === Math.round(credit * 100);
-  return <>
-    <section className="journal-section" aria-label="Entry details">
-      <h3>Entry details</h3>
-      <p className="journal-description">{entry.description}</p>
-      {entry.reverses_entry_id && <p>{entry.reversed_entry_number ? `Reverses ${formatJournalNumber(entry.reversed_entry_number)}` : "Reversal entry"}</p>}
-      <Fields items={[["Source", entry.source_system], ["Table", entry.source_table], ["Record", entry.source_record_id], ["Record name", entry.source_record_name ?? null], ["Accounting date", formatDate(entry.entry_date)], ["Source date", entry.source_date ? formatDate(entry.source_date) : null], ["Transaction type", entry.transaction_type], ["Client", entry.client_names?.join(", ") ?? null], ["Vendor", entry.vendor_names?.join(", ") ?? null], ["Reference number", entry.reference_number ?? null]]} />
-      {entry.notes && <div className="journal-notes"><h4>Notes</h4><p>{entry.notes}</p></div>}
-    </section>
-    <section className="journal-section" aria-label="Journal lines">
-      <div className="journal-section-heading"><h3>Journal lines</h3><span>{entry.lines.length} lines</span></div>
-      {recordList ? <>{recordList}<dl className="journal-fields" aria-label="Complete journal totals"><div><dt>Entry debits</dt><dd>{formatReportAmount(debit)}</dd></div><div><dt>Entry credits</dt><dd>{formatReportAmount(credit)}</dd></div></dl></> : <div className="journal-lines-scroll" tabIndex={0} role="region" aria-label="All lines in this journal entry">
-        <JournalLineTable lines={entry.lines} selectedLineId={selectedLineId} totals={{ debit, credit }} />
-      </div>}
-      {!balanced && <p className="journal-warning" role="alert">Debit and credit totals differ by {formatReportAmount(Math.abs(debit - credit))}.</p>}
-    </section>
-    <section className="journal-section" aria-label="Posting information">
-      <h3>Posting information</h3>
-      <Fields items={[["Rule", entry.rule_code], ["Created", timestamp(entry.created_at)], ["Posted", timestamp(entry.posted_at)], ["Journal ID", entry.id]]} />
-    </section>
-  </>;
-}
-
-export function exportJournalEntry(entry: JournalEntry) {
-  downloadTableExcel(
-    `Journal entry ${formatJournalNumber(entry.entry_number, !!entry.reverses_entry_id)}`,
-    [entry.entry_date, entry.description, entry.rule_code ?? ""].filter(Boolean),
-    [
-      { label: "Account", width: 42, wrap: true }, { label: "Debit", width: 16, currency: true },
-      { label: "Credit", width: 16, currency: true }, { label: "Branch", width: 17 },
-      { label: "Notes", width: 36, wrap: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
-      { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
-    ],
-    entry.lines.map(line => [`${line.account_code} ${line.account?.name ?? ""}`.trim(), Number(line.debit),
-      Number(line.credit), line.branch || "No branch", line.notes, safeAuditLink(line.audit_link),
-      journalLedgerUrl(entry.entry_number, entry.entry_date)]),
-    [["Entry totals", moneyTotal(entry.lines.map(line => line.debit)), moneyTotal(entry.lines.map(line => line.credit))]],
-  );
+export function JournalDrawer({ title, closeLabel = "Close journal entry", closeDisabled, onClose, children }: {
+  title: string; closeLabel?: string; closeDisabled?: boolean; onClose: () => void; children: ReactNode;
+}) {
+  const id = useId();
+  return <DetailDrawer titleId={id} className="journal-drawer journal-entry-panel" onClose={onClose}>
+    <header className="drill-header">
+      <div className="drill-heading"><h2 id={id}>{title}</h2></div>
+      <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label={closeLabel} disabled={closeDisabled} onClick={onClose}>×</button>
+    </header>
+    <div className="journal-content">{children}</div>
+  </DetailDrawer>;
 }
 
 export function JournalEntryDrawer({ entryNumber, selectedLineId, linkedInvoices, onClose }: { entryNumber: number; selectedLineId?: string; linkedInvoices?: string[]; onClose: () => void }) {
@@ -112,8 +151,6 @@ export function JournalEntryDrawer({ entryNumber, selectedLineId, linkedInvoices
   const url = `/api/reports/journal-entry?entry=${entryNumber}`;
   const query = useReportQuery<JournalEntry & { canReverse?: boolean }>(url);
   const refresh = useReportRefresh();
-  const { filters, setFilters } = useSidebarFilters();
-  const list = useSidebarRecords<JournalLine>({ url: appendSidebarFilters(`/api/reports/sidebar?kind=journal&entry=${entryNumber}`, filters), getId: journalLineId });
   const confirm = useRef<HTMLDialogElement>(null);
   const [reversing, setReversing] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; failed: boolean } | null>(null);
@@ -140,20 +177,7 @@ export function JournalEntryDrawer({ entryNumber, selectedLineId, linkedInvoices
       setReversing(false);
     }
   }
-  return <DetailDrawer titleId={`${id}-title`} className="journal-drawer" onClose={onClose}>
-    <header className="drill-header"><div className="drill-heading"><h2 id={`${id}-title`}>Journal entry {formatJournalNumber(entryNumber, !!query.data?.reverses_entry_id)}</h2></div>
-      <DrawerExportButton disabled={query.pending || !query.data || list.pending || list.error || list.exporting} exporting={list.exporting} onClick={() => {
-        if (!query.data) return;
-        const entry = query.data;
-        void list.exportRecords(lines => exportJournalEntry({ ...entry, lines }));
-      }} />
-      <SourceLink url={query.data?.audit_link ?? null} label="Open source record" />
-      {query.data?.canReverse && (!feedback || feedback.failed) &&
-        <button type="button" className="btn journal-reverse-button" disabled={reversing} onClick={() => confirm.current?.showModal()}>
-          {reversing ? "Reversing..." : "Reverse entry"}
-        </button>}
-      <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close journal entry" onClick={onClose}><span aria-hidden="true">×</span></button>
-    </header>
+  return <JournalDrawer title={`Journal entry ${formatJournalNumber(entryNumber, !!query.data?.reverses_entry_id)}`} onClose={onClose}>
     {feedback && <p className="journal-reversal-feedback" role={feedback.failed ? "alert" : "status"}>{feedback.message}</p>}
     <dialog ref={confirm} className="ledger-sync-dialog" aria-labelledby={`${id}-reverse-title`}
       onKeyDown={event => event.stopPropagation()}>
@@ -164,14 +188,17 @@ export function JournalEntryDrawer({ entryNumber, selectedLineId, linkedInvoices
         <button type="button" className="btn journal-reverse-button" onClick={() => void reverse()}>Reverse entry</button>
       </div>
     </dialog>
-    <div className="journal-content" aria-busy={query.pending}>
-      {!!linkedInvoices?.length && <section className="journal-section" aria-label="Linked invoices">
-        <h3>Linked invoices</h3>
-        <ul>{linkedInvoices.map((href, index) => <li key={href}><a href={href} target="_blank" rel="noreferrer">Open invoice {index + 1} in Airtable</a></li>)}</ul>
-      </section>}
+    <div aria-busy={query.pending}>
       <ReportDataBoundary resetKey={entryNumber}>
-        {query.pending ? <div className="drill-state drill-loading" role="status"><span className="report-spinner" aria-hidden="true" />Loading journal entry...</div> : query.error || !query.data ? <div className="drill-state" role="alert"><p>Journal entry could not be loaded.</p><button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></div> : <JournalEntryDetails entry={query.data} selectedLineId={selectedLineId} recordList={<JournalRecordList list={list} filters={filters} setFilters={setFilters} selectedLineId={selectedLineId} />} />}
+        {query.pending ? <div className="drill-state drill-loading" role="status"><span className="report-spinner" aria-hidden="true" />Loading journal entry...</div> : query.error || !query.data ? <div className="drill-state" role="alert"><p>Journal entry could not be loaded.</p><button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></div> : <>
+          <JournalEntryDetails entry={query.data} selectedLineId={selectedLineId} linkedInvoices={linkedInvoices} />
+          {query.data.canReverse && (!feedback || feedback.failed) && <div className="journal-actions">
+            <button type="button" className="btn btn-quiet journal-reverse-action" disabled={reversing} onClick={() => confirm.current?.showModal()}>
+              {reversing ? "Reversing..." : "Reverse entry"}
+            </button>
+          </div>}
+        </>}
       </ReportDataBoundary>
     </div>
-  </DetailDrawer>;
+  </JournalDrawer>;
 }

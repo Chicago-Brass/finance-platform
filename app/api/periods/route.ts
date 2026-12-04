@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { periodQueryRange } from "@/lib/periods/ranges";
+import { getGeneralLedger, getLedgerAccounts, getLedgerCount } from "@/lib/reports/ledger";
+import { PERIOD_PAGE_SIZE, periodQueryRange } from "@/lib/periods/ranges";
 
 export const dynamic = "force-dynamic";
 const reviewJournals = "journals:journal_entries!journal_entries_posting_request_id_fkey(id,entry_number,status,description,rule_code)";
@@ -17,8 +18,9 @@ export async function GET(request: Request) {
   try { selection = periodQueryRange(params); }
   catch (error) { return NextResponse.json({error: error instanceof Error ? error.message : "Choose a valid date range."}, {status: 400}); }
   const {selected, overview} = selection;
-  const page = Math.max(1, Math.min(10000, Number(params.get("page")) || 1)),
-    from = (Math.floor(page) - 1) * 50;
+  const page = Math.max(1, Math.min(10000, Math.floor(Number(params.get("page"))) || 1));
+  const from = (page - 1) * PERIOD_PAGE_SIZE;
+  const to = from + PERIOD_PAGE_SIZE - 1;
   const tab = params.get("tab") ?? "posted";
   try {
     const requestId = params.get("requestId");
@@ -47,49 +49,31 @@ export async function GET(request: Request) {
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }
-    let detail =
-      tab === "amount-adjustments"
-        ? client
-            .from("ledger_amount_reviews")
+    const requests = tab === "pending"
+      ? client.from("ledger_posting_requests")
+          .select(
+            `id,kind,source_table,source_record_id,event_type,accounting_date,approved_entry_date,status,created_at,reviewed_at,reviewed_by,review_reason,last_error,writeback_pending,payload,${reviewJournals}`,
+            { count: "exact" },
+          )
+          .gte("accounting_date", selected.from).lte("accounting_date", selected.to)
+          .neq("status", "superseded").order("created_at", { ascending: false }).range(from, to)
+      : null;
+    const detail = requests
+      ? (params.get("status") === "all" ? requests : requests.or("status.eq.pending,writeback_pending.eq.true"))
+      : tab === "amount-adjustments"
+        ? client.from("ledger_amount_reviews")
             .select("source_table,source_record_id,rule_code,reason,updated_at", { count: "exact" })
             .order("updated_at", { ascending: false })
-            .order("source_table")
-            .order("source_record_id")
-            .order("rule_code")
-            .range(from, from + 49)
-        : tab === "pending"
-        ? client
-            .from("ledger_posting_requests")
-            .select(
-              `id,kind,source_table,source_record_id,event_type,accounting_date,approved_entry_date,status,created_at,reviewed_at,reviewed_by,review_reason,last_error,writeback_pending,payload,${reviewJournals}`,
-              { count: "exact" },
-            )
-            .gte("accounting_date", selected.from)
-            .lte("accounting_date", selected.to)
-            .neq("status", "superseded")
-            .order("created_at", { ascending: false })
-            .range(from, from + 49)
+            .order("source_table").order("source_record_id").order("rule_code").range(from, to)
         : tab === "history"
-          ? client
-              .from("ledger_period_history")
-              .select("*", { count: "exact" })
-              .gte("period_month", selected.from)
-              .lte("period_month", selected.to)
-              .order("created_at", { ascending: false })
-              .range(from, from + 49)
-          : client
-              .from("journal_entries")
-              .select(
-                "id,entry_number,entry_date,description,rule_code,posted_at,posting_request_id",
-                { count: "exact" },
-              )
-              .gte("period_month", selected.from)
-              .lte("period_month", selected.to)
-              .eq("status", "posted")
-              .order("entry_number", { ascending: false })
-              .range(from, from + 49);
-    if (tab === "pending" && params.get("status") !== "all")
-      detail = detail.or("status.eq.pending,writeback_pending.eq.true");
+          ? client.from("ledger_period_history").select("*", { count: "exact" })
+              .gte("period_month", selected.from).lte("period_month", selected.to)
+              .order("created_at", { ascending: false }).range(from, to)
+          : Promise.all([
+              getGeneralLedger(selected.from, selected.to, page, {}, PERIOD_PAGE_SIZE),
+              getLedgerCount(selected.from, selected.to),
+              getLedgerAccounts(),
+            ]).then(([ledger, count, accounts]) => ({ data: ledger.rows, count, accounts, error: null }));
     const [membership, periods, rows] = await Promise.all([
       client
         .from("app_users")
@@ -112,6 +96,7 @@ export async function GET(request: Request) {
         periods: periods.data,
         rows: rows.data,
         total: rows.count,
+        ...("accounts" in rows ? { accounts: rows.accounts } : {}),
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

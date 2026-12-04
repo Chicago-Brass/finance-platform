@@ -1,5 +1,6 @@
 "use client";
 
+import { SidebarTable } from "./SidebarTable";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { todayChicago } from "@/lib/dates";
@@ -19,7 +20,7 @@ import { useReportRead, useReportRefresh, useReportRevision } from "./ReportData
 import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
 import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
-import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
+import { SidebarRecordFilters, SidebarRecordsFooter } from "./SidebarRecords";
 const statementGroupId = (group: ReconciliationGroup) => group.key;
 
 const endpoint = "/api/reports/reconciliation";
@@ -303,9 +304,8 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
       <h3>Reconciled transactions <span>{totals.count}</span></h3>
       <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Reconciled transactions">
         <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} />
-        {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
-        {!!list.records.length && <table>
-          <thead><tr><th scope="col">Transaction</th><th scope="col" className="reconcile-detail-amount">Amount</th></tr></thead>
+        {!!list.records.length && <SidebarTable>
+          <thead><tr><th scope="col">Transaction</th><th scope="col" className="num">Amount</th></tr></thead>
           <tbody>{list.records.map(group => {
             const line = group.lines[0];
             const audit = safeAuditLink(line.audit_link);
@@ -322,9 +322,9 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
                 {line.reference_number && ` · ${line.reference_number}`}
                 {audit && <> · <a href={audit} target="_blank" rel="noreferrer">Airtable</a></>}
               </small>
-            </td><td className="reconcile-detail-amount">{money(group.amount)}</td></tr>;
+            </td><td className="num">{money(group.amount)}</td></tr>;
           })}</tbody>
-        </table>}
+        </SidebarTable>}
         <SidebarRecordsFooter state={list} />
       </div>
     </> : <p className="drill-state" role={error ? "alert" : "status"}>{error || "Loading completed statement…"}</p>}

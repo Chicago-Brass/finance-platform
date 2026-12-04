@@ -10,7 +10,8 @@ export const EMPTY_SIDEBAR_FILTERS: SidebarFilters = { query: "", month: "", acc
 export type SidebarSummary = { debit?: number; credit?: number; net?: number; succeeded?: number; failed?: number; pending?: number };
 export type SidebarOption = { value: string; label: string };
 export type SidebarOptions = { months: SidebarOption[]; accounts?: SidebarOption[]; offsets?: SidebarOption[] };
-export type SidebarPage<T> = { records: T[]; total: number; next: string | null; summary: SidebarSummary; options: SidebarOptions };
+export type SidebarAccountCounts = { total: number; debit: number; credit: number };
+export type SidebarPage<T> = { accountCounts?: SidebarAccountCounts; records: T[]; total: number; next: string | null; summary: SidebarSummary; options: SidebarOptions };
 
 export function parseSidebarFilters(params: Pick<URLSearchParams, "get">): SidebarFilters {
   const filters = { query: params.get("q")?.trim() ?? "", month: params.get("month") ?? "", account: params.get("lineAccount") ?? "",

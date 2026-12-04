@@ -20,27 +20,30 @@ function loader(mocks={}) {
   }return file=>load(path.resolve(__dirname,file));
 }
 const line = (id,account_code,debit,credit,extra={})=>({id,line_no:id,account_code,account:{name:account_code==='112.100'?'Operating bank':'Loan component'},debit,credit,notes:null,audit_link:null,offset_account_code:null,vendor_ref:[],customer_ref:[],order_ref:[],po_ref:[],invoice_ref:[],employee_ref:[],state_code:null,airtable_record_id:null,branch:null,...extra});
-const entry={id:'journal-id',entry_number:42,entry_date:'2026-01-09',source_date:'2026-01-08',status:'posted',description:'Loan principal + interest',rule_code:'PAY-16',transaction_type:'Loan payment',notes:'Full <entry> notes',audit_link:'https://airtable.com/source',source_system:'airtable',source_event_type:'sent',source_table:'Payments',source_record_id:'source-id',source_record_name:'Payment P-42',external_ref:'legacy-record-id',client_names:['Example Client'],vendor_names:['Example Vendor'],reference_number:'REF-42',created_at:'2026-01-09T14:00:00Z',created_by:'Operator',posted_at:'2026-01-09T14:01:00Z',posted_by:'Ledger',reverses_entry_id:null,reversal_reason:null,lines:[line(1,'112.100','0.00','1000.00'),line(2,'232.100','700.00','0.00',{branch:'Chicago',notes:'Principal allocation',invoice_ref:['invoice-id'],po_ref:['po-id'],vendor_ref:['vendor-id'],airtable_record_id:'airtable-id',audit_link:'https://airtable.com/line'}),line(3,'007.003','300.00','0.00',{audit_link:'javascript:alert(1)'})]};
+const entry={id:'journal-id',entry_number:42,entry_date:'2026-01-09',source_date:'2026-01-08',status:'posted',description:'Loan principal + interest',rule_code:'PAY-16',transaction_type:'Loan payment',notes:'Full <entry> notes',audit_link:'https://airtable.com/source',source_system:'airtable',source_event_type:'sent',source_table:'Payments',source_record_id:'source-id',source_record_name:'Payment P-42',external_ref:'legacy-record-id',client_names:['Example Client'],vendor_names:['Example Vendor'],vendor_type:'Service provider',reference_number:'REF-42',created_at:'2026-01-09T14:00:00Z',created_by:'Operator',posted_at:'2026-01-09T14:01:00Z',posted_by:'Ledger',reverses_entry_id:null,reversal_reason:null,lines:[line(1,'112.100','0.00','1000.00',{audit_link:'https://airtable.com/source'}),line(2,'232.100','700.00','0.00',{branch:'Chicago',notes:'Principal allocation',invoice_ref:['invoice-id'],po_ref:['po-id'],vendor_ref:['vendor-id'],airtable_record_id:'airtable-id',audit_link:'https://airtable.com/line'}),line(3,'007.003','300.00','0.00',{audit_link:'javascript:alert(1)'})]};
 
 test('Journal entry displays every split line, cents totals and organized source/posting details',()=>{
   const {JournalEntryDetails}=loader()('JournalEntryDrawer.tsx');
   const html=renderToStaticMarkup(React.createElement(JournalEntryDetails,{entry,selectedLineId:'2'}));
-  for(const heading of ['Entry details','Journal lines','Posting information'])assert.ok(html.includes(`<h3>${heading}</h3>`));
+  const overview=html.indexOf('aria-label="Entry overview"');
+  const lines=html.indexOf('aria-label="Journal lines"');
+  const source=html.indexOf('aria-label="Source and notes"');
+  const audit=html.indexOf('<summary>Audit details</summary>');
+  assert.ok(overview >= 0 && overview < lines && lines < source && source < audit);
   for(const value of ['112.100','232.100','007.003','source-id','PAY-16','Jan 9, 2026'])assert.ok(html.includes(value),value);
-  const details=html.match(/<section[^>]*aria-label="Entry details"[\s\S]*?<\/section>/)[0];
-  const posting=html.match(/<section[^>]*aria-label="Posting information"[\s\S]*?<\/section>/)[0];
-  for(const label of ['Source','Table','Record','Record name','Accounting date','Source date','Transaction type','Client','Vendor','Reference number']) assert.ok(details.includes(`<dt>${label}</dt>`));
-  assert.doesNotMatch(details,/<dt>Rule<\/dt>|legacy-record-id/);
-  assert.match(details,/Example Client[\s\S]*Example Vendor[\s\S]*REF-42/);
-  for(const label of ['Rule','Created','Posted','Journal ID']) assert.ok(posting.includes(`<dt>${label}</dt>`));
-  assert.doesNotMatch(html,/<dt>(Event|Posted by|Created by|Status)<\/dt>|<h3>References<\/h3>/);
+  assert.match(html.slice(overview, lines), /Accounting date[\s\S]*Posted[\s\S]*PAY-16/);
+  assert.match(html.slice(source, audit), /Payment P-42[\s\S]*Example Client[\s\S]*Example Vendor[\s\S]*REF-42[\s\S]*Service provider/);
+  assert.match(html.slice(audit), /Source system[\s\S]*Source table[\s\S]*Source record ID[\s\S]*Created[\s\S]*Posted[\s\S]*Journal ID/);
+  assert.doesNotMatch(html, /legacy-record-id|Matching records|Search records|Export Current View/);
   for(const value of ['Payment P-42','Chicago','No branch','Principal allocation']) assert.ok(html.includes(value),value);
   assert.match(html,/>3 lines</); assert.match(html,/aria-selected="true"/);
   for(const label of ['Account','Debit','Credit','Branch']) assert.ok(html.includes(`>${label}</th>`));
   assert.doesNotMatch(html,/journal-line-number|Selected line|Open line source|Debits equal credits/);
   assert.match(html,/aria-label="Open source for 232\.100"/);
+  assert.equal((html.match(/href="https:\/\/airtable.com\/source"/g)||[]).length,1);
   assert.doesNotMatch(html,/invoice-id|po-id|vendor-id|airtable-id|>Vendor<\/th>|>Invoice<\/th>|>Airtable record<\/th>/);
   const table=html.match(/<table[\s\S]*?<\/table>/)[0];
+  assert.match(table, /class="sidebar-table journal-lines"/);
   assert.equal((table.match(/scope="col"/g)||[]).length,5,'only account, debit, credit, branch and source columns');
   assert.equal((html.match(/\$1,000\.00/g)||[]).length,3,'one cash line and equal debit/credit totals');
   assert.equal((table.match(/class="drill-muted">-<\/span>/g)||[]).length,3); assert.doesNotMatch(html,/role="alert"/);
@@ -57,9 +60,9 @@ function find(node,predicate){
 
 test('Full Ledger rows open the journal with pointer, Enter or Space while audit links stay independent',()=>{
   const updates=[];
-  const {GeneralLedgerTable}=loader()('LedgerTable.tsx');
+  const {LedgerLinesTable}=loader()('LedgerTable.tsx');
   const row={line_id:'2',line_no:2,date:entry.entry_date,entry_number:42,account_number:'232.100',account_name:'Auto Loan',offsetting_account_number:'112.100',offsetting_account_name:'Bank',debit:'700.00',credit:'0.00',notes:null,audit_link:'https://airtable.com/source',offset_is_split:false};
-  const tree=GeneralLedgerTable({rows:[row],from:'2026-01-01',to:'2026-01-31',page:1,pageSize:100,hasNext:false,onOpenJournal:(entryNumber,lineId)=>updates.push({entryNumber,lineId})});
+  const tree=LedgerLinesTable({rows:[row],onOpenJournal:(entryNumber,lineId)=>updates.push({entryNumber,lineId})});
   const tableRow=find(tree,node=>node.type==='tr'&&node.props.className?.includes('ledger-entry-row'));
   assert.equal(tableRow.props.tabIndex,0); assert.equal(tableRow.props['aria-haspopup'],'dialog');
   let focused=0;const current={focus(){focused++;}};
@@ -87,15 +90,14 @@ test('Journal drawer header renders immediately; loading and error states do not
   }
 });
 
-test('Loaded journal uses a single header row with an icon source link and no repeated subtitle',()=>{
+test('Journal drawer puts journal lines before source and audit details',()=>{
   const {JournalEntryDrawer}=loader({'./ReportData':{useReportRefresh:()=>()=>{},useReportQuery:()=>({data:{...entry,canReverse:true},pending:false,error:false,retry(){}})}})('JournalEntryDrawer.tsx');
   const html=renderToStaticMarkup(React.createElement(JournalEntryDrawer,{entryNumber:42,onClose(){}}));
   const header=html.match(/<header[\s\S]*?<\/header>/)[0];
-  assert.match(header,/Journal entry 000042/);
-  assert.match(header,/aria-label="Open source record"/);
-  assert.match(header,/class="btn journal-reverse-button"[^>]*>Reverse entry/);
-  assert.match(header,/href="https:\/\/airtable.com\/source"/);
-  assert.doesNotMatch(header,/<p(?:\s|>)|General Ledger|Complete entry|>Open source record</);
+  assert.match(header,/Journal entry 000042[\s\S]*Close journal entry/);
+  assert.doesNotMatch(header,/Reverse entry|Open source/);
+  assert.match(html,/Journal lines[\s\S]*Open source record[\s\S]*Audit details[\s\S]*journal-reverse-action/);
+  assert.doesNotMatch(html,/Export journal|Export Current View/);
 });
 
 test('Journal table preserves vertical scroll chaining to the drawer while containing horizontal scrolling',()=>{

@@ -57,8 +57,11 @@ export async function readAccountSidebar(params: URLSearchParams): Promise<Sideb
     return data as AccountActivityPage & { summary: SidebarSummary; months: SidebarOption[] };
   });
   for (const line of page.lines) { safeInteger(line.debit); safeInteger(line.credit); safeInteger(line.entry); }
+  const accountCounts = { total: safeInteger(page.totalLines), debit: safeInteger(page.debitLines), credit: safeInteger(page.creditLines) };
+  if (Object.values(accountCounts).some(count => count < 0)) throw new Error("Invalid account line count.");
   const last = page.lines.at(-1), excluded = !!filters.account && filters.account !== input.account;
   return checkedPage({
+    accountCounts,
     records: excluded ? [] : page.lines, total: excluded ? 0 : page.total,
     next: !excluded && page.truncated && last ? JSON.stringify({ date: last.date, entry: last.entry, line: last.lineNo }) : null,
     summary: excluded ? { debit: 0, credit: 0 } : page.summary,

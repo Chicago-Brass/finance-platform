@@ -81,9 +81,7 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 .drill-link-button { border: 0; padding: 0; background: transparent; color: var(--steel); font: inherit; font-size: 12px; cursor: pointer; }
 
 .drill-lines { border-top: 1px solid var(--rule); }
-.drill-table { width: 100%; min-width: 960px; table-layout: fixed; border-collapse: collapse; font-size: var(--report-text-size); }
-.drill-table th { position: sticky; top: var(--drill-filter-height); z-index: 1; padding: 7px 8px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--rule); }
-.drill-table td { padding: 7px 8px; border-bottom: 1px solid #eef2f6; vertical-align: top; white-space: nowrap; }
+.drill-table { min-width: 960px; table-layout: fixed; }
 /* Fixed widths keep account information in the same position across rows. */
 .drill-table .drill-col-entry { width: 72px; }
 .drill-table .drill-col-source { width: calc(30% - 72px); }
@@ -94,7 +92,6 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 .drill-table .drill-copy { display: block; }
 .drill-table :is(th, td):first-child { padding-inline: 14px 4px; }
 .drill-table .drill-audit { padding-inline: 4px; }
-.drill-table .num { text-align: right; }
 .drill-table tbody tr:hover td { background: var(--surface-2); }
 .drill-table tr.is-target td { background: #dbe7f4; font-weight: 600; color: var(--navy); }
 .drill-table .drill-audit { text-align: center; }

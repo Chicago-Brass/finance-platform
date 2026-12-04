@@ -7,7 +7,7 @@ import { SidebarResizeHandle } from "./SidebarResizeHandle";
 import type { SidebarWidthGroup } from "./SidebarResizeHandle";
 import "./account-drawer.css";
 
-const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex='-1'])";
 
 /** Shared modal behavior for account activity and full journal entries. */
 export function DetailDrawer({ titleId, descriptionId, className = "", resize = "detail", onClose, children }: {

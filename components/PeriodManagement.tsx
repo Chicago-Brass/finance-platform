@@ -3,24 +3,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { todayChicago } from "@/lib/dates";
-import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
-import { formatReportAmount } from "@/lib/format";
+import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { useReportQuery, useReportRead, useReportRefresh, useReportRevision } from "./ReportData";
 import { SearchableSelect } from "./SearchableSelect";
 import { FilterBar, FilterField } from "./FilterControls";
 import { DismissibleMenu } from "./DismissibleMenu";
 import { CalendarMark } from "./ReportViewControls";
-import { initialPeriod, periodDataRequest, periodMonthParam, periodGroups, periodPresets, periodRange, type PeriodGrouping, type PeriodOverview, type PeriodRange } from "@/lib/periods/ranges";
+import { initialPeriod, PERIOD_PAGE_SIZE, periodDataRequest, periodMonthParam, periodGroups, periodPresets, periodRange, type PeriodGrouping, type PeriodOverview, type PeriodRange } from "@/lib/periods/ranges";
+import type { LedgerAccountOption, LedgerRow } from "@/lib/reports/ledger";
+import { LedgerLinesTable } from "./LedgerTable";
 import { ledgerEntryParam } from "./ledger-table-utils";
 import { useDrawerUrl } from "./useDrawerUrl";
-import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
+import { DetailDrawer } from "./DetailDrawer";
 import type { JournalEntry } from "@/lib/reports/journal-entry";
-import { JournalEntryDrawer, JournalEntryDetails, JournalSidebarRecords } from "./JournalEntryDrawer";
-import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
+import { JournalDrawer, JournalEntryDrawer, JournalEntryDetails, JournalLines } from "./JournalEntryDrawer";
 import type { ReviewSidebarRecord } from "@/lib/reports/sidebar-bounded-server";
-import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
-import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
+import { useSidebarRecords } from "./useSidebarRecords";
+import { SidebarRecordsFooter } from "./SidebarRecords";
 import "./period-management.css";
 
 type Period = PeriodOverview & {
@@ -69,15 +69,6 @@ type AmountReview = {
   reason: string;
   updated_at: string;
 };
-type Posted = {
-  id: string;
-  entry_number: number;
-  entry_date: string;
-  description: string;
-  rule_code: string;
-  posted_at: string;
-  posting_request_id: string | null;
-};
 type History = {
   id: string;
   action: string;
@@ -94,7 +85,8 @@ type History = {
 type Data = {
   canManage: boolean;
   periods: Period[];
-  rows: (Review | AmountReview | Posted | History)[];
+  rows: (Review | AmountReview | LedgerRow | History)[];
+  accounts?: LedgerAccountOption[];
   total: number;
 };
 type ReviewDetails = {
@@ -181,7 +173,7 @@ export function ReviewPostingControls({ originalDate, today, busy, error, onAppr
     event.preventDefault();
     if (!busy && reason.trim() && (!move || (date && !sameMonth))) onApprove(reason.trim(), move ? date : undefined);
   }}>
-    <h3>Approve posting</h3>
+    <h3>Posting review</h3>
     <fieldset disabled={busy}>
       <legend>Posting date</legend>
       <label><input type="radio" name="review-posting-mode" checked={!move} onChange={() => setMove(false)} /> Keep {formatDate(originalDate)}</label>
@@ -209,15 +201,14 @@ function ReviewJournalPreview({ journals }: { journals: ReviewJournal[] }) {
   const setActive = (reviewEntry: number) => update({ reviewEntry }, true);
   const query = useReportQuery<JournalEntry>(active ? `/api/reports/journal-entry?entry=${active}` : null);
   return <section className="period-review-entry" aria-label="Saved journal entries">
-    <h3>Journal entries</h3>
-    <div className="period-review-journals" role="group" aria-label="Select a journal">
+    {entries.length > 1 && <div className="period-review-journals" role="group" aria-label="Select a journal">
       {entries.map(entry => <button key={entry.id} type="button" className="btn btn-quiet" aria-pressed={active === entry.entry_number}
-        onClick={() => setActive(entry.entry_number)}>Entry #{entry.entry_number}</button>)}
-    </div>
-    {active && (query.pending ? <p role="status">Loading journal lines...</p> : query.error || !query.data
-      ? <p role="alert">Journal entry could not be loaded. <button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></p>
-      : <JournalEntryDetails entry={query.data} recordList={<JournalSidebarRecords entry={query.data} />} />)}
-    {journals.filter(journal => journal.status === "rejected").map(journal => <p key={journal.id}>Entry #{journal.entry_number} was rejected.</p>)}
+        onClick={() => setActive(entry.entry_number)}>{formatJournalNumber(entry.entry_number)}</button>)}
+    </div>}
+    {active && (query.pending ? <p className="drill-state" role="status">Loading journal lines...</p> : query.error || !query.data
+      ? <p className="drill-state" role="alert">Journal entry could not be loaded. <button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></p>
+      : <JournalEntryDetails entry={query.data} />)}
+    {journals.filter(journal => journal.status === "rejected").map(journal => <p className="drill-state" key={journal.id}>Entry {formatJournalNumber(journal.entry_number)} was rejected.</p>)}
   </section>;
 }
 
@@ -250,6 +241,8 @@ export function PeriodManagement() {
   const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : periodTab;
   const journal = ledgerEntryParam(params.get("entry") ?? undefined) ?? null;
   const selected = requestParam(params.get("review"));
+  const review = details && details.item.id === selected ? details.item : null;
+  const singleReviewJournal = review?.journals?.length === 1 ? review.journals[0] : null;
   const actionType = params.get("periodAction"), actionMonth = periodMonthParam(params.get("actionMonth"));
   const requestId = requestParam(params.get("actionRequest"));
   const repairLinks = params.get("repairLinks") === "1";
@@ -259,9 +252,9 @@ export function PeriodManagement() {
     : actionType === "open" ? "Reopen period" : actionType === "close" ? "Close period" : actionType === "approve" ? "Approve posting" : "Reject posting" } : null;
   const clearAction = { reviewEntry: null, periodAction: null, actionMonth: null, actionRequest: null, repairLinks: null };
   const setAction = (value: Action | null) => value
-    ? update({ entry: null, review: null, periodMonth: month, periodAction: value.action, actionMonth: value.month ?? month, actionRequest: value.requestId, repairLinks: value.repairLinks ? 1 : null })
+    ? update({ entry: null, line: null, review: null, periodMonth: month, periodAction: value.action, actionMonth: value.month ?? month, actionRequest: value.requestId, repairLinks: value.repairLinks ? 1 : null })
     : update({ ...clearAction, periodMonth: null }, true);
-  const setJournal = (entry: number | null) => update({ ...clearAction, entry, review: null, periodMonth: entry ? month : null }, !entry);
+  const setJournal = (entry: number | null, line?: string) => update({ ...clearAction, entry, line: line ?? null, review: null, periodMonth: entry ? month : null }, !entry);
   const setSelected = (review: string | null) => {
     if (review || params.has("review")) update({ ...clearAction, entry: null, review, periodMonth: review ? month : null }, !review);
   };
@@ -323,7 +316,7 @@ export function PeriodManagement() {
     if (value === tab) return;
     if (value !== "amount-adjustments") setPeriodTab(value);
     if (value === "amount-adjustments" || tab === "amount-adjustments")
-      update({ ...clearAction, entry: null, review: null, periodMonth: null, tab: value === "amount-adjustments" ? value : null }, true);
+      update({ ...clearAction, entry: null, line: null, review: null, periodMonth: null, tab: value === "amount-adjustments" ? value : null }, true);
     else setSelected(null);
     setPage(1); setData(null); setLoading(true);
   };
@@ -369,7 +362,7 @@ export function PeriodManagement() {
                 ? "Period closed."
                 : "Period opened. Pending requests still require approval."),
       );
-      update({ ...clearAction, entry: null, review: null, periodMonth: null }, true);
+      update({ ...clearAction, entry: null, line: null, review: null, periodMonth: null }, true);
       reload((n) => n + 1);
       refreshReports();
     } catch (e) {
@@ -534,35 +527,7 @@ export function PeriodManagement() {
             ) : tab === "amount-adjustments" && !data ? null : !data?.rows.length ? (
               <p className="period-empty">{tab === "amount-adjustments" ? "No amount adjustments need review." : "No records in this period."}</p>
             ) : tab === "posted" ? (
-              <table className="period-table">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Entry</th>
-                    <th>Category</th>
-                    <th>Description</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(data.rows as Posted[]).map((row) => (
-                    <tr key={row.id} className="period-review-row" onClick={event => {
-                      if (!(event.target as HTMLElement).closest("button, a")) setJournal(row.entry_number);
-                    }}>
-                      <td>{formatDate(row.entry_date)}</td>
-                      <td>
-                        <button
-                          className="period-text-button"
-                          onClick={() => setJournal(row.entry_number)}
-                        >
-                          #{row.entry_number}
-                        </button>
-                      </td>
-                      <td>{row.rule_code}</td>
-                      <td>{row.description}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <LedgerLinesTable rows={data.rows as LedgerRow[]} accounts={data.accounts} entryNumber={journal ?? undefined} onOpenJournal={setJournal} />
             ) : tab === "pending" ? (
               <table className="period-table">
                 <thead>
@@ -683,7 +648,7 @@ export function PeriodManagement() {
           <footer className="period-pagination">
             <span>
               {data?.total
-                ? `${(page - 1) * 50 + 1}-${Math.min(page * 50, data.total)} of ${data.total}`
+                ? `${(page - 1) * PERIOD_PAGE_SIZE + 1}-${Math.min(page * PERIOD_PAGE_SIZE, data.total)} of ${data.total} ${tab === "posted" ? "lines" : "records"}`
                 : "0 records"}
             </span>
             <button
@@ -695,7 +660,7 @@ export function PeriodManagement() {
             </button>
             <button
               className="btn btn-quiet"
-              disabled={loading || page * 50 >= (data?.total ?? 0)}
+              disabled={loading || page * PERIOD_PAGE_SIZE >= (data?.total ?? 0)}
               onClick={() => setPage((n) => n + 1)}
             >
               Next
@@ -707,84 +672,35 @@ export function PeriodManagement() {
         <JournalEntryDrawer
           key={journal}
           entryNumber={journal}
+          selectedLineId={params.get("line") ?? undefined}
           onClose={() => setJournal(null)}
         />
       )}
       {!action && selected && (
-        <DetailDrawer titleId="review-title" onClose={() => !busy && setSelected(null)}>
-          <header className="drill-header">
-            <div className="drill-heading">
-              <p className="drill-eyebrow">Period exception</p>
-              <h2 id="review-title">Review journal entries</h2>
-            </div>
-            <button
-              data-drawer-close
-              className="drill-icon-button"
-              aria-label="Close review"
-              disabled={busy}
-              onClick={() => setSelected(null)}
-            >
-              ×
-            </button>
-          </header>
-          <div className="period-review-body">
-            {detailError ? (
-              <p role="alert">{detailError}</p>
-            ) : !details || details.item.id !== selected ? (
-              <p role="status">Loading request...</p>
-            ) : (
-              <>
-                {data?.canManage && details.item.status === "pending" && (
-                  <ReviewPostingControls key={`approve/${details.item.id}`} originalDate={details.item.accounting_date} today={today}
-                    busy={busy} error={error} onApprove={(reason, postingDate) => void submit({
-                      ...reviewAction(details.item), postingDate,
-                    }, reason)} />
-                )}
-                <p>
-                  <span className={`period-badge ${details.item.status}`}>
-                    {details.item.status === "pending" ? "Pending review" : titleCase(details.item.status)}
-                  </span>
-                </p>
-                <dl>
-                  <dt>Accounting date</dt>
-                  <dd>{formatDate(details.item.accounting_date)}</dd>
-                  {details.item.approved_entry_date && <><dt>Posted on</dt><dd>{formatDate(details.item.approved_entry_date)}</dd></>}
-                  <dt>Source date</dt>
-                  <dd>
-                    {formatDate(
-                      details.item.payload.sourceDate ||
-                        details.item.payload.entryDate ||
-                        details.item.accounting_date,
-                    )}
-                  </dd>
-                  <dt>Received</dt>
-                  <dd>{stamp(details.item.created_at)}</dd>
-                  <dt>Source record</dt>
-                  <dd>{renderAirtableSource(details.item, details.item.payload.source?.recordName || details.item.payload.paymentName)}</dd>
-                  <dt>Event</dt>
-                  <dd>{details.item.event_type}</dd>
-                </dl>
-                {!!details.item.journals?.length && <ReviewJournalPreview key={details.item.id} journals={details.item.journals} />}
-                {!details.item.journals?.length && <ReviewPostingRecords key={details.item.id} requestId={details.item.id}
-                  periodMonth={details.item.accounting_date.slice(0, 7) + "-01"} />}
-                {details.item.last_error && (
-                  <p role="alert">{details.item.last_error}</p>
-                )}
-                {data?.canManage &&
-                  canRetryReviewLinks(details.item.status, details.item.writeback_pending) && (
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => {
-                        begin(reviewAction(details.item));
-                      }}
-                    >
-                      Retry link writeback
-                    </button>
-                  )}
-              </>
-            )}
-          </div>
-        </DetailDrawer>
+        <JournalDrawer
+          title={singleReviewJournal ? `Journal entry ${formatJournalNumber(singleReviewJournal.entry_number, review?.kind === "reversal")}` : "Journal review"}
+          closeLabel="Close review" closeDisabled={busy} onClose={() => !busy && setSelected(null)}
+        >
+          {detailError ? <p className="drill-state" role="alert">{detailError}</p>
+            : !review ? <p className="drill-state" role="status">Loading request...</p> : <>
+              {overview?.canManage && review.status === "pending" && (
+                <ReviewPostingControls key={`controls/${review.id}`} originalDate={review.accounting_date} today={today}
+                  busy={busy} error={error} onApprove={(reason, postingDate) => void submit({
+                    ...reviewAction(review), postingDate,
+                  }, reason)} />
+              )}
+              {review.last_error && <p className="period-error" role="alert">{review.last_error}</p>}
+              {overview?.canManage && canRetryReviewLinks(review.status, review.writeback_pending) && (
+                <div className="period-review-retry">
+                  <button className="btn btn-primary" onClick={() => begin(reviewAction(review))}>
+                    Retry link writeback
+                  </button>
+                </div>
+              )}
+              {review.journals?.length ? <ReviewJournalPreview key={review.id} journals={review.journals} />
+                : <ReviewPostingRecords key={review.id} review={review} />}
+            </>}
+        </JournalDrawer>
       )}
       {action && (
         <DetailDrawer
@@ -866,24 +782,37 @@ export function PeriodManagement() {
 }
 
 const reviewRecordId = (record: ReviewSidebarRecord) => record.id;
-function ReviewPostingRecords({ requestId, periodMonth }: { requestId: string; periodMonth: string }) {
-  const { filters, setFilters } = useSidebarFilters();
-  const list = useSidebarRecords<ReviewSidebarRecord>({ url: appendSidebarFilters(`/api/reports/sidebar?${new URLSearchParams({ kind: "review", requestId, periodMonth })}`, filters), getId: reviewRecordId });
-  return <section aria-label="Proposed journal records">
-    <h3>Proposed journal records</h3>
-    <DrawerExportButton disabled={list.pending || list.error || list.exporting} exporting={list.exporting} onClick={() => {
-      void list.exportRecords(records => downloadTableExcel("Review journal entries", [periodMonth],
-        [{ label: "Rule", width: 16 }, { label: "Account", width: 36 }, { label: "Debit", width: 16, currency: true }, { label: "Credit", width: 16, currency: true }, { label: "Description", width: 45 }, { label: "Original journal", width: 36 }],
-        records.map(record => [record.rule, `${record.accountCode} ${record.accountName}`, record.debit / 100, record.credit / 100, record.description, record.entryId])));
-    }} />
-    <div ref={list.scrollRef} className="sidebar-record-scroll" tabIndex={0}>
-      <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showAccount />
-      {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
-      {!!list.records.length && <table className="period-table period-review-records"><thead><tr><th>Rule</th><th>Account</th><th className="period-review-money">Debit</th><th className="period-review-money">Credit</th><th>Description</th></tr></thead>
-        <tbody>{list.records.map(record => <tr key={record.id}><td>{record.rule}</td><td>{record.accountCode} {record.accountName}</td>
-          <td className="period-review-money">{formatReportAmount(record.debit / 100)}</td><td className="period-review-money">{formatReportAmount(record.credit / 100)}</td><td>{record.description}{record.entryId && <small>{record.entryId}</small>}</td></tr>)}</tbody>
-      </table>}
-      <SidebarRecordsFooter state={list} />
-    </div>
-  </section>;
+function ReviewPostingRecords({ review }: { review: Review }) {
+  const periodMonth = review.accounting_date.slice(0, 7) + "-01";
+  const list = useSidebarRecords<ReviewSidebarRecord>({
+    url: `/api/reports/sidebar?${new URLSearchParams({ kind: "review", requestId: review.id, periodMonth })}`,
+    getId: reviewRecordId,
+  });
+  return <div className="journal-detail" ref={list.scrollRef}>
+    <section className="journal-overview" aria-label="Entry overview">
+      <p className="journal-meta">
+        <time dateTime={review.accounting_date}>{formatDate(review.accounting_date)}</time>
+        <span className={`journal-status ${review.status}`}>{review.status === "pending" ? "Pending review" : titleCase(review.status)}</span>
+      </p>
+      <p className="journal-description">{renderAirtableSource(review, review.payload.source?.recordName || review.payload.paymentName)}</p>
+    </section>
+    {!list.pending && !list.error && <JournalLines
+      total={list.total}
+      totals={{ debit: (list.summary.debit ?? 0) / 100, credit: (list.summary.credit ?? 0) / 100 }}
+      lines={list.records.map(record => ({
+        id: record.id, account_code: record.accountCode, account: { name: record.accountName },
+        debit: record.debit / 100, credit: record.credit / 100,
+        notes: [record.rule, record.description, record.entryId].filter(Boolean).join(" / "), audit_link: null, branch: null,
+      }))}
+    />}
+    {(list.pending || list.error || list.hasMore) && <SidebarRecordsFooter state={list} />}
+    <details className="journal-audit">
+      <summary>Audit details</summary>
+      <dl className="journal-fields">
+        <div><dt>Received</dt><dd>{stamp(review.created_at)}</dd></div>
+        <div><dt>Source event</dt><dd>{review.event_type}</dd></div>
+        {review.approved_entry_date && <div><dt>Posted on</dt><dd>{formatDate(review.approved_entry_date)}</dd></div>}
+      </dl>
+    </details>
+  </div>;
 }

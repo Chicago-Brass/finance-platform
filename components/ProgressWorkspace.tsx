@@ -1,5 +1,6 @@
 "use client";
 
+import { SidebarTable } from "./SidebarTable";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { ProgressData, ProgressDetail, ProgressJournal, ProgressAttempt, ProgressRule, ImplementationStatus } from "@/lib/progress/types";
@@ -19,7 +20,7 @@ import { ReportDataPanel } from "./ReportDataPanel";
 import { useReportQuery, useReportRefresh } from "./ReportData";
 import { ReportIcon } from "./ReportIcons";
 import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
-import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
+import { SidebarRecordFilters, SidebarRecordsFooter } from "./SidebarRecords";
 import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
 import { ReportLink } from "./ReportNavigation";
 import { CalendarMark } from "./ReportViewControls";
@@ -137,7 +138,7 @@ const ProgressJournalCard = memo(function ProgressJournalCard({ journal }: { jou
     return <section className="progress-journal" aria-label={`Journal entry ${journal.entryNumber}`}>
       <header className="progress-journal-heading"><div><strong className="progress-journal-link">Entry {formatJournalNumber(journal.entryNumber, journal.isReversal)}</strong><time dateTime={journal.entryDate}>{formatDate(journal.entryDate)}</time></div><div className="progress-journal-actions">{journal.isReversal && <span className="progress-stage deferred">Reversal</span>}<ReportLink className="progress-journal-redirect" href={progressLedgerHref(journal)} title="Open in General Ledger" aria-label={`Open General Ledger for journal ${journal.entryNumber}`}>Ledger<ReportIcon name="arrowRight" /></ReportLink>{audit && <a className="progress-journal-redirect" href={audit} target="_blank" rel="noopener noreferrer" title="Open Airtable record" aria-label={`Open Airtable source for journal ${journal.entryNumber}`}>Airtable<ReportIcon name="externalLink" /></a>}</div></header>
       <p className="progress-journal-description">{journal.description}</p>
-      <table className="progress-journal-lines"><thead><tr><th scope="col">Account</th><th scope="col" className="num-cell">Debit</th><th scope="col" className="num-cell">Credit</th></tr></thead><tbody>{journal.lines.map(line => <tr key={line.lineNumber}><th scope="row"><AccountPill code={line.accountCode} name={line.accountName} /></th><td className="num-cell">{formatReportAmount(Number(line.debit))}</td><td className="num-cell">{formatReportAmount(Number(line.credit))}</td></tr>)}</tbody></table>
+      <SidebarTable className="progress-journal-lines"><thead><tr><th scope="col">Account</th><th scope="col" className="num">Debit</th><th scope="col" className="num">Credit</th></tr></thead><tbody>{journal.lines.map(line => <tr key={line.lineNumber}><th scope="row"><AccountPill code={line.accountCode} name={line.accountName} /></th><td className="num">{formatReportAmount(Number(line.debit))}</td><td className="num">{formatReportAmount(Number(line.credit))}</td></tr>)}</tbody></SidebarTable>
     </section>;
 });
 
@@ -205,7 +206,6 @@ function RuleDrawer({ code, range, controls, onClose }: { code: string; range: R
         }} onClick={() => setTab(item.value)}>{item.label}</button>)}</div>
 
       <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showAccount={tab === "journals"} showSide={tab === "journals"} showOutcome={tab === "attempts"} />
-      {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
       <section id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}-tab`}>
         {!list.pending && !list.error && (tab === "journals" ? <ProgressJournalList journals={list.records as ProgressJournal[]} />
           : <section className="progress-attempts" aria-label="Rule attempts">

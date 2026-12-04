@@ -144,12 +144,12 @@ viewport; narrow layouts wrap/stack and print expands tables into document flow.
 The statement analytics sidebar collapses to a thin rail using its top left-border toggle. The
 table takes the freed width; expanding restores the selected Position or Movement tab.
 
-All record drawers share `useSidebarRecords`, filter controls, matching summaries and loading states.
-Account, rule journals/attempts, journal lines, completed statements, payment groups and review
+Paginated record drawers share `useSidebarRecords`, filter controls and loading states.
+Account, rule journals/attempts, completed statements, payment groups and review
 postings use `/api/reports/sidebar`. Each loads up to 1,000 records and a stable next cursor, then
 appends when scrolling near the end. A Load more button supports keyboard use; failures retain
 the rows already shown. Search commits on Enter or blur. Every filter applies to the full source
-before paging. Matched counts and amounts cover all matching records, independently of loaded rows.
+before paging. The list footer reports matching counts independently of loaded rows.
 Full account balances, journal balancing and saved statement differences remain separate context.
 
 The existing private provider caches in-flight and successful reads for five minutes, bounded to
@@ -161,11 +161,10 @@ postings filter on the server without reconstructing historical data from the li
 The account drawer uses about three quarters of the viewport. Journals use up to 768px.
 Both share modal focus and dismissal behavior.
 
-The journal drawer contains Entry details (source, table, record, date, transaction type), Journal
-lines (account, debit, credit, branch, source icon) and Posting information (rule, created/posted dates,
-journal ID). Detailed line references remain in read data but are hidden. Header/table borders
-remain; section separators and routine balanced captions are absent. Vertical wheel movement over
-the table chains into the drawer; horizontal movement stays in the table.
+General Ledger and Periods share the ledger-line table and the journal drawer. Its compact entry
+overview leads into the full line table and totals. Source record, party names and notes follow
+the table. Pending Review adds only its posting panel above the same entry body. Vertical wheel
+movement over the table chains into the drawer, and horizontal movement stays in the table.
 
 ## Local setup
 
@@ -196,7 +195,7 @@ show every line in the journal. Branch choices are static and require no metadat
 Statements keep the analytics tab and collapsed state in the URL. They use `detailAccount` and the account drawer's `detailQuery`, `detailMonth`,
 `detailOffset` and `detailSide` parameters. General Ledger uses `entry` and optional
 `line`. Periods uses `entry`, `review` or `periodAction` with the corresponding month and
-request identifiers. All record drawers share `detailQuery`, `detailMonth`, `detailLineAccount`,
+request identifiers. Paginated record drawers share `detailQuery`, `detailMonth`, `detailLineAccount`,
 `detailOffset`, `detailSide` and `detailOutcome` for relevant filters. Cursors stay out of shareable
 URLs. Maintenance Progress uses `rule` and the activity tab
 and date range. Opening a drawer adds a history entry. The URL can restore its detail view

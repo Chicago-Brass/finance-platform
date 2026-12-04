@@ -65,30 +65,38 @@ export function TrialBalanceTable({ rows, asOf, branch, query = "", type = "all"
   );
 }
 
-export function GeneralLedgerTable({ rows, accounts = [], from, to, page, pageSize, hasNext, total, countPending = false, entryNumber, onOpenJournal, ...filters }: LedgerAccountFilters & { rows: LedgerRow[]; accounts?: LedgerAccountOption[]; from: string; to: string; page: number; pageSize: number; hasNext: boolean; total?: number; countPending?: boolean; entryNumber?: number; onOpenJournal: (entryNumber: number, lineId: string) => void }) {
-  const visible = rows;
+export function LedgerLinesTable({ rows, accounts = [], entryNumber, onOpenJournal }: {
+  rows: LedgerRow[]; accounts?: LedgerAccountOption[]; entryNumber?: number;
+  onOpenJournal: (entryNumber: number, lineId: string) => void;
+}) {
   const accountNames = new Map(accounts.map(account => [account.account_number, account.account_name]));
+  return (
+    <table className="fin-table ledger-data-table general-ledger-table">
+      <colgroup><col className="ledger-date-col" /><col className="ledger-account-col" /><col className="ledger-offset-col" /><col className="ledger-money-col" /><col className="ledger-money-col" /><col className="ledger-notes-col" /><col className="ledger-audit-col" /></colgroup>
+      <thead><tr><th scope="col" className="label-cell">Date</th><th scope="col" className="label-cell">Account</th><th scope="col" className="label-cell">Offsetting account</th><th scope="col" className="num-cell">Debit</th><th scope="col" className="num-cell">Credit</th><th scope="col" className="label-cell">Notes</th><th scope="col" className="label-cell">Audit link</th></tr></thead>
+      <tbody>{rows.length === 0 ? <tr><td colSpan={7} className="ledger-empty">No posted journal lines match the selected dates and filters.</td></tr> : rows.map(row => {
+        const auditLink = safeAuditLink(row.audit_link);
+        const drilled = entryNumber === row.entry_number;
+        return <tr key={row.line_id} className={`row-account ledger-entry-row${drilled ? " is-drilled" : ""}`} tabIndex={0} aria-label={`Open journal entry ${formatJournalNumber(row.entry_number, !!row.reverses_entry_id)}, ${row.account_number} ${row.account_name}`} aria-haspopup="dialog" aria-expanded={drilled} onClick={event => {
+          if ((event.target as HTMLElement).closest("a,button,input,select,textarea")) return;
+          event.currentTarget.focus();
+          onOpenJournal(row.entry_number, String(row.line_id));
+        }} onKeyDown={event => {
+          if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+          event.preventDefault();
+          onOpenJournal(row.entry_number, String(row.line_id));
+        }}><td className="label-cell ledger-date-cell"><time dateTime={row.date}>{formatDate(row.date)}</time><small>Entry {formatJournalNumber(row.entry_number, !!row.reverses_entry_id)}</small></td><th scope="row" className="label-cell"><AccountPill code={row.account_number} name={row.account_name} /></th><td className="label-cell">{row.offset_is_split ? <div className="ledger-offset-accounts">{(row.offsetting_account_number?.split(", ") ?? []).map(code => <AccountPill key={code} code={code} name={accountNames.get(code) ?? null} />)}</div> : <AccountPill code={row.offsetting_account_number} name={row.offsetting_account_name} />}</td><td className="num-cell">{formatReportAmount(Number(row.debit))}</td><td className="num-cell">{formatReportAmount(Number(row.credit))}</td><td className="label-cell ledger-notes-cell">{row.notes || <span className="ledger-muted">-</span>}</td><td className="label-cell">{auditLink ? <a href={auditLink} target="_blank" rel="noopener noreferrer" className="ledger-audit-link">Open<ReportIcon name="arrowUp" /></a> : <span className="ledger-muted">{row.audit_link || "-"}</span>}</td></tr>;
+      })}</tbody>
+    </table>
+  );
+}
+
+export function GeneralLedgerTable({ rows, accounts = [], from, to, page, pageSize, hasNext, total, countPending = false, entryNumber, onOpenJournal, ...filters }: LedgerAccountFilters & { rows: LedgerRow[]; accounts?: LedgerAccountOption[]; from: string; to: string; page: number; pageSize: number; hasNext: boolean; total?: number; countPending?: boolean; entryNumber?: number; onOpenJournal: (entryNumber: number, lineId: string) => void }) {
   const first = (page - 1) * pageSize + 1;
   return (
     <section className="statement-panel ledger-table-panel" aria-label="General Ledger records">
       <div className="table-wrap ledger-scroll" tabIndex={0} role="region" aria-label="General Ledger table">
-        <table className="fin-table ledger-data-table general-ledger-table">
-          <colgroup><col className="ledger-date-col" /><col className="ledger-account-col" /><col className="ledger-offset-col" /><col className="ledger-money-col" /><col className="ledger-money-col" /><col className="ledger-notes-col" /><col className="ledger-audit-col" /></colgroup>
-          <thead><tr><th scope="col" className="label-cell">Date</th><th scope="col" className="label-cell">Account</th><th scope="col" className="label-cell">Offsetting account</th><th scope="col" className="num-cell">Debit</th><th scope="col" className="num-cell">Credit</th><th scope="col" className="label-cell">Notes</th><th scope="col" className="label-cell">Audit link</th></tr></thead>
-          <tbody>{visible.length === 0 ? <tr><td colSpan={7} className="ledger-empty">No posted journal lines match the selected dates and filters.</td></tr> : visible.map(row => {
-            const auditLink = safeAuditLink(row.audit_link);
-            const drilled = entryNumber === row.entry_number;
-            return <tr key={row.line_id} className={`row-account ledger-entry-row${drilled ? " is-drilled" : ""}`} tabIndex={0} aria-label={`Open journal entry ${formatJournalNumber(row.entry_number, !!row.reverses_entry_id)}, ${row.account_number} ${row.account_name}`} aria-haspopup="dialog" aria-expanded={drilled} onClick={event => {
-              if ((event.target as HTMLElement).closest("a,button,input,select,textarea")) return;
-              event.currentTarget.focus();
-              onOpenJournal(row.entry_number, String(row.line_id));
-            }} onKeyDown={event => {
-              if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
-              event.preventDefault();
-              onOpenJournal(row.entry_number, String(row.line_id));
-            }}><td className="label-cell ledger-date-cell"><time dateTime={row.date}>{formatDate(row.date)}</time><small>Entry {formatJournalNumber(row.entry_number, !!row.reverses_entry_id)}</small></td><th scope="row" className="label-cell"><AccountPill code={row.account_number} name={row.account_name} /></th><td className="label-cell">{row.offset_is_split ? <div className="ledger-offset-accounts">{(row.offsetting_account_number?.split(", ") ?? []).map(code => <AccountPill key={code} code={code} name={accountNames.get(code) ?? null} />)}</div> : <AccountPill code={row.offsetting_account_number} name={row.offsetting_account_name} />}</td><td className="num-cell">{formatReportAmount(Number(row.debit))}</td><td className="num-cell">{formatReportAmount(Number(row.credit))}</td><td className="label-cell ledger-notes-cell">{row.notes || <span className="ledger-muted">-</span>}</td><td className="label-cell">{auditLink ? <a href={auditLink} target="_blank" rel="noopener noreferrer" className="ledger-audit-link">Open<ReportIcon name="arrowUp" /></a> : <span className="ledger-muted">{row.audit_link || "-"}</span>}</td></tr>;
-          })}</tbody>
-        </table>
+        <LedgerLinesTable rows={rows} accounts={accounts} entryNumber={entryNumber} onOpenJournal={onOpenJournal} />
       </div>
       <footer className="ledger-pagination"><div className="ledger-page-status" role="status" aria-busy={countPending}>Showing {rows.length ? `${first.toLocaleString("en-US")}-${(first + rows.length - 1).toLocaleString("en-US")}` : "0"}{total !== undefined ? ` of ${total.toLocaleString("en-US")} records` : countPending ? " of ... records" : " records (total unavailable)"}</div><nav className="ledger-page-links" aria-label="Ledger pagination">{page > 1 ? <ReportLink className="btn btn-quiet" href={ledgerHref({ from, to, ...filters, page: page - 1 })} rel="prev"><ReportIcon name="chevronRight" className="ledger-previous-icon" />Previous</ReportLink> : <button className="btn btn-quiet" disabled type="button"><ReportIcon name="chevronRight" className="ledger-previous-icon" />Previous</button>}<span className="ledger-page-number" aria-current="page">Page {page}</span>{hasNext ? <ReportLink className="btn btn-quiet" href={ledgerHref({ from, to, ...filters, page: page + 1 })} rel="next">Next<ReportIcon name="chevronRight" /></ReportLink> : <button className="btn btn-quiet" disabled type="button">Next<ReportIcon name="chevronRight" /></button>}</nav></footer>
     </section>

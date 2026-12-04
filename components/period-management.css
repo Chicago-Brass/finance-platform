@@ -199,8 +199,6 @@
   vertical-align: top;
   overflow-wrap: anywhere;
 }
-.period-review-records { min-width: 560px; }
-.period-review-records .period-review-money { width: 90px; min-width: 90px; white-space: nowrap; overflow-wrap: normal; text-align: right; }
 .period-table small {
   display: block;
   margin-top: 4px;
@@ -267,25 +265,6 @@
   min-height: 0;
   font-size: 13px;
 }
-.period-review-body dl {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
-  gap: 10px;
-}
-.period-review-body dt {
-  color: var(--ink-2);
-}
-.period-review-body dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.period-review-body section {
-  margin: 22px 0;
-}
-.period-review-body h3 {
-  color: var(--navy);
-  font-size: 15px;
-}
 .period-review-body textarea {
   width: 100%;
   box-sizing: border-box;
@@ -293,7 +272,7 @@
   margin: 4px 0 16px;
   padding: 10px;
   border: 1px solid var(--rule);
-  border-radius: 6px;
+  border-radius: var(--control-radius);
   font: inherit;
   resize: vertical;
 }
@@ -355,22 +334,43 @@
 .period-error .btn {
   margin-left: 10px;
 }
-.period-page .period-action{width:auto;min-width:110px;flex:none;align-self:center}.period-table th:first-child,.period-table td:first-child{white-space:nowrap}.period-review-body>.btn{width:auto}
+.period-page .period-action{width:auto;min-width:110px;flex:none;align-self:center}.period-table th:first-child,.period-table td:first-child{white-space:nowrap}
 
-.period-review-journals { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.period-review-journals { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 22px 0; }
 
 .period-review-row { cursor: pointer; }
 .period-review-controls {
   display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
+  grid-template-columns: minmax(185px, 1fr) minmax(170px, 1.4fr) auto;
+  align-items: end;
+  gap: 8px 12px;
+  margin: 12px 22px 0;
+  padding: 12px;
+  border: 1px solid #d5e3f1;
+  border-radius: var(--control-radius);
+  background: #eef5fc;
 }
-.period-review-controls h3, .period-review-controls p { margin: 0; }
-.period-review-controls fieldset { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
-.period-review-controls legend { margin-bottom: 6px; font-weight: 600; }
-.period-review-controls fieldset > label { display: flex; align-items: center; gap: 8px; }
-.period-review-controls > button { justify-self: start; }
-.period-review-entry .period-review-journals { margin-bottom: 10px; }
+.period-review-controls h3, .period-review-controls > .period-error { grid-column: 1 / -1; margin: 0; }
+.period-review-controls h3 { font-size: 14px; color: var(--navy); }
+.period-review-controls fieldset { display: grid; gap: 5px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.period-review-controls legend { margin-bottom: 4px; font-size: 12px; font-weight: 600; }
+.period-review-controls fieldset > label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.period-review-controls textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--control-radius);
+  font: inherit;
+  resize: vertical;
+}
+.period-review-controls p { margin: 0; }
+.period-review-controls > button { min-height: 34px; white-space: nowrap; }
+.period-review-retry { padding: 12px 22px 0; }
 .period-review-entry .period-review-journals button[aria-pressed="true"] { border-color: var(--ink); font-weight: 600; }
+@container (max-width: 650px) {
+  .period-review-controls { grid-template-columns: 1fr; margin-inline: 14px; }
+  .period-review-controls > button { justify-self: start; }
+  .period-review-journals, .period-review-retry { padding-inline: 14px; }
+}

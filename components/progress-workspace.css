@@ -62,12 +62,9 @@
 .progress-journal-heading time{font-size:11px;color:var(--ink-2);white-space:nowrap}
 .progress-journal-actions .drill-icon-button{width:24px;height:24px}.progress-journal-actions svg{width:13px;height:13px}
 .progress-journal-description{margin:4px 0 8px;font-size:12px;line-height:17px;color:var(--ink-2);overflow-wrap:anywhere}
-.progress-journal-lines{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
-.progress-journal-lines th,.progress-journal-lines td{padding:5px 7px;border-bottom:1px solid var(--rule);font-weight:400;vertical-align:middle}
-.progress-journal-lines tbody tr:last-child th,.progress-journal-lines tbody tr:last-child td{border-bottom:0}
-.progress-journal-lines thead th{background:var(--surface-2);font-size:11px;color:var(--ink-2)}
+.progress-journal-lines{table-layout:fixed}
 .progress-journal-lines th:first-child{width:52%;text-align:left}
-.progress-journal-lines .num-cell{width:24%;white-space:nowrap}
+.progress-journal-lines .num{width:24%;white-space:nowrap}
 .progress-journal-lines .account-pill{font-size:12px;max-width:100%}
 .progress-empty{padding:22px 20px;margin:0;font-size:13px;line-height:20px;color:var(--ink-2)}
 .progress-attempts{padding:12px 20px}.progress-attempts h3{margin:12px 0 8px;font-size:13px;color:var(--navy)}
@@ -79,4 +76,4 @@
 .progress-attempts .progress-empty{padding:8px 0}
 .progress-drawer .ledger-pagination{position:sticky;bottom:0;background:var(--surface)}
 @media(prefers-reduced-motion:reduce){.progress-toggle-track,.progress-toggle-track>span{transition:none}}
-@media(max-width:760px){.progress-context{align-items:flex-start;flex-direction:column;gap:2px}.progress-mapping{gap:10px}.progress-journal-heading>div{gap:5px;flex-wrap:wrap}.progress-journal-lines th:first-child{width:46%}.progress-journal-lines .num-cell{width:27%}.progress-rule-overview,.progress-attempts{padding-left:16px;padding-right:16px}.progress-journals{padding:10px 16px}.progress-overview-category{max-width:180px}}
+@media(max-width:760px){.progress-context{align-items:flex-start;flex-direction:column;gap:2px}.progress-mapping{gap:10px}.progress-journal-heading>div{gap:5px;flex-wrap:wrap}.progress-journal-lines th:first-child{width:46%}.progress-journal-lines .num{width:27%}.progress-rule-overview,.progress-attempts{padding-left:16px;padding-right:16px}.progress-journals{padding:10px 16px}.progress-overview-category{max-width:180px}}

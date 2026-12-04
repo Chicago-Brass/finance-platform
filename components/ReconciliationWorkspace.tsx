@@ -1,5 +1,6 @@
 "use client";
 
+import { SidebarTable } from "./SidebarTable";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
@@ -20,7 +21,7 @@ import "./reconciliation.css";
 import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
 import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
-import { SidebarRecordFilters, SidebarRecordSummary, SidebarRecordsFooter } from "./SidebarRecords";
+import { SidebarRecordFilters, SidebarRecordsFooter } from "./SidebarRecords";
 const paymentLineId = (line: Line) => line.line_id;
 
 const endpoint = "/api/reports/reconciliation";
@@ -288,15 +289,14 @@ function PaymentBreakdown({ group, account, onClose }: { group: ReconciliationGr
     </header>
     <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Payment ledger lines">
       <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} />
-      {!list.pending && !list.error && <SidebarRecordSummary total={list.total} summary={list.summary} />}
-      {!!list.records.length && <table><thead><tr><th scope="col">Ledger entry</th><th scope="col" className="reconcile-detail-amount">Amount</th></tr></thead>
+      {!!list.records.length && <SidebarTable><thead><tr><th scope="col">Ledger entry</th><th scope="col" className="num">Amount</th></tr></thead>
         <tbody>{list.records.map(line => <tr key={line.line_id}>
           <td><strong>{line.description}</strong><small>
             <a href={journalLedgerHref(line.entry_number, line.entry_date)}>Entry {formatJournalNumber(line.entry_number, line.reversal)}</a>
             {line.rule_code && ` · ${line.rule_code}`}
-          </small></td><td className="reconcile-detail-amount">{money(line.amount_cents)}</td>
+          </small></td><td className="num">{money(line.amount_cents)}</td>
         </tr>)}</tbody>
-      </table>}
+      </SidebarTable>}
       <SidebarRecordsFooter state={list} />
     </div>
   </DetailDrawer>;

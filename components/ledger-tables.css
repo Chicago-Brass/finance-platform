@@ -19,15 +19,15 @@
 .ledger-amount-fields{display:grid;gap:12px;margin-top:12px}
 .ledger-date-filters>.ledger-more-filters{flex:none;margin-left:auto;align-self:center}
 .ledger-date-filters>.ledger-more-filters+.control-reset{margin-left:0}
-.ledger-page .ledger-data-table{table-layout:fixed;min-width:1050px}
-.ledger-page .ledger-data-table th,.ledger-page .ledger-data-table td{padding:7px 14px;line-height:20px;vertical-align:middle}
-.ledger-page .ledger-data-table tbody th{position:static}
-.ledger-page .ledger-data-table thead{position:sticky;top:0;z-index:3}
-.ledger-page .ledger-data-table thead th{position:static;font-size:12px;white-space:nowrap;background:var(--navy);color:white}
-.ledger-page .ledger-data-table tbody tr>*{border-bottom:1px solid #eceff2}
-.ledger-page .ledger-data-table tbody tr:hover>*{background:#f7f8fa}
-.ledger-page .ledger-data-table tfoot{position:sticky;bottom:0;z-index:2;background:#edf0f3;color:var(--navy)}
-.ledger-page .ledger-data-table tfoot>*:first-child>*{border-top:1px solid #c9d2dc;font-weight:600}
+:is(.ledger-page, .period-table-wrap) .ledger-data-table{table-layout:fixed;min-width:1050px}
+:is(.ledger-page, .period-table-wrap) .ledger-data-table th,:is(.ledger-page, .period-table-wrap) .ledger-data-table td{padding:7px 14px;line-height:20px;vertical-align:middle}
+:is(.ledger-page, .period-table-wrap) .ledger-data-table tbody th{position:static}
+:is(.ledger-page, .period-table-wrap) .ledger-data-table thead{position:sticky;top:0;z-index:3}
+:is(.ledger-page, .period-table-wrap) .ledger-data-table thead th{position:static;font-size:12px;white-space:nowrap;background:var(--navy);color:white}
+:is(.ledger-page, .period-table-wrap) .ledger-data-table tbody tr>*{border-bottom:1px solid #eceff2}
+:is(.ledger-page, .period-table-wrap) .ledger-data-table tbody tr:hover>*{background:#f7f8fa}
+:is(.ledger-page, .period-table-wrap) .ledger-data-table tfoot{position:sticky;bottom:0;z-index:2;background:#edf0f3;color:var(--navy)}
+:is(.ledger-page, .period-table-wrap) .ledger-data-table tfoot>*:first-child>*{border-top:1px solid #c9d2dc;font-weight:600}
 .ledger-page .trial-balance-table .ledger-account-col{width:38%}
 .ledger-page .trial-balance-table .ledger-type-col{width:20%}
 .ledger-page .trial-balance-table .ledger-money-col{width:14%}
@@ -51,13 +51,12 @@
 .tchart-account-note,.tchart-audit{font-size:11px;color:var(--ink-2)}
 .tchart-audit{display:block;margin-top:3px}
 .tchart-when{font-size: var(--report-text-size);color:var(--ink)}
-.ledger-page .general-ledger-table{min-width:1360px}
-.ledger-page .general-ledger-table .ledger-date-col{width:125px}
-.ledger-page .general-ledger-table .ledger-account-col{width:280px}
-.ledger-page .general-ledger-table .ledger-offset-col{width:280px}
-.ledger-page .general-ledger-table .ledger-money-col{width:130px}
-.ledger-page .general-ledger-table .ledger-notes-col{width:auto}
-.ledger-page .general-ledger-table .ledger-audit-col{width:90px}
+:is(.ledger-page, .period-table-wrap) .general-ledger-table{min-width:940px}
+.general-ledger-table .ledger-date-col{width:100px}
+.general-ledger-table :is(.ledger-account-col,.ledger-offset-col){width:22%}
+.general-ledger-table .ledger-money-col{width:10%}
+.general-ledger-table .ledger-notes-col{width:auto}
+.general-ledger-table .ledger-audit-col{width:72px}
 .ledger-date-cell time{white-space:nowrap;font-size: var(--report-text-size)}
 .ledger-date-cell small{display:block;font-size: 11px;line-height:15px;color:var(--ink-2)}
 .ledger-offset-accounts{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}

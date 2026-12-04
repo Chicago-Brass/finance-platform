@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { EMPTY_SIDEBAR_FILTERS } from "@/lib/reports/sidebar-records";
-import type { SidebarFilters, SidebarOption, SidebarOptions, SidebarSummary } from "@/lib/reports/sidebar-records";
-import { formatReportAmount } from "@/lib/format";
+import type { SidebarFilters, SidebarOption, SidebarOptions } from "@/lib/reports/sidebar-records";
 import { FilterBar, SearchField } from "./FilterControls";
 import { SearchableSelect } from "./SearchableSelect";
 import type { SidebarRecordsState } from "./useSidebarRecords";
@@ -41,20 +40,6 @@ export function SidebarRecordFilters({ filters, onChange, options, showAccount =
     <button className="btn btn-quiet" type="button" disabled={!Object.entries(filters).some(([key, value]) => value !== EMPTY_SIDEBAR_FILTERS[key as keyof SidebarFilters])}
       onClick={() => { setSearch(""); onChange({ ...EMPTY_SIDEBAR_FILTERS }); }}>Clear filters</button>
   </FilterBar></div>;
-}
-
-export function SidebarRecordSummary({ total, summary }: { total: number; summary: SidebarSummary }) {
-  const money = (value: number) => formatReportAmount(value / 100);
-  return <section className="sidebar-record-summary" aria-label="Matching record summary">
-    <div><span>Matching records</span><strong>{total.toLocaleString("en-US")}</strong></div>
-    {summary.debit !== undefined && <div><span>Matching debits</span><strong>{money(summary.debit)}</strong></div>}
-    {summary.credit !== undefined && <div><span>Matching credits</span><strong>{money(summary.credit)}</strong></div>}
-    {summary.net !== undefined ? <div><span>Net amount</span><strong>{money(summary.net)}</strong></div>
-      : summary.debit !== undefined && summary.credit !== undefined && <div><span>Net debit / (credit)</span><strong>{money(summary.debit - summary.credit)}</strong></div>}
-    {summary.succeeded !== undefined && <div><span>Succeeded</span><strong>{summary.succeeded.toLocaleString("en-US")}</strong></div>}
-    {summary.failed !== undefined && <div><span>Failed</span><strong>{summary.failed.toLocaleString("en-US")}</strong></div>}
-    {summary.pending !== undefined && <div><span>Pending review</span><strong>{summary.pending.toLocaleString("en-US")}</strong></div>}
-  </section>;
 }
 
 export function SidebarRecordsFooter<T>({ state }: { state: SidebarRecordsState<T> }) {
