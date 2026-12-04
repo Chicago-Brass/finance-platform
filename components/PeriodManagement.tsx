@@ -207,6 +207,13 @@ function ReviewJournalPreview({ journals }: { journals: ReviewJournal[] }) {
   </section>;
 }
 
+function renderReviewSource(item: Review) {
+  const label = item.payload.source?.recordName || item.payload.paymentName || item.source_record_id;
+  if (!/^tbl[a-zA-Z0-9]{14}$/.test(item.source_table) || !/^rec[a-zA-Z0-9]{14}$/.test(item.source_record_id)) return label;
+  return <a href={`https://airtable.com/app0Q1UMEdUeWl538/${item.source_table}/${item.source_record_id}`}
+    target="_blank" rel="noreferrer">{label}</a>;
+}
+
 export function PeriodManagement() {
   const { params, update } = useDrawerUrl();
   const today = todayChicago(), initial = initialPeriod(params, today);
@@ -703,7 +710,7 @@ export function PeriodManagement() {
             ) : (
               <>
                 {data?.canManage && details.item.status === "pending" && (
-                  <ReviewPostingControls key={details.item.id} originalDate={details.item.accounting_date} today={today}
+                  <ReviewPostingControls key={`approve/${details.item.id}`} originalDate={details.item.accounting_date} today={today}
                     busy={busy} error={error} onApprove={(reason, postingDate) => void submit({
                       ...reviewAction(details.item), postingDate,
                     }, reason)} />
@@ -728,17 +735,7 @@ export function PeriodManagement() {
                   <dt>Received</dt>
                   <dd>{stamp(details.item.created_at)}</dd>
                   <dt>Source record</dt>
-                  <dd>
-                    <a
-                      href={`https://airtable.com/app0Q1UMEdUeWl538/${details.item.source_table}/${details.item.source_record_id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {details.item.payload.source?.recordName ||
-                        details.item.payload.paymentName ||
-                        details.item.source_record_id}
-                    </a>
-                  </dd>
+                  <dd>{renderReviewSource(details.item)}</dd>
                   <dt>Event</dt>
                   <dd>{details.item.event_type}</dd>
                 </dl>
