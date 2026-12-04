@@ -34,6 +34,11 @@ date, and records the original and final posting dates in history. Requests awai
 writeback still offer Retry links without posting another journal.
 Closing with unresolved pending requests requires explicit deferral and a reason.
 
+The Amount adjustments tab lists unresolved source edits across accounting periods. Each row
+identifies the Airtable source, rule and reason the nightly sync needs review. After correcting
+the source, run Sync Ledger to have the normal worker validate it again. These rows track
+source issues separately from requests to approve postings in a closed period.
+
 History records actors, reasons, decisions, resulting journal IDs and a compact account-balance snapshot on close. The overview labels adjustments posted after the last close. Existing statement/ledger links and Excel/PDF exports are reused; there is no separate report-versioning engine.
 
 `source_date` records the source event date; `entry_date` remains the accounting date. Existing created/posted timestamps record receipt/posting. Historic source dates remain NULL rather than being invented. No automatic date shifting, year-end earnings transfer or restoration of reversed sources is implemented.

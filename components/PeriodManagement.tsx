@@ -62,6 +62,13 @@ type Review = {
   payload: Packet;
   journals?: ReviewJournal[];
 };
+type AmountReview = {
+  source_table: string;
+  source_record_id: string;
+  rule_code: string;
+  reason: string;
+  updated_at: string;
+};
 type Posted = {
   id: string;
   entry_number: number;
@@ -87,7 +94,7 @@ type History = {
 type Data = {
   canManage: boolean;
   periods: Period[];
-  rows: (Review | Posted | History)[];
+  rows: (Review | AmountReview | Posted | History)[];
   total: number;
 };
 type ReviewDetails = {
@@ -110,6 +117,13 @@ type Action = {
   postingDate?: string;
 };
 const requestParam = (value: string | null) => value && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : undefined;
+const periodTabs = [
+  { id: "posted", label: "Posted journals" },
+  { id: "pending", label: "Pending review" },
+  { id: "amount-adjustments", label: "Amount adjustments" },
+  { id: "history", label: "History" },
+] as const;
+type PeriodTab = (typeof periodTabs)[number]["id"];
 
 const monthLabel = (month: string) =>
   new Intl.DateTimeFormat("en-US", {
@@ -207,10 +221,9 @@ function ReviewJournalPreview({ journals }: { journals: ReviewJournal[] }) {
   </section>;
 }
 
-function renderReviewSource(item: Review) {
-  const label = item.payload.source?.recordName || item.payload.paymentName || item.source_record_id;
-  if (!/^tbl[a-zA-Z0-9]{14}$/.test(item.source_table) || !/^rec[a-zA-Z0-9]{14}$/.test(item.source_record_id)) return label;
-  return <a href={`https://airtable.com/app0Q1UMEdUeWl538/${item.source_table}/${item.source_record_id}`}
+function renderAirtableSource(source: Pick<Review, "source_table" | "source_record_id">, label = source.source_record_id) {
+  if (!/^tbl[a-zA-Z0-9]{14}$/.test(source.source_table) || !/^rec[a-zA-Z0-9]{14}$/.test(source.source_record_id)) return label;
+  return <a href={`https://airtable.com/app0Q1UMEdUeWl538/${source.source_table}/${source.source_record_id}`}
     target="_blank" rel="noreferrer">{label}</a>;
 }
 
@@ -220,7 +233,7 @@ export function PeriodManagement() {
   const [range, setRange] = useState<PeriodRange>(initial.range);
   const [grouping, setGrouping] = useState<PeriodGrouping>("month");
   const [month, setMonth] = useState(initial.month),
-    [tab, setTab] = useState(params.has("review") ? "pending" : "posted"),
+    [periodTab, setPeriodTab] = useState<Exclude<PeriodTab, "amount-adjustments">>(params.has("review") ? "pending" : "posted"),
     [page, setPage] = useState(1),
     [reviewFilter, setReviewFilter] = useState("pending"),
     [version, reload] = useState(0);
@@ -234,6 +247,7 @@ export function PeriodManagement() {
     [notice, setNotice] = useState("");
   const [details, setDetails] = useState<ReviewDetails | null>(null),
     [detailError, setDetailError] = useState("");
+  const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : periodTab;
   const journal = ledgerEntryParam(params.get("entry") ?? undefined) ?? null;
   const selected = requestParam(params.get("review"));
   const actionType = params.get("periodAction"), actionMonth = periodMonthParam(params.get("actionMonth"));
@@ -305,9 +319,13 @@ export function PeriodManagement() {
     if (value === grouping) return;
     setGrouping(value as PeriodGrouping); setPage(1); setSelected(null); setData(null); setLoading(true);
   };
-  const changeTab = (value: string) => {
+  const changeTab = (value: PeriodTab) => {
     if (value === tab) return;
-    setTab(value); setPage(1); setSelected(null); setData(null); setLoading(true);
+    if (value !== "amount-adjustments") setPeriodTab(value);
+    if (value === "amount-adjustments" || tab === "amount-adjustments")
+      update({ ...clearAction, entry: null, review: null, periodMonth: null, tab: value === "amount-adjustments" ? value : null }, true);
+    else setSelected(null);
+    setPage(1); setData(null); setLoading(true);
   };
   const begin = (value: Action) => {
     setReason("");
@@ -476,11 +494,7 @@ export function PeriodManagement() {
             role="tablist"
             aria-label="Period records"
           >
-            {[
-              { id: "posted", label: "Posted journals" },
-              { id: "pending", label: "Pending review" },
-              { id: "history", label: "History" },
-            ].map((item) => (
+            {periodTabs.map((item) => (
               <button
                 key={item.id}
                 role="tab"
@@ -488,10 +502,10 @@ export function PeriodManagement() {
                 tabIndex={tab === item.id ? 0 : -1}
                 onClick={() => changeTab(item.id)}
                 onKeyDown={event => {
-                  const tabs = ["posted", "pending", "history"], index = tabs.indexOf(tab);
-                  const next = event.key === "ArrowRight" ? (index + 1) % 3 : event.key === "ArrowLeft" ? (index + 2) % 3 : event.key === "Home" ? 0 : event.key === "End" ? 2 : -1;
+                  const count = periodTabs.length, index = periodTabs.findIndex(item => item.id === tab);
+                  const next = event.key === "ArrowRight" ? (index + 1) % count : event.key === "ArrowLeft" ? (index + count - 1) % count : event.key === "Home" ? 0 : event.key === "End" ? count - 1 : -1;
                   if (next < 0) return;
-                  event.preventDefault(); changeTab(tabs[next]);
+                  event.preventDefault(); changeTab(periodTabs[next].id);
                   event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role=tab]")[next]?.focus();
                 }}
               >
@@ -503,16 +517,13 @@ export function PeriodManagement() {
           {tab === "pending" && <div className="period-review-filter"><SearchableSelect label="Review status" value={reviewFilter}
             options={[{value:"pending",label:"Pending / repair needed"},{value:"all",label:"All requests"}]}
             onChange={value => {setReviewFilter(value); setPage(1); setData(null); setLoading(true);}} className="period-review-status" /></div>}
+          {tab === "amount-adjustments" && <p className="period-review-filter period-adjustment-help">
+            This list includes all unresolved amount changes. Review the source and run Sync Ledger after making a correction.
+          </p>}
           <div
             className="period-table-wrap"
             role="tabpanel"
-            aria-label={
-              tab === "posted"
-                ? "Posted journals"
-                : tab === "pending"
-                  ? "Pending review"
-                  : "Period history"
-            }
+            aria-label={periodTabs.find(item => item.id === tab)?.label}
             aria-busy={loading}
           >
             {loading ? (
@@ -520,8 +531,8 @@ export function PeriodManagement() {
                 <span className="report-spinner" />
                 Loading period records...
               </div>
-            ) : !data?.rows.length ? (
-              <p className="period-empty">No records in this period.</p>
+            ) : tab === "amount-adjustments" && !data ? null : !data?.rows.length ? (
+              <p className="period-empty">{tab === "amount-adjustments" ? "No amount adjustments need review." : "No records in this period."}</p>
             ) : tab === "posted" ? (
               <table className="period-table">
                 <thead>
@@ -599,6 +610,20 @@ export function PeriodManagement() {
                         <PeriodReviewActions status={row.status} writebackPending={row.writeback_pending} canManage={data.canManage}
                           onView={() => { setError(""); setSelected(row.id); }} onAllow={() => begin(reviewAction(row))} />
                       </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : tab === "amount-adjustments" ? (
+              <table className="period-table">
+                <thead><tr><th>Last checked</th><th>Source</th><th>Rule</th><th>Reason</th></tr></thead>
+                <tbody>
+                  {(data.rows as AmountReview[]).map(row => (
+                    <tr key={`${row.source_table}/${row.source_record_id}/${row.rule_code}`}>
+                      <td>{stamp(row.updated_at)}</td>
+                      <td>{renderAirtableSource(row)}</td>
+                      <td>{row.rule_code}</td>
+                      <td>{row.reason}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -735,7 +760,7 @@ export function PeriodManagement() {
                   <dt>Received</dt>
                   <dd>{stamp(details.item.created_at)}</dd>
                   <dt>Source record</dt>
-                  <dd>{renderReviewSource(details.item)}</dd>
+                  <dd>{renderAirtableSource(details.item, details.item.payload.source?.recordName || details.item.payload.paymentName)}</dd>
                   <dt>Event</dt>
                   <dd>{details.item.event_type}</dd>
                 </dl>

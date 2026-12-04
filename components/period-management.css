@@ -211,6 +211,7 @@
   background: #f6f8fb;
 }
 .period-review-filter { padding: 6px 12px; border-bottom: 1px solid var(--rule); }
+.period-adjustment-help { margin: 0; font-size: 13px; color: var(--ink-2); }
 .period-review-status { width: 220px; }
 .period-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
 .period-row-actions .btn { width: auto; padding: 5px 9px; min-height: 30px; font-size: 12px; }
@@ -314,6 +315,7 @@
   outline-offset: -2px;
 }
 @media (max-width: 850px) {
+  .period-tabs { overflow-x: auto; flex-shrink: 0; white-space: nowrap; }
   .period-workspace {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);

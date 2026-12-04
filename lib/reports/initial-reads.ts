@@ -19,7 +19,8 @@ export function initialReportReads(path: string, maintenance: boolean): InitialR
     urls = [maintenance && params.get("tab") === "issues" ? "/api/maintenance/issues" : "/api/progress?page=1"];
   } else if (page.pathname === "/periods") {
     const { month, range } = initialPeriod(params, todayChicago());
-    urls = [periodDataRequest({ from: month, to: monthEnd(month) }, range, params.has("review") ? "pending" : "posted", 1, "pending")];
+    const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : params.has("review") ? "pending" : "posted";
+    urls = [periodDataRequest({ from: month, to: monthEnd(month) }, range, tab, 1, "pending")];
   } else if (page.pathname === "/reconciliation") {
     const account = params.get("account");
     urls = [`/api/reports/reconciliation?${account

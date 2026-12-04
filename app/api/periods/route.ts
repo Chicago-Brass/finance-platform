@@ -48,7 +48,16 @@ export async function GET(request: Request) {
       );
     }
     let detail =
-      tab === "pending"
+      tab === "amount-adjustments"
+        ? client
+            .from("ledger_amount_reviews")
+            .select("source_table,source_record_id,rule_code,reason,updated_at", { count: "exact" })
+            .order("updated_at", { ascending: false })
+            .order("source_table")
+            .order("source_record_id")
+            .order("rule_code")
+            .range(from, from + 49)
+        : tab === "pending"
         ? client
             .from("ledger_posting_requests")
             .select(
