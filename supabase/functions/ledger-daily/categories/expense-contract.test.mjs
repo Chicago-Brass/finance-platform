@@ -234,7 +234,7 @@ test('Prepaid invoices require the live AP Assets type and prepaid checkbox',asy
 const lineCases=[
  ['EXP-05','005.102','AP - Staff'],
  ...['005.001','005.002','005.003','005.005','005.006'].map(code=>['EXP-06',code,'AP - Staff']),
- ['EXP-07','005.101','AP - Staff'],['EXP-09','005.201','AP - Staff'],
+ ['EXP-07','005.101','AP - Staff'],['EXP-07','005.302','AP - Staff'],['EXP-09','005.201','AP - Staff'],
  ['EXP-13','923100','AP - Expenses (Non-Sales Tax)','011.001'],['EXP-13','923300','AP - Expenses (Non-Sales Tax)','011.002'],
 ];
 for(const[rule,account,vendor,debit=account]of lineCases)test('Expense invoice-line source maps its own amount to AP: '+rule+' '+account,async()=>{
@@ -307,7 +307,7 @@ test('cancelled parents and cancelled or non-Regular payments cannot post Expens
 const linePaymentCases=[
  ['EXP-18',['005.102'],'AP - Staff','211.100'],
  ['EXP-19',['005.001','005.002','005.003','005.005','005.006'],'AP - Staff','211.100'],
- ['EXP-20',['005.101'],'AP - Staff','211.100'],['EXP-21',['005.201'],'AP - Staff','211.100'],
+ ['EXP-20',['005.101','005.302'],'AP - Staff','211.100'],['EXP-21',['005.201'],'AP - Staff','211.100'],
  ['EXP-23',['005.103'],'AP - Staff','241.300'],
  ['EXP-26',['923100','923300'],'AP - Expenses (Non-Sales Tax)','211.100'],
 ];

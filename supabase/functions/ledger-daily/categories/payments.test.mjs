@@ -332,3 +332,27 @@ for(const[code,type,vendor,account,bank,negate]of [
  const packet=await f.evaluate(code),p=packet.categories[0].postings[0];assert.equal(p.amount,negate?'-40.00':'40.00');assert.deepEqual(p.invoiceRecordIds,['invoice']);
  f.payment.fields[P.amount]=-100;assert.equal((await f.evaluate(code)).categories[0].postings[0].amount,negate?'40.00':'-40.00');
 });
+
+test('older loan bills post only the line-coded principal up to the matched payment', async () => {
+  const f = fixture();
+  const vendorType = {name:'AP - Expenses (Non-Sales Tax)'};
+  f.invoice.fields[I.vendorTypeAP] = vendorType;
+  f.invoice.fields[I.amount] = 450;
+  f.invoice.fields[I.accounts] = links(f.account('232.300'));
+  f.line.fields[L.accounts] = f.invoice.fields[I.accounts];
+  f.line.fields[L.amount] = 450;
+  const interest = f.put(T.invoices,'interest',{
+    [I.type]:{name:'AP'},[I.vendorTypeAP]:vendorType,[I.amount]:50,
+    [I.accounts]:links(f.account('007.003')),[I.status]:{name:'Fully Paid'},[I.payments]:links(f.payment.id),
+  });
+  f.payment.fields[P.invoices] = links(f.invoice.id,interest.id);
+  f.payment.fields[P.amount] = 500;
+  pair(await f.evaluate('PAY-16'),'232.300','0747','450.00');
+  const rule = PAYMENT_CATEGORIES.find(rule=>rule.code==='PAY-16');
+  const interestLine = f.put(T.lines,'interest-line',{[L.invoices]:links(interest.id),[L.accounts]:links('007.003'),[L.amount]:50});
+  assert.equal(await createCategoryEvaluator(f.client)(rule,interestLine),null);
+  f.payment.fields[P.amount] = 499;
+  await assert.rejects(()=>f.evaluate('PAY-16'),/must reconcile to the payment amount/);
+  f.payment.fields[P.invoices] = links(f.invoice.id);
+  assert.equal(await f.evaluate('PAY-16'),null);
+});

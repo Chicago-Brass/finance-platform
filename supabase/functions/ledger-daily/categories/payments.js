@@ -1,6 +1,7 @@
 // Current Payment T-Charts. Each source owns its journals and reversal; the shared writer only records final pairs.
 import { combinedInvoiceBranches } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, CARD_REBATE_INCOME, paymentWorkerFields as fields, POSTING_FIELDS, LINKED_SETTLEMENT_FIELDS, LOAN_RECORDS, LOAN_SOURCE_FIELDS } from "../definitions.ts";
+import { LOAN_PRINCIPAL_ACCOUNTS } from "../rules/payments.ts";
 import { inSyncDateRange } from "../scope.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
 
@@ -157,12 +158,17 @@ export function createCategories(client, customerBalance) {
     async function handleLoanPayment(data,results) {
         const { invoice, record } = data;
         const loans = ids(invoice,I.monthlyLoan);
-        if (!loans.length || invoice.value(I.cancelled) || invoice.text(I.status) !== "Fully Paid") return;
-        if (loans.length !== 1) throw new Error("A monthly repayment invoice must link exactly one loan.");
+        if (invoice.value(I.cancelled) || invoice.text(I.status) !== "Fully Paid") return;
+        if (!loans.length && !invoiceMatches(invoice,"AP","AP - Expenses (Non-Sales Tax)")) return;
+        if (loans.length > 1) throw new Error("A monthly repayment invoice must link exactly one loan.");
         const cents = money(record.value(L.amount),"Line Amount");
         if (!cents) return;
         const debit = await selectedAccount(record,L.accounts,"Loan repayment line");
-        if (debit !== "007.003") {
+        if (!loans.length) {
+            if (!LOAN_PRINCIPAL_ACCOUNTS.includes(debit)) return;
+            if (ids(invoice,I.lines).length !== 1 || cents <= 0 || cents !== money(invoice.value(I.amount),"Principal invoice amount")
+                || debit !== await selectedAccount(invoice,I.accounts,"Principal invoice")) return;
+        } else if (debit !== "007.003") {
             const loan = await client.readRecord(LOAN_RECORDS.table,loans[0],[LOAN_RECORDS.account]);
             if (!loan) throw new Error("Monthly repayment loan is missing.");
             if (debit !== await selectedAccount(loan,LOAN_RECORDS.account,"Loan")) return;
@@ -173,6 +179,17 @@ export function createCategories(client, customerBalance) {
         const date = payment.text(P.date).slice(0,10);
         if (!date) throw new Error("Loan repayment Payment Date is missing.");
         if (!inSyncDateRange(date,client.dateRange)) return;
+        if (!loans.length) {
+            const settlement = await client.readRecord(T.payments,payment.id,[P.amount,P.invoices]);
+            const bills = ids(settlement,P.invoices);
+            if (bills.length !== 2 || !bills.includes(invoice.id)) return;
+            const interest = await client.readRecord(T.invoices,bills.find(id=>id!==invoice.id),Object.values(I));
+            if (!invoiceMatches(interest,"AP","AP - Expenses (Non-Sales Tax)") || ids(interest,I.monthlyLoan).length
+                || await selectedAccount(interest,I.accounts,"Interest invoice") !== "007.003") return;
+            const interestCents = money(interest.value(I.amount),"Interest invoice amount");
+            if (interestCents <= 0 || cents + interestCents !== money(settlement.value(P.amount),"Payment Amount"))
+                throw new Error("Principal and interest must reconcile to the payment amount.");
+        }
         data.entryDate = payment.value(P.date);
         addResult(results,"Monthly Loan Repayment",debit,await selectedAccount(payment,P.accounts,"Payment"),cents,context(data,[invoice]));
     }

@@ -1,7 +1,7 @@
 // Current Expense chart. Each handler owns its filters; the shared writer records supplied account pairs.
 import { combinedInvoiceBranches, invoiceBranches } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields } from "../definitions.ts";
-import { OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
+import { OFFSHORE_PAYROLL_ACCOUNTS, OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
 
 export function createCategories(client) {
@@ -199,13 +199,15 @@ export function createCategories(client) {
     }
 
     async function handleOffshorePayroll(data, results) {
-        if (!invoiceMatches(data.invoice, "AP - Staff") || await lineAccount(data.record) !== "005.101") return;
-        await addLine(results, data, "Payroll - offshore - unpaid", "005.101", offshoreBranch);
+        if (!invoiceMatches(data.invoice, "AP - Staff")) return;
+        const account = await lineAccount(data.record);
+        if (!OFFSHORE_PAYROLL_ACCOUNTS.includes(account)) return;
+        await addLine(results, data, "Payroll - offshore - unpaid", account, offshoreBranch);
     }
 
     async function handleOffshorePayment(data, results) {
         if (!sent(data)) return;
-        await addLinePayments(results, data, "Payroll - offshore - paid", "AP - Staff", ["005.101"], "211.100", { resolveBranch: offshoreBranch });
+        await addLinePayments(results, data, "Payroll - offshore - paid", "AP - Staff", OFFSHORE_PAYROLL_ACCOUNTS, "211.100", { resolveBranch: offshoreBranch });
     }
 
     async function handleBonusInvoice(data, results) {
