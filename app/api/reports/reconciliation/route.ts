@@ -1,0 +1,74 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import type { Session } from "@/lib/reconciliation/model";
+
+export const dynamic = "force-dynamic";
+const accountCode = /^[\d.]{1,20}$/;
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const date = /^\d{4}-\d{2}-\d{2}$/;
+const summaryFields = "id,account_code,statement_start,statement_end,opening_cents,ending_cents,finished_at";
+const response = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
+
+export async function GET(request: Request) {
+  const client = await createClient();
+  const params = new URL(request.url).searchParams;
+  const code = params.get("account");
+  const id = params.get("statement");
+  if ((code && !accountCode.test(code)) || (id && (!code || !uuid.test(id)))) {
+    return response({ error: "Select a valid account and statement." }, 400);
+  }
+  const [role, accounts] = await Promise.all([
+    client.rpc("current_app_role"),
+    client.from("accounts").select("code,name,normal_balance").eq("active", true).eq("is_postable", true)
+      .or("is_bank.eq.true,subtype.eq.credit_card").order("code"),
+  ]);
+  if (!role.data) return response({ error: "Sign in to access the reconciliation workspace." }, 403);
+  if (accounts.error) return response({ error: "Accounts could not be loaded." }, 503);
+  const canManage = ["finance", "admin"].includes(role.data);
+  if (!code) return response({ canManage, accounts: accounts.data, session: null, lines: [], history: [] });
+
+  let sessionQuery = client.from("bank_reconciliations").select(summaryFields + ",cleared").eq("account_code", code);
+  sessionQuery = id ? sessionQuery.eq("id", id) : sessionQuery.is("finished_at", null);
+  const [active, history] = await Promise.all([
+    sessionQuery.maybeSingle(),
+    client.from("bank_reconciliations").select(summaryFields).eq("account_code", code)
+      .not("finished_at", "is", null).order("statement_end", { ascending: false }),
+  ]);
+  if (active.error || history.error) return response({ error: "Statements could not be loaded. Please retry." }, 503);
+  const session = active.data as unknown as Session | null;
+  if (id && !session) return response({ error: "Statement was not found for this account." }, 404);
+  const result = session ? await client.rpc("reconciliation_activity", { p_id: session.id }) : { data: [], error: null };
+  if (result.error) return response({ error: "Ledger activity could not be loaded. Please retry." }, 503);
+  return response({ canManage, accounts: accounts.data, session, lines: result.data, history: history.data });
+}
+
+export async function POST(request: Request) {
+  const client = await createClient();
+  const { data: role } = await client.rpc("current_app_role");
+  if (!["finance", "admin"].includes(role)) return response({ error: "Finance access is required to reconcile an account." }, 403);
+  const body = await request.json().catch(() => null);
+  if (!body || !["start", "clear", "unclear", "finish", "discard"].includes(body.action)) {
+    return response({ error: "Invalid reconciliation action." }, 400);
+  }
+  if (body.action === "start") {
+    if (typeof body.account !== "string" || !accountCode.test(body.account)
+      || typeof body.start !== "string" || !date.test(body.start)
+      || typeof body.end !== "string" || !date.test(body.end)
+      || !Number.isSafeInteger(body.opening) || !Number.isSafeInteger(body.ending)) {
+      return response({ error: "Enter valid statement dates and balances." }, 400);
+    }
+  } else if (typeof body.id !== "string" || !uuid.test(body.id)
+    || (["clear", "unclear"].includes(body.action) && (typeof body.line !== "string" || !/^\d{1,19}$/.test(body.line)))) {
+    return response({ error: "Select a valid statement and ledger entry." }, 400);
+  }
+
+  const { data, error } = await client.rpc("change_bank_reconciliation", body.action === "start" ? {
+    p_action: body.action, p_account: body.account, p_start: body.start, p_end: body.end,
+    p_opening: body.opening, p_ending: body.ending,
+  } : { p_action: body.action, p_id: body.id, p_line: typeof body.line === "string" ? body.line : null, p_confirmed: body.confirmed === true });
+  if (error) {
+    if (error.code === "P0001") return response({ error: error.message }, 409);
+    return response({ error: "The reconciliation could not be saved. Please retry." }, 503);
+  }
+  return response({ session: data });
+}

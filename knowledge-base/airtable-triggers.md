@@ -4,7 +4,10 @@
 
 Expense and Invoice Entry posting now use the shared `ledger-daily` webhook. It supports an
 external 11 PM America/Chicago caller, a manual full call, or `source: {tableId, recordId}` for
-one owner. The last-30-days safety window remains, with explicit fromDate/toDate overrides.
+one owner. Manual calls default to the last 30 days, with explicit `fromDate`/`toDate` overrides.
+Use `rules:["EXP-01"]` to select grouped display codes; the endpoint resolves permanent posting
+IDs and preserves the selection on resume. The production dispatcher supplies its fixed November
+17 accounting-date floor, as documented in [environments](environments.md).
 Production now schedules 11 PM Chicago with automatic batch continuation. The 46 complete
 T-Chart rules and MAN-01 manual journal rule are enabled; partial/blocked/deferred and unrelated
 Other rules are disabled. See
@@ -28,18 +31,15 @@ Expense and Invoice Entry categories for an external/manual caller. It has a glo
 a no-write test mode. It replaces their superseded native posting triggers. Airtable automation
 URLs remain production URLs; development must not write FIN posting metadata.
 
-Reversal uses the same `airtable/ledger-reversal.js` in seven ON checkbox automations:
-Payments, Invoices, Invoice Lines, Prepay Expenses Log, Depreciation Table, Shipping Records and Direct Journal Entries (Cancel Entry). It stamps a blank
-manual Reverse Date once, then sends only `{source: {tableId, recordId}, reversalDate}` to the
-separate `ledger-reversal` endpoint. It does not read or rewrite cached journal IDs. Unchecking
-does nothing; restoration remains deferred. See the [reversal guide](../docs/ledger-reversal.md)
-for field maps and the automation links.
+The native reversal script is shared by the owning source tables. It stamps a blank manual
+Reverse Date once and sends the source identity, date and current main journal IDs from
+`Ledger References` to the dedicated `ledger-reversal` endpoint. See the
+[reversal guide](../docs/ledger-reversal.md) for automation links.
 
-Posting/reversal receivers maintain `Ledger Postings` objects `{rule,key,datetime,id}` and both
-original/reversal ID arrays on the exact owning source record. They use server-only `AIRTABLE_PAT`,
-share the source lock and independently read back Airtable after metadata writes. Original
-posting markers remain after reversal. The daily worker uses this same writeback contract;
-production-only daily dispatch is enabled.
+Posting and reversal receivers maintain a single `Ledger References` field on the owning
+source record. They share the source lock, use the server-only Airtable PAT and verify the
+readback. Original posting markers remain after reversal. Daily posting uses this same
+contract. production-only daily dispatch is enabled.
 
 On 12 November 2026, `ledger-payment` v20, `ledger-reversal` v8, `ledger-periods` v3
 (JWT verification enabled) and `ledger-daily` v12 were published; 42 downloaded runtime modules
@@ -152,7 +152,7 @@ Field constants use IDs with readable comments. Recheck live field ownership/typ
 | PAY-14 | Deferred payroll category |
 | PAY-16/18 | Invoice-line groups supported; ambiguous shared interest fails |
 | Invoice rows 3/12 | Primary mappings absent |
-| EXP-06 | W2 salary/payroll-tax/401k groups implemented; employee benefits 241.600 excluded |
+| EXP-21 / EXP-22 | Negative 005.004 insurance lines post as positive insurance expense and AP. The sent payroll payment still matches the net amount. Settlement of the separate insurance AP is pending. |
 | Overlapping freight/product rows | Broad AP Product filters can match multiple handlers |
 
 PAY-25 uses the full signed Invoice Amount on an AR Non-Product invoice linked to 010.003,
@@ -186,7 +186,7 @@ The 12 November Invoice Entry revision uses Invoices, Payments and Shipping Reco
 source owners. Deposit and full/balance invoice kinds require AR - Product; AR - Non-Product is
 separate and credits its single invoice-linked account. The deposit pair is AR / Deposits Held on
 invoicing, then selected payment account / AR on payment. Payments post their full signed amount.
-Shipping sums linked MTA Extended Sell Price, without a deposit cap yet. Asset rules currently
+Shipping sums linked MTA Extended Sell Price and caps positive releases at the linked Airtable invoice amount less net posted shipment releases. Asset rules currently
 qualify 143.300 and exclude prepaid invoices. See [Invoice Entry rules](../docs/invoice-entry-audit.md)
 for current rows, source fields, deferred rows and deployment limits. At the time of that historical review, no daily scheduler or native
 posting cutover is activated by this revision.

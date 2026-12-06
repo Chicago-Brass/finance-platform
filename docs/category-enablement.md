@@ -27,7 +27,7 @@ Exact replays and dedicated reversals remain available. A newly disabled categor
 resume, even if its candidate IDs were captured earlier. Enable it and start a new run to rediscover.
 A switch does not cancel an already running transaction.
 
-`test:true` does not consult operational switches; shipping reads posted deposit availability. Use explicit
+`test:true` does not consult operational switches; shipping reads previously posted shipment releases. Use explicit
 categoryCodes to preview a selected scope. The test still enforces source/category filters and
 accounting-date bounds; it cannot confirm database account postability or open periods.
 

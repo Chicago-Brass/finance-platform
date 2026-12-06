@@ -4,9 +4,36 @@ import postgres from 'postgres';
 import {postPayment} from '../functions/ledger-payment/ledger.ts';
 import {reverseJournals} from '../functions/ledger-reversal/reversal.ts';
 import {DatabaseRunStore} from '../functions/ledger-daily/store.ts';
+import {resolveDisplayRules} from '../functions/ledger-daily/store.ts';
 const url=process.env.LEDGER_TEST_DATABASE_URL;
 if(!url||!['localhost','127.0.0.1'].includes(new URL(url).hostname))throw Error('Use the disposable database runner.');
 const sql=postgres(url,{prepare:false,max:2,onnotice(){}});after(()=>sql.end());
+
+test('grouped codes number counterpart rules together without renaming posting identities',async()=>{
+  const rows=await sql`select rule_code,display_code,category from ledger_rules where retired_at is null and category::text in ('expense','invoice_entry','payment') order by category,sort_order,rule_code`;
+  for(const [category,prefix] of [['expense','EXP'],['invoice_entry','INV'],['payment','PAY']]){
+    const group=rows.filter(row=>row.category===category);
+    group.forEach((row,index)=>assert.equal(row.display_code,`${prefix}-${String(index+1).padStart(2,'0')}`));
+  }
+  assert.equal(rows.find(row=>row.rule_code==='EXP-14').display_code,'EXP-02');
+  assert.equal(rows.find(row=>row.rule_code==='EXP-02').display_code,'EXP-03');
+  const [result]=await sql`select get_ledger_rule_progress(p_query=>'EXP-02') data`;
+  assert.equal(result.data.rules.length,1);
+  assert.equal(result.data.rules[0].ruleCode,'EXP-14');
+  assert.equal(result.data.rules[0].displayCode,'EXP-02');
+  assert.deepEqual(await resolveDisplayRules(sql,['EXP-01','EXP-02']),['EXP-01','EXP-14']);
+  await assert.rejects(()=>resolveDisplayRules(sql,['EXP-01','EXP-99']),RangeError);
+});
+test('progress sorts by displayed code across page boundaries',async()=>{
+  const pageSize=50;
+  const page=async n=>(await sql`select get_ledger_rule_progress(p_page=>${n},p_size=>${pageSize}) data`)[0].data;
+  const first=await page(1),second=await page(2);
+  assert.equal(first.rules.length,pageSize);
+  assert(second.rules.length>0);
+  const actual=[...first.rules,...second.rules].map(row=>row.displayCode);
+  const expected=await sql`select coalesce(display_code,rule_code) code from ledger_rules where retired_at is null`;
+  assert.deepEqual(actual,expected.map(row=>row.code).sort());
+});
 const rule='PROG-TEST',sourceTable='tbldQXuqNEp8G5pfs',id=n=>'rec'+String(n).padStart(14,'0');
 const approved='progress-viewer@example.test';
 async function viewer(email,fn){return sql.begin(async tx=>{await tx`set local role authenticated`;await tx`select set_config('request.jwt.claims',${JSON.stringify({email,role:'authenticated'})},true)`;return fn(tx);});}

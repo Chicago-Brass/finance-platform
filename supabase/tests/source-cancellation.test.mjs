@@ -62,7 +62,7 @@ test("cancellation withdraws all source-owned pending postings and approval cann
     assert.equal(saved.review_reason, "Source cancelled in Airtable");
     await assert.rejects(reviewRequest(sql, manager, held.requestId, "approve", "Attempt cancelled approval"), /no longer awaiting review/);
     await assert.rejects(postPayment(sql, e), /cancelled or historically reversed/);
-    assert.equal((await journals(e)).length, 0);
+    assert.deepEqual((await journals(e)).map(row => row.status), ["rejected"]);
   }
 });
 

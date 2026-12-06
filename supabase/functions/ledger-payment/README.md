@@ -57,8 +57,7 @@ with FIN record read/write access before publishing this version. Missing config
 before posting any supported source. Invoice Lines, depreciation and prepaid logs own their metadata.
 
 After the journal transaction commits, the service reads all original posted journals owned by
-that exact source and writes `Ledger Postings` as `{rule, key, datetime, id}` objects, the complete
-`Ledger Journal IDs` array, and `Reversal Journal IDs`. It independently reads Airtable back before
+that exact source and writes its journals and reversals to `Ledger References`. It independently reads Airtable back before
 returning success. Posting responses retain their original per-event counts/IDs and add
 `ledgerPostings`. Invoice-owned payment packets update the invoice's fields, not the payment's.
 
@@ -145,10 +144,9 @@ match on retry. Event names are metadata: Sent, Cancelled, Returned and Reconcil
 supplied-pair writer. A cancellation/return category creates an actual entry; it does not find,
 reverse or change an original journal. See the [full contract](../../../docs/ledger-webhook-contract.md).
 
-Every payment-triggered journal header and line audit_link opens the triggering FIN payment identified by
-paymentRecordId. Invoice references remain separate. Audit URLs are excluded from replay equality
-so historical invoice URLs and different payment triggers do not repost an invoice total. A retry
-keeps the originally stored URL; existing journals are not rewritten or backfilled.
+Each journal header and line opens the FIN table record that owns its journal IDs and reversal.
+For an invoice-owned journal started by a payment, this is the invoice. Linked invoice references
+are stored separately. The audit URL is excluded from replay equality, so a retry reuses the posted journal.
 
 The HTTP handler forwards the packet unchanged. `ledger.ts` validates the supplied pairs, resolves
 their account references and saves them atomically. Postgres.js is pinned to `3.4.9`; the Edge isolate has at most one connection, with
@@ -219,6 +217,6 @@ The source owns its audit link and ledger writeback; its linked MTAs are amount 
 owners. Source identity, replay, period review and signed amounts use the same generic writer.
 
 Shipping INV-14 uses the shared capped writer: it locks the source and its deposit invoice,
-then limits positive releases to that invoice's net posted 221.100 credit balance. Exact retries
+then caps positive releases at the Airtable invoice amount less net posted shipment releases. Exact retries
 reuse the stored capped amount; changed raw shipment valuations conflict. Period approval uses
 the same writer and rejects a changed approval amount. Other categories use the generic writer.

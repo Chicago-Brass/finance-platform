@@ -29,7 +29,11 @@ test("source and date alone reverse all owned journals without reading cached ID
 
 test("reverses every account journal and preserves all stored metadata and signed lines", async () => {
   const recordId = id(9001);
-  const posted = await postPayment(sql, event(recordId, ["10.00", "-2.50", "6.00"]));
+  const value = event(recordId, ["10.00", "-2.50", "6.00"]);
+  value.paymentName = "Payment label";
+  value.referenceNumber = "Payment reference";
+  value.categories[0].display = { clientNames: ["Client name"], vendorNames: ["Vendor name"] };
+  const posted = await postPayment(sql, value);
   const before = await journals(recordId);
   const result = await reverseJournals(sql, request(recordId, false, posted.journalEntryIds.slice(0, 1)));
   assert.equal(result.reversedCount, 3); assert.equal(result.duplicateCount, 0);
@@ -42,6 +46,8 @@ test("reverses every account journal and preserves all stored metadata and signe
     assert.equal(reversed.reverses_entry_id, original.id); assert.equal(reversed.source_entry_key, original.source_entry_key);
     assert.equal(reversed.transaction_type, original.transaction_type); assert.equal(reversed.source_event_type, "reversed");
     assert.equal(reversed.entry_date.toISOString().slice(0, 10), "2026-11-09"); assert.equal(reversed.audit_link, original.audit_link);
+    for (const key of ["source_record_name", "reference_number", "client_names", "vendor_names"])
+      assert.deepEqual(reversed[key], original[key], key);
     const oldLines = await sql`select * from public.journal_lines where entry_id=${original.id} order by line_no`;
     const newLines = await sql`select * from public.journal_lines where entry_id=${reversed.id} order by line_no`;
     assert.equal(newLines.length, oldLines.length);
@@ -166,12 +172,12 @@ test("closed periods retain pending reversals and nonreversible rules stay prote
   const blocked = { ...request(recordId), reversalDate: "2098-01-15" };
   await sql`insert into public.accounting_periods (period_month,status) values ('2098-01-01','closed') on conflict(period_month) do update set status='closed'`;
   assert.equal((await reverseJournals(sql,blocked)).status,"pending_review");
-  assert.equal((await journals(recordId)).length, 2);
+  assert.equal((await journals(recordId)).length, 4);
   const [rule] = await sql`select reversible from public.ledger_rules where rule_code='PAY-09'`;
   await sql`update public.ledger_rules set reversible=false where rule_code='PAY-09'`;
   try {
     await assert.rejects(reverseJournals(sql, request(recordId)), /reversible/);
-    assert.equal((await journals(recordId)).length, 2);
+    assert.equal((await journals(recordId)).length, 4);
   } finally {
     await sql`update public.ledger_rules set reversible=${rule.reversible} where rule_code='PAY-09'`;
   }

@@ -1,4 +1,4 @@
-import { getGeneralLedger, getLedgerAccounts, getLedgerCategories, getLedgerCount, getTChart, getTrialBalance } from "@/lib/reports/ledger";
+import { LEDGER_PAGE_SIZE, getGeneralLedger, getLedgerAccounts, getLedgerCategories, getLedgerCount, getTChart, getTrialBalance } from "@/lib/reports/ledger";
 import { loadBalanceSheetData, loadIncomeStatementData } from "@/lib/reports/statement-loaders";
 import { parseReportScreen, REPORT_PATHS } from "@/lib/reports/report-routes";
 import type { ReportKind } from "@/lib/reports/report-routes";
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
       case "ledger": {
         const { from, to, page, ...filters } = screen.options;
         if (report === "ledger-count") return json(await getLedgerCount(from, to, filters));
-        return json(await getGeneralLedger(from, to, page, filters));
+        return json(await getGeneralLedger(from, to, page, filters, LEDGER_PAGE_SIZE, true));
       }
       case "rules": return json(await getTChart());
     }

@@ -14,6 +14,7 @@ export type JournalEntry = {
   source_system: string; source_event_type: string | null; source_table: string | null;
   source_record_id: string | null; external_ref: string | null; created_at: string; created_by: string | null;
   posted_at: string | null; posted_by: string | null; reverses_entry_id: string | null; reversal_reason: string | null;
+  reversed_entry_number?: number | null;
   lines: JournalLine[];
 };
 
@@ -23,12 +24,12 @@ export function journalEntryNumber(value: string | null) {
   return number;
 }
 
-/** Posted entries are immutable. Read their complete line set, independent of report filters. */
+/** Read the complete lines for posted journals and journals awaiting review. */
 export async function getJournalEntry(entryNumber: number): Promise<JournalEntry | null> {
   return ledgerRead(async supabase => {
     const { data: entry, error } = await supabase.from("journal_entries")
       .select("id,entry_number,entry_date,source_date,status,description,rule_code,transaction_type,notes,audit_link,source_system,source_event_type,source_table,source_record_id,external_ref,created_at,created_by,posted_at,posted_by,reverses_entry_id,reversal_reason")
-      .eq("entry_number", entryNumber).eq("status", "posted").maybeSingle();
+      .eq("entry_number", entryNumber).in("status", ["posted", "pending"]).maybeSingle();
     if (error) throw new Error(`Journal entry query failed: ${error.message}`);
     if (!entry) return null;
     const lines: JournalLine[] = [];
@@ -40,6 +41,13 @@ export async function getJournalEntry(entryNumber: number): Promise<JournalEntry
       lines.push(...(data ?? []) as unknown as JournalLine[]);
       if ((data?.length ?? 0) < 500) break;
     }
-    return { ...entry, lines } as JournalEntry;
+    let reversedEntryNumber: number | null = null;
+    if (entry.reverses_entry_id) {
+      const { data: original, error } = await supabase.from("journal_entries")
+        .select("entry_number").eq("id", entry.reverses_entry_id).maybeSingle();
+      if (error) throw new Error(`Original journal lookup failed: ${error.message}`);
+      reversedEntryNumber = original?.entry_number ?? null;
+    }
+    return { ...entry, lines, reversed_entry_number: reversedEntryNumber } as JournalEntry;
   });
 }

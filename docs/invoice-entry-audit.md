@@ -25,19 +25,17 @@ Payment and Expense business rules are unchanged by this revision.
 ## Filters and amounts
 
 Vendor return credits (INV-08) require Invoice Type AP, Vendor Type AP - Credit and a linked
-Related Purchase Order. Amount is **-Invoices.Invoice Amount**, preserving the inverse sign rather
-than applying ABS. FIN normally stores credits as negative amounts; negation reduces AP and
-inventory on the chart's stated pair. Date and branch come from the invoice. Its source owns all
+Related Purchase Order. Amount is **ABS(Invoices.Invoice Amount)** so a returned-goods credit
+reduces Accounts Payable and Pending Return Processing inventory for either source sign. Date and branch come from the invoice. Its source owns all
 reference arrays, journal writeback and reversal. Price-only credits without a PO remain deferred.
 
 Deposit, Full and Balance rules require Invoice Type AR and Vendor Type AR - Product. Non-product
 invoices use AR - Non-Product without a fixed linked-account filter. These scopes are separate.
-Payments require Sent and use Payment Date. Deposit Paid (INV-13) and Full/Balance Paid (INV-16)
-multiply the current Payments.Amount by Payment Proportion For Batch Allocation summed across
-matching linked invoices. Whole-cent remainders are assigned consistently across Deposit,
-Full/Balance and unmatched shares so combined allocations equal the payment. Non-product and
-fixed-asset payments retain signed Payments.Amount. Each entry retains
-only its qualifying invoice references. Invoice events use Invoice Amount and Invoice Date.
+Payments require Sent and use Payment Date. Deposit, Full/Balance, Non-product and Fixed-asset
+payments allocate the current signed Payments.Amount using each linked invoice's Payment
+Proportion For Batch Allocation, then sum only the matching invoice allocations. Shared
+deterministic invoice-level cent remainders conserve the full payment across category filters.
+Each entry retains only its qualifying invoice references. Invoice events use Invoice Amount and Invoice Date.
 No absolute value or inferred final-payment selection is applied.
 
 This resolves the duplicate whole-payment movement when one payment links both Deposit and
@@ -47,9 +45,12 @@ Non-Product invoices are paid separately. The existing
 invoice proportion therefore remains valid for each payment. Missing/non-finite proportions or
 a complete batch that does not total 100% fail before posting.
 
-Both fixed-asset rules currently qualify only 143.300 and exclude Mark as Prepaid Asset? invoices,
-which belong to Expense. The linked account supplies the debit. Additional asset accounts require
-an approved chart update. FIN Coordination Fees Charged 004.002 is a matching revenue account in
+Display EXP-14 and EXP-15 (stable IDs INV-07 and INV-17) share a hardcoded list of FIN account
+record IDs. The invoice must be AP - Assets with Mark as Prepaid Asset? unchecked. Security
+Deposits and Prepaid Assets have their own rules. The eligible FIN accounts are Leasehold
+Improvements (143.100), Display Fixtures & Equipment (143.300), Automobiles (151.100), and
+Software (151.200). The invoice debits the linked asset and credits AP. The payment debits AP
+and credits the linked funding account for the eligible invoices' share. FIN Coordination Fees Charged 004.002 is a matching revenue account in
 the migration; non-product handlers resolve the actual selected account rather than substituting
 Miscellaneous Income. FIN 525300 and 922000 also map to their ledger identities 525.300 and
 922.000 when selected dynamically.
@@ -59,13 +60,13 @@ Invoices to its single uncancelled AR Product Deposit Invoice. Records without a
 this category. Ambiguous transaction/deposit links fail before posting. The handler sums linked
 MTAs.Extended Sell Price at four decimals before rounding, without multiplying by Quantity.
 
-Positive releases are capped at the remaining posted credit-minus-debit balance of 221.100
-referencing that deposit invoice. Signed negative source values remain signed. The original
-uncapped cents and deposit ID form the entry key, so a changed source cannot masquerade as an
-exact replay. The cap is rechecked under the same source lock as the funding invoice and recorded
-inside the shared writer transaction. Different shipping records therefore share one budget.
-Reversals restore the balance through the existing invoice references. Failed confirmed
-writeback rolls back the new release; stale closed-period approvals cannot bypass the cap.
+Positive releases use the linked Airtable deposit invoice amount less net posted shipment
+releases against that invoice. The deposit invoice and payment journals can be posted independently.
+Signed negative source values remain signed. The original uncapped shipment cents and deposit ID
+remain the entry key. The writer rechecks the remaining budget under the deposit lock, so different
+shipping records share one cap. Shipment reversals restore availability through the existing
+invoice references. Failed confirmed writeback rolls back the release, and closed-period approval
+rechecks the budget using the captured deposit amount.
 
 The current owning table is Shipping Records (`tblrnXm1HN9y6HPxY`), linked to Transactions and
 MTAs. The removed deprecated table owned no journals when this contract was switched. Vendor,

@@ -17,6 +17,7 @@ pipeline. These guides describe the repository, data contracts and operating pro
 | [Period management](../docs/period-management.md) | Closing, review queue, permissions, exceptions and audit history |
 | [Rule progress](../docs/rule-progress.md) | Stable chart codes, grouped catalog, posted journals and sync-attempt analytics |
 | [Testing](testing.md) | Local checks, browser review and release verification |
+| [Ledger performance](../docs/ledger-performance.md) | Import profiling, measured account prefetch improvement and development isolation |
 | [Ledger sync webhook](../supabase/functions/ledger-daily/README.md) | Deployed webhook for all three category sheets, global lock, checkpoints, writeback and production-only daily dispatch |
 
 The full category/query/field mapping is in the [ledger sync plan](../docs/ledger-sync-plan.md).

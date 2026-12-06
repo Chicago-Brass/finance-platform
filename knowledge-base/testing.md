@@ -14,8 +14,8 @@ Use [Supabase develop](environments.md) for normal development and hosted test w
 Production resets/tests require the user's task scope; do not use production as a disposable
 development database. Keep all production FIN automation URLs unchanged.
 
-`sh supabase/tests/check-ledger-dispatcher.sh` proves the fixed November 17 start, Chicago/DST
-scheduling, checkpoint resume, leases, daily deduplication and dispatcher permissions in a
+`sh supabase/tests/check-ledger-dispatcher.sh` proves the fixed November 17 accounting-date start, Chicago/DST
+scheduling, creation-cutoff compatibility on checkpoint resume, leases, daily deduplication and dispatcher permissions in a
 disposable database with captured HTTP calls.
 `node --test lib/supabase/config.test.cjs` checks local fail-closed configuration.
 

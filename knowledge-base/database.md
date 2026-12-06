@@ -76,8 +76,10 @@ existing foreign key. This schema capability does not add automatic deletion to 
 or clear Airtable metadata.
 
 Account lookup accepts account number or FIN record ID. FIN Nickel `0747` maps to ledger `112.300`;
-card clearing is `231.100`. Current Expense/Invoice Entry calculations live in the sync worker;
-the generic writer does not infer splits.
+new card postings use the selected FIN issuer, AMEX `231.101` or Chase `231.102`. A statement payment
+debits the issuer selected by its linked mini-payments and credits the payment’s funding bank.
+Historical journals and reversals can still reference legacy clearing `231.100`. The sync worker
+calculates posting amounts and splits before calling the generic writer.
 Exact replay is a duplicate/no-op; a changed financial packet conflicts. Runtime secrets and the
 verified-TLS database connection stay in the Edge environment.
 

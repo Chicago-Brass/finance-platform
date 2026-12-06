@@ -1,7 +1,15 @@
 # Rule progress and grouped T-Charts
 
+The `display_code` follows the current grouped sequence independently of the permanent posting
+identity: Operating Expense Invoice is EXP-01 and Operating Expense Paid is EXP-02 (internal
+posting ID EXP-14). Webhook `categoryCodes`, journal foreign keys, checkpoints and Airtable
+posting markers continue to use `rule_code`. New webhook requests can use `rules` with the grouped
+display codes; the endpoint resolves them through `ledger_rules`. This prevents renumbering from
+duplicating existing journals without requiring callers to translate the codes themselves.
+
 The Progress page shows the retained rule catalog, source-record owners, account labels,
-implementation/enabled status, and actual journal and sync-attempt counts. Existing `rule_code`
+implementation/enabled status, and actual journal and sync-attempt counts. Rules are sorted by
+display code across all pages. Existing `rule_code`
 values are permanent posting identities. A rule can move to another sheet/family without changing
 its code, source owner, category function, posted journals or reversals.
 

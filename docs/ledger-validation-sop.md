@@ -28,8 +28,7 @@ Optional trailing rule codes restrict discovery. The script reuses actual catego
 handlers, finds up to five eligible sources per implemented rule, checks other implemented rules
 on the same source and writes progress after every row. It is GET-only and never posts journals.
 It searches from 2020 onward, newest first, bounded to three candidate/related pages per rule.
-Invoice-line sampling starts with the specific line-account filter and lets the handler validate its parent, avoiding a scan of unrelated invoices. A shortage is a coverage limit, not a passing test. Shipping requires a posted deposit prerequisite;
-its zero clean-ledger preview is recorded separately. Raw examples contain private financial data. Optional `--include-prior-tests` masks only the ledger cache/reversal controls during read-only discovery; those results need explicit source-metadata reset approval and must never be treated as currently eligible without that reset.
+Invoice-line sampling starts with the specific line-account filter and lets the handler validate its parent, avoiding a scan of unrelated invoices. A shortage is a coverage limit, not a passing test. Shipping sample discovery assumes a clean ledger with no previous shipment releases. Raw examples contain private financial data. Optional `--include-prior-tests` masks only the ledger cache/reversal controls during read-only discovery; those results need explicit source-metadata reset approval and must never be treated as currently eligible without that reset.
 
 ## Row-by-row live test
 
@@ -43,9 +42,9 @@ its zero clean-ledger preview is recorded separately. Raw examples contain priva
 4. Independently query stored originals and lines. Compare source/rule/entry-key identity, cent
    amounts, account mappings, date, branch and all supplied reference arrays with source values.
    Every journal must balance. Compare report deltas with these lines and show every used account.
-5. Read back Airtable Ledger Postings, Ledger Journal IDs and Reversal Journal IDs. Every UUID
-   must belong to the same source in develop. Retry one representative posting per row with a fresh run key and confirm
-   that neither journals nor financial totals increase.
+5. For isolated writeback tests, read back the source’s Airtable `Ledger References`. Confirm that
+   journal and reversal IDs match the owning record in the test database. Retry one representative
+   posting per row and confirm that journal counts and report totals stay the same.
 6. Review the develop dashboard Income Statement, Balance Sheet, Trial Balance and General Ledger.
    Refresh report caches and select the same dates/branch as the database checks. Check that account
    groups, earnings and totals reconcile, including negative amounts and Nickel account mapping.
@@ -59,8 +58,8 @@ its zero clean-ledger preview is recorded separately. Raw examples contain priva
 
 ## Prerequisites and dates
 
-- Shipping: post its linked deposit invoice first, verify partial release and remaining cap, reverse
-  the shipment to restore deposit availability, then reverse the prerequisite to restore baseline.
+- Shipping: post without the linked invoice or payment journals, verify partial release and the
+  remaining cap, then reverse the shipment to restore deposit availability.
 - Invoice/payment pairs: validate invoice recognition followed by payment clearing, then reverse
   both. Include deposit/full-invoice allocation and discount/credit counterpart families.
 - Reversal on today's date offsets the original cumulatively. An earlier month's statement retains

@@ -64,6 +64,7 @@ destination controls change without waiting for report data. Other routes use th
 | `/api/reports/data` | Income, balance, trial, ledger, rules or account metadata |
 | `/api/reports/account-activity` | Independent summary and lines for a selected account/range |
 | `/api/reports/journal-entry?entry=<number>` | One posted entry and every associated journal line |
+| `/api/reports/reconciliation` | Bank/card statement drafts, completed statements, and posted account activity |
 
 APIs authenticate before reads, return sanitized errors and use `private, no-store`. Successful
 report JSON lives in a private layout cache for five minutes, up to 32 ready keys. In-flight reads
@@ -73,6 +74,23 @@ Server financial reads remain uncached. Stale responses cannot overwrite newer f
 View and Summary/Details changes build from the loaded statement window without another read.
 Date, Ledger account/offset/side/search and page parameters change the request key. Ledger search
 commits on Enter or blur. Account-choice metadata loads independently of Ledger lines.
+
+### Bank and card reconciliation
+
+On `/reconciliation`, finance and admin users create one draft per bank or card account. Enter the
+statement dates and balances, then clear ledger rows in the table while checking the statement.
+Click a row or entry number to open the existing journal drawer. Account, completed statement and
+journal selection use URL parameters. Approved viewers can read statements.
+Vendor and client names come from the journal header. Linked invoice IDs come from the selected
+ledger line and link to FIN Invoices. A payment source date can be displayed even when the journal
+was posted on a different accounting date, which remains the reconciliation cutoff.
+
+The first beginning balance must match posted activity before the statement start. Later statements
+inherit the previous ending balance and begin the following day. The database verifies the current
+cleared lines and an exact zero difference in cents, then stores the finished statement and the
+outstanding items. A later draft can include outstanding items from earlier statements. This
+workflow records reconciliation results with the signed-in user and leaves journal posting and
+accounting-period state to their existing workflows.
 
 ## Reports and interaction
 

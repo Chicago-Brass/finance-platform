@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import type { JournalEntry } from "@/lib/reports/journal-entry";
-import { formatReportAmount } from "@/lib/format";
+import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
 import { moneyTotal, safeAuditLink } from "./ledger-table-utils";
 import { AccountPill } from "./AccountPill";
@@ -25,6 +25,10 @@ function SourceLink({ url, label }: { url: string | null; label: string }) {
   return href ? <a className="journal-source-link" href={href} target="_blank" rel="noopener noreferrer" aria-label={label} title={label}><ReportIcon name="externalLink" /></a> : null;
 }
 
+export function PendingJournalBadge() {
+  return <span className="journal-pending-badge">Pending review</span>;
+}
+
 /** Compact journal lines; detailed line references stay available in the read data. */
 export function JournalEntryDetails({ entry, selectedLineId }: { entry: JournalEntry; selectedLineId?: string }) {
   const debit = moneyTotal(entry.lines.map(line => line.debit)), credit = moneyTotal(entry.lines.map(line => line.credit));
@@ -32,7 +36,9 @@ export function JournalEntryDetails({ entry, selectedLineId }: { entry: JournalE
   return <>
     <section className="journal-section" aria-label="Entry details">
       <h3>Entry details</h3>
+      {entry.status === "pending" && <p><PendingJournalBadge /> <span>Awaiting approval for financial reports.</span></p>}
       <p className="journal-description">{entry.description}</p>
+      {entry.reverses_entry_id && <p>{entry.reversed_entry_number ? `Reverses ${formatJournalNumber(entry.reversed_entry_number)}` : "Reversal entry"}</p>}
       <Fields items={[["Source", entry.source_system], ["Table", entry.source_table], ["Record", entry.source_record_id], ["Accounting date", formatDate(entry.entry_date)], ["Source date", entry.source_date ? formatDate(entry.source_date) : null], ["Transaction type", entry.transaction_type]]} />
       {entry.notes && <div className="journal-notes"><h4>Notes</h4><p>{entry.notes}</p></div>}
     </section>
@@ -58,15 +64,19 @@ export function JournalEntryDetails({ entry, selectedLineId }: { entry: JournalE
   </>;
 }
 
-export function JournalEntryDrawer({ entryNumber, selectedLineId, onClose }: { entryNumber: number; selectedLineId?: string; onClose: () => void }) {
+export function JournalEntryDrawer({ entryNumber, selectedLineId, linkedInvoices, onClose }: { entryNumber: number; selectedLineId?: string; linkedInvoices?: string[]; onClose: () => void }) {
   const id = useId();
   const query = useReportQuery<JournalEntry>(`/api/reports/journal-entry?entry=${entryNumber}`);
   return <DetailDrawer titleId={`${id}-title`} className="journal-drawer" onClose={onClose}>
-    <header className="drill-header"><div className="drill-heading"><h2 id={`${id}-title`}>Journal entry #{entryNumber}</h2></div>
+    <header className="drill-header"><div className="drill-heading"><h2 id={`${id}-title`}>Journal entry {formatJournalNumber(entryNumber, !!query.data?.reverses_entry_id)}</h2></div>
       <SourceLink url={query.data?.audit_link ?? null} label="Open source record" />
       <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close journal entry" onClick={onClose}><span aria-hidden="true">×</span></button>
     </header>
     <div className="journal-content" aria-busy={query.pending}>
+      {!!linkedInvoices?.length && <section className="journal-section" aria-label="Linked invoices">
+        <h3>Linked invoices</h3>
+        <ul>{linkedInvoices.map((href, index) => <li key={href}><a href={href} target="_blank" rel="noreferrer">Open invoice {index + 1} in Airtable</a></li>)}</ul>
+      </section>}
       <ReportDataBoundary resetKey={entryNumber}>
         {query.pending ? <div className="drill-state drill-loading" role="status"><span className="report-spinner" aria-hidden="true" />Loading journal entry...</div> : query.error || !query.data ? <div className="drill-state" role="alert"><p>Journal entry could not be loaded.</p><button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></div> : <JournalEntryDetails entry={query.data} selectedLineId={selectedLineId} />}
       </ReportDataBoundary>

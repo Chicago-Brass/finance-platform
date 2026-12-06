@@ -24,8 +24,8 @@ const fetcher=async(input,init)=>{
 const client=new AirtableClient(token,Date.now()+20*60_000,fetcher,{readOnly:true,maxRequests:2000,dateRange:range});
 await client.initialize();
 for(const [table,id]of [[F.TABLES.invoices,F.INVOICE_FIELDS.date],[F.TABLES.payments,F.PAYMENT_FIELDS.date],[F.TABLES.lines,'fld2LfqIWWzXFHzZs'],[F.TABLES.prepay,F.PREPAY_FIELDS.date],[F.TABLES.depreciation,F.DEPRECIATION_FIELDS.date],[IF.TABLES.shipping,IF.SHIPPING_FIELDS.date]])sortFields.set(table,client.getField(table,id).name);
-// A clean ledger has no available deposits; shipping needs its deposit invoice posted first.
-const evaluate=createCategoryEvaluator(client,async()=>0);
+// Samples assume a clean ledger with no previous shipment releases.
+const evaluate=createCategoryEvaluator(client,async(_invoiceId,depositCents)=>depositCents);
 for(const category of categories){
  const chart=CHART[category.code],row={rule:category.code,sheet:chart.sheet,row:chart.row,name:chart.name,tableId:category.tableId,filter:candidateFormula(category,client),relatedFilter:category.related?.filter(client),samples:[],errors:[],checked:0,limited:false};
  const start=client.requests,seen=new Set();
@@ -34,11 +34,11 @@ for(const category of categories){
   const fresh=ids.filter(id=>!seen.has(id));fresh.forEach(id=>seen.add(id));
   const records=await client.readRecords(category.tableId,fresh,sourceFields(category),false);
   for(const source of records){
-   if(row.samples.length>=5||(category.code==='INV-14'&&row.checked>=5))break;row.checked++;
+   if(row.samples.length>=5)break;row.checked++;
    try{
     const packet=await evaluate(category,source);
     if(packet&&(packet.entryDate<range.from||packet.entryDate>range.to))continue;
-    if(!packet){if(category.code==='INV-14'&&row.errors.length<5)row.errors.push({recordId:source.id,message:'Shipment needs a posted deposit prerequisite or has no eligible value.'});continue;}
+    if(!packet)continue;
     const matches=[];
     for(const other of implemented.filter(c=>c.tableId===category.tableId)){
      try{const event=other.code===category.code?packet:await evaluate(other,source);if(event)matches.push({rule:other.code,entries:event.categories});}
@@ -55,11 +55,11 @@ for(const category of categories){
     const related=category.related,page=await client.queryRecords(related.tableId,related.filter(client),[related.linksFieldId],offset);
     let ids=[...new Set(page.records.flatMap(r=>(r.value(related.linksFieldId)||[]).map(l=>l.id)))];
     if(related.through&&ids.length){const parents=await client.readRecords(related.through.tableId,ids,[related.through.linksFieldId]);ids=[...new Set(parents.flatMap(r=>(r.value(related.through.linksFieldId)||[]).map(l=>l.id)))];}
-    for(let i=0;i<ids.length&&row.samples.length<5&&!(category.code==='INV-14'&&row.checked>=5);i+=40){const found=await client.queryIds(category.tableId,and(row.filter,or(...ids.slice(i,i+40).map(id=>`RECORD_ID()=${JSON.stringify(id)}`))));await inspect(found.ids);}
+    for(let i=0;i<ids.length&&row.samples.length<5;i+=40){const found=await client.queryIds(category.tableId,and(row.filter,or(...ids.slice(i,i+40).map(id=>`RECORD_ID()=${JSON.stringify(id)}`))));await inspect(found.ids);}
     offset=page.offset;
    }else{const page=await client.queryIds(category.tableId,row.filter,offset);await inspect(page.ids);offset=page.offset;}
    pages++;
-  }while(offset&&pages<3&&row.samples.length<5&&!(category.code==='INV-14'&&row.checked>=5));
+  }while(offset&&pages<3&&row.samples.length<5);
   row.limited=!!offset&&row.samples.length<5;
  }catch(error){row.errors.push({message:error.message});}
  row.requests=client.requests-start;samples.push(row);await fs.writeFile(output,JSON.stringify({readOnly:true,range,requests:client.requests,rows:samples},null,2));

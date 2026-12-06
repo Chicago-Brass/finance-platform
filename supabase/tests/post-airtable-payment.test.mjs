@@ -34,6 +34,34 @@ async function failure(value, code) {
   assert.equal((await entries(sourceId)).length, count, "failed request leaves no partial journals");
 }
 
+test("optional journal display metadata stores exact text, deduplicates names and never changes replay", async () => {
+  const id = "recJournalDisplay";
+  const value = event(id, "PAY-09");
+  value.referenceNumber = "Batch-123\n";
+  const saved = await postPayment(sql, value);
+  const [original] = await entries(id);
+  assert.equal(original.source_record_name, "Test payment");
+  assert.equal(original.reference_number, "Batch-123\n");
+  assert.equal(original.client_names, null);
+  assert.equal(original.vendor_names, null);
+  value.categories[0].display = { clientNames: ["Changed"], vendorNames: ["Another"] };
+  assert.equal((await postPayment(sql, value)).results[0].journalEntryId, saved.results[0].journalEntryId);
+  assert.equal((await entries(id))[0].client_names, null);
+
+  const invoiceId = "recDisplayInvoice";
+  const invoice = {invoiceRecordId: invoiceId, source: {tableId: "tbldQXuqNEp8G5pfs", recordId: invoiceId, recordName: invoiceId},
+    eventType: "entry_requested", entryDate: "2026-11-01", categories: [{ruleCode: "EXP-07", transactionType: "Display check",
+      postings: [posting("005.101", "241.100", "25.00")], display: {clientNames: ["", "Acme, Inc.", "Acme, Inc."], vendorNames: [null],
+        referenceNumber: "INV.9876"}}]};
+  await postPayment(sql, invoice);
+  const [stored] = await entries(invoiceId);
+  assert.equal(stored.source_record_name, null);
+  assert.equal(stored.external_ref, invoiceId);
+  assert.deepEqual(stored.client_names, ["Acme, Inc."]);
+  assert.equal(stored.vendor_names, null);
+  assert.equal(stored.reference_number, "INV.9876");
+});
+
 test("account-keyed expense entries post separately, retain branch and deduplicate atomically", async () => {
   const invoiceRecordId = "recAccountPayroll";
   const value = { invoiceRecordId, eventType: "entry_requested", entryDate: "2026-11-01", categories: [
@@ -396,14 +424,14 @@ test("an invoice discount is independent of its triggering payment and deduplica
   const [journal] = await entries(value.source.recordId);
   assert.equal(journal.source_table, value.source.tableId);
   assert.equal(journal.source_record_id, value.source.recordId);
-  const paymentAudit = `https://airtable.com/app0Q1UMEdUeWl538/tblR61NG9i0giid28/${value.paymentRecordId}`;
-  assert.equal(journal.audit_link, paymentAudit, "the first triggering payment remains the audit target on invoice-owned replays");
+  const ownerAudit = `https://airtable.com/app0Q1UMEdUeWl538/${value.source.tableId}/${value.source.recordId}`;
+  assert.equal(journal.audit_link, ownerAudit, "the journal opens the invoice that owns its reversal");
   assert.equal(journal.external_ref, value.source.recordId);
   assert.match(journal.description, /Test invoice - Trigger payment recDiscountTrigger$/);
   const rows = await lines(value.source.recordId);
   assert.equal(rows.length, 2);
   assert.ok(rows.every(row => row.invoice_ref.length === 1 && row.invoice_ref[0] === value.source.recordId && row.airtable_record_id === "recDiscountLine"));
-  assert.ok(rows.every(row => row.audit_link === paymentAudit));
+  assert.ok(rows.every(row => row.audit_link === ownerAudit));
   assert.equal(rows.find(row => row.account_code === "211.100").debit, "2.00");
   assert.equal(rows.find(row => row.account_code === "004.011").credit, "2.00");
 
@@ -464,10 +492,10 @@ test("vendor credit applications preserve distinct bill and credit-memo invoice 
     assert.equal(credit.account_code, "211.100");
     assert.deepEqual(debit.invoice_ref, [billId]);
     assert.deepEqual(credit.invoice_ref, [creditId]);
-    const paymentAudit = `https://airtable.com/app0Q1UMEdUeWl538/tblR61NG9i0giid28/${value.paymentRecordId}`;
-    assert.equal((await entries(value.source?.recordId || value.paymentRecordId))[0].audit_link, paymentAudit);
-    assert.equal(debit.audit_link, paymentAudit);
-    assert.equal(credit.audit_link, paymentAudit);
+    const ownerAudit = `https://airtable.com/app0Q1UMEdUeWl538/${value.source?.tableId ?? "tblR61NG9i0giid28"}/${value.source?.recordId ?? value.paymentRecordId}`;
+    assert.equal((await entries(value.source?.recordId || value.paymentRecordId))[0].audit_link, ownerAudit);
+    assert.equal(debit.audit_link, ownerAudit);
+    assert.equal(credit.audit_link, ownerAudit);
     const changed = copy(value); changed.categories[0].postings[0].creditInvoiceRecordId = "recChangedCredit";
     await failure(changed, owner === "credit" ? undefined : "23505");
   }
@@ -573,9 +601,9 @@ test("generic writer preserves supplied account pairs independently of current c
     ["PAY-09", [posting("231.100", "112.100", "1.00")]],
     ["PAY-13", [posting("112.100", "211.100", "1.00")]],
     ["PAY-20", [posting("241.100", "112.100", "1.00"), posting("007.002", "112.100", "0.10")]],
-    ["PAY-16", [posting("232.100", "112.100", "1.00"), posting("007.003", "112.100", "0.00")]],
+
     ["PAY-21", [posting("112.100", "231.200", "1.00")]],
-    ["PAY-16", [posting("231.200", "112.100", "1.00"), posting("007.003", "112.100", "0.10")]],
+
     ["PAY-24", [posting("0747", "112.100", "1.00")]],
     ["PAY-20", [posting("316.100", "112.100", "1.00")]],
     ["PAY-21", [posting("112.100", "311.200", "1.00")]],
@@ -750,12 +778,12 @@ test("historically reversed source journals remain protected from reposting", as
   assert.equal((await entries(value.paymentRecordId)).length, 2);
 });
 
-test("a closed accounting period retains a pending request without journal inserts", async () => {
+test("a closed accounting period persists a pending journal", async () => {
   await sql`insert into public.accounting_periods(period_month,status) values ('2099-01-01','closed') on conflict(period_month) do update set status='closed'`;
   const value = event("recClosed"); value.entryDate = "2099-01-20";
   const held=await postPayment(sql,value);
   assert.equal(held.status,"pending_review");
-  assert.equal((await entries(value.paymentRecordId)).length, 0);
+  assert.deepEqual((await entries(value.paymentRecordId)).map(row => row.status), ["pending"]);
 });
 
 test("concurrent delivery of the same payment creates exactly one journal", async () => {

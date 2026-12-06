@@ -1,5 +1,8 @@
 # Invoice category repeat and overlap review
 
+Historical audit. See [Ledger status](ledger-current-status.md) for current routing and
+[the payment category matrix](ledger-payment-category-matrix.md) for the live account mappings.
+
 Reviewed 7 November 2026 against the final Expense / Invoice Entry workbook and current handlers.
 This is a rule review with seven synthetic native-script scenarios, not a historical run audit.
 

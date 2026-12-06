@@ -32,15 +32,18 @@ architecture, data contracts and operating guidance; do not add chat summaries o
 
 The sync webhook uses a global run lock, resumable batches and the existing shared secret.
 Production Supabase main (`inzobaubbikyiekcfarj`) runs the daily 11 PM America/Chicago job.
-The production cron selects accounting dates from November 17, 2026 through its Chicago day,
-and only owning records created on/after November 17, 2026 midnight America/Chicago. Existing
-checkpoints retain their original dates. Manual API calls can omit the creation floor and override
-accounting dates to process older records.
-The 46 fully implemented T-Chart rules and MAN-01 manual journal rule are enabled; partial,
-blocked, deferred and unrelated Other rules are off.
+The production cron selects accounting dates from November 17, 2026 through its Chicago day.
+Existing checkpoints retain their original scope. Staging owns historical backfills and reads FIN
+without modifying source metadata. Develop owns isolated tests. Deploy and verify ledger Edge
+Function changes across production, staging and develop.
+The hosted catalog enables 36 Expense, 10 Invoice Entry and 10 Payment rules, plus MAN-01.
+The enable switch is independent of the implementation label. Some enabled rules have
+historical cases under review. See [ledger status](docs/ledger-current-status.md).
 Superseded native posting senders are off; seven source-owned reversal automations remain on and
 point to production. Local development uses persistent Supabase develop (`vaaykmqshkuunewjrxuy`),
-not the production database. Never copy production FIN writeback credentials or schedules there.
+not the production database. Keep production FIN writeback credentials and schedules out of normal
+development. A user-authorized live validation may use temporary write access constrained to its
+exact source/table/field allowlist; preserve production links and remove that access afterward.
 Read [environments](knowledge-base/environments.md) for local configuration, Auth separation,
 production-only scheduling and the current two-month testing period. Check the actual target
 before tests or resets; an explicitly requested production test is different from local development.
@@ -80,6 +83,13 @@ Use the Chrome profile specified by the current request; enumerate available pro
 Never click Request access. Reuse a task tab, close completed agent-created tabs, preserve user
 sessions/tabs and restore viewport overrides. Report connection or visual-verification limits.
 
+For a browser-host error, try the installed Chrome extension through the persistent Node REPL
+before asking for help. Keep the handle returned by `setupBrowserRuntime`, discover the requested
+profile, and claim the exact existing tab from `browser.user.openTabs()` when needed. Chicago
+Brass uses the Jeric Chrome profile. Follow the detailed
+[Browser Use recovery](../scripts/AGENTS.md#recover-browser-use-before-asking-for-help) procedure
+and verify the last action from the page before replaying a write.
+
 Airtable writes, checkbox retriggers, webhook tests, journal cleanup and schema/grant changes need
 explicit task scope. Test buttons can create financial effects. Historical sample queries use
 Payment Date, not Created Time. Deployment of this app does not publish Airtable or apply migrations.
@@ -87,7 +97,14 @@ Payment Date, not Created Time. Deployment of this app does not publish Airtable
 ## Checks and documentation
 
 Use [knowledge-base/testing.md](knowledge-base/testing.md). Changed frontend logic needs focused
-regression checks and `npm run typecheck`; UI needs browser review where available. Use relevant
+regression checks and `npm run typecheck`. At the end of every implementation, use Browser Use
+to test the affected application flow functionally and review the rendered UI visually. Automated
+tests, source inspection and successful builds alone do not complete verification. Exercise the
+actual controls, loading, scrolling, filters and resulting data; inspect screenshots for layout,
+readability and small UI issues. Fix issues found and repeat the relevant browser checks before
+completing the task. Preserve the existing browser session and follow the tab-cleanup rules above.
+If Browser Use cannot be recovered, report exactly which flows remain unverified rather than
+claiming completion from automated checks alone. Use relevant
 native-script checks for automation changes and disposable database tests for financial read/writer
 changes. Do not run hosted financial tests or database resets as routine frontend verification.
 

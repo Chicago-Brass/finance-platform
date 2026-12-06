@@ -79,7 +79,10 @@ references. A pair expands into equal signed debit and credit journal lines on t
 The writer does not apply ABS or swap accounts. Each line has one nonzero side and every
 journal still balances exactly. Ledger side filters use the populated side, including negative values. Account identity can be an
 Airtable record ID or a ledger/source account number; names are not identities. FIN Nickel 0747
-maps to ledger 112.300. The caller uses card-clearing account 231.100.
+maps to ledger 112.300. The daily worker uses AMEX 231.101 or Chase 231.102 for new card postings.
+Statement payments debit the one issuer shared by their linked mini-payments and credit the
+funding bank. Card rebates debit the issuer and credit Misc. Income 010.001. Legacy clearing
+231.100 is retained for historical journals and reversals.
 
 Optional posting references include invoiceRecordId, debitInvoiceRecordId, creditInvoiceRecordId,
 vendorRecordId, clientRecordId, staffRecordId, transactionRecordId, poRecordId, sourceRecordId,
@@ -182,8 +185,8 @@ descriptions remain static on replay, even if the source invoice is renamed.
 invoiceRecordId is the shared line reference. debitInvoiceRecordId and creditInvoiceRecordId
 override it for their respective legs. The owning source invoice must appear on at least one leg.
 For vendor credits, debitInvoiceRecordId is the bill and creditInvoiceRecordId is its source
-credit memo. Each leg stores its own invoice reference. Every payment-triggered header and line audit URL opens
-the triggering FIN payment: https://airtable.com/app0Q1UMEdUeWl538/tblR61NG9i0giid28/{paymentRecordId}.
+credit memo. Each leg stores its own invoice reference. The header and line audit URLs open the
+owner identified by `source.tableId` and `source.recordId`, where the journal IDs and reversal are managed.
 Credits Applied is the
 authoritative bill total; the verified common bill proportion allows its source credits to be
 allocated by their Available Credits weights, with deterministic cent rounding.

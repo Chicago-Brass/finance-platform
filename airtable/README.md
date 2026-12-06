@@ -9,16 +9,11 @@ Current Payment routing is documented in [the Payment category matrix](../docs/l
 It uses source-owned `ledger-daily` handlers. The older native Payment posting senders are OFF;
 their descriptions below are historical and must not be used as current category definitions.
 
-The reversal-only script `ledger-reversal.js` is published in five ON automations: Payments,
-Invoices, Invoice Lines, Prepay Expenses Log and Depreciation Table. It stamps a blank manual
-Reverse Date once and sends only source identity and date to `ledger-reversal`. Supabase finds
-all original journals owned by that exact record and maintains the three metadata fields;
-the native sender does not read or rewrite cached journal IDs. Unchecking does nothing.
-See the [reversal setup and automation links](../docs/ledger-reversal.md).
+The reversal script `ledger-reversal.js` reads the owning record's `Ledger References`, stamps
+a blank `Reverse Date` once and sends the source identity, date and current main journal IDs
+to `ledger-reversal`. Supabase writes the unified field and verifies the result. Unchecking
+does nothing. See the [reversal setup and automation links](../docs/ledger-reversal.md).
 
-The five source tables have `Ledger Postings` JSON objects `{rule,key,datetime,id}`, plus
-original/reversal journal ID arrays. Shared receiver code writes and independently reads back
-these fields using server-only `AIRTABLE_PAT`. Original posting markers remain after reversal.
 On 12 November 2026, `ledger-payment` v20, `ledger-reversal` v8, `ledger-periods` v3
 and `ledger-daily` v12 were published. All 42 downloaded runtime modules matched local source.
 All five native reversal automations were reloaded ON with correct inputs, shared secret and
@@ -271,3 +266,20 @@ Native fetches are mocked. Receiver posting checks use the disposable local data
 `tblCoBk0WB46B662R`. Trigger: Cancel Entry checked. The parent owns its stable Reverse Date and
 all journal IDs. Posting is MAN-01 in the shared daily webhook, not a native line-by-line sender.
 See [manual journals](../docs/manual-journals.md).
+
+
+## Ledger action checkboxes
+
+`Manual Post` applies to Invoices, Payments, Invoice Lines, Shipping Records, Prepay Expenses/Bad
+Debt, Depreciation Table, Loan Records, and Direct Journal Entries. `Request Repost` applies to
+Invoices and Loan Records. Leave all existing reversal triggers in place, including Cancel Entry
+for Direct Journal Entries.
+
+Use When a record matches conditions with the action checkbox checked. In
+[ledger-record-action.js](ledger-record-action.js), map the triggering Airtable record ID and the
+specific table and checkbox field IDs. Use the existing Dual Ledger Webhook Secret and production
+ledger-daily URL. Success clears only the checked request field. A failure leaves it checked and
+records the error in the automation history. The repost request is acknowledged when queued.
+The reversal references and date clear through verified replacement writeback after the daily run.
+
+Local check: `node airtable/check-ledger-record-action.cjs`.

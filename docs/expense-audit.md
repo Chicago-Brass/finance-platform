@@ -1,5 +1,8 @@
 # Expense category implementation
 
+Historical audit. See [Ledger status](ledger-current-status.md) for current routing and
+[the payment category matrix](ledger-payment-category-matrix.md) for the live account mappings.
+
 Updated 13 November 2026 against the live T-Chart, FIN schema and deployed category modules.
 The current review covers Expense and Invoice Entry; Payment and Other rules stay disabled.
 
@@ -45,8 +48,10 @@ EXP-24, EXP-25 bad debt. Their named functions throw Not yet implemented, and di
 ## Accounting and mapping
 
 - Invoice Amount categories post the full signed invoice amount. Each invoice has one linked account.
-- Payments.Amount categories post the full signed payment amount once, without splitting it across
-  linked invoice references. Date is Payment Date; bank/credit-card identity is Account to Pay/Receive.
+- Payments.Amount categories allocate the signed payment using Payment Proportion For Batch
+  Allocation on all linked invoices, then sum only the invoice cents matching their filters.
+  A shared deterministic allocation conserves cash across categories, including negative credit
+  invoices. Date is Payment Date; bank/credit-card identity is Account to Pay/Receive.
 - Card purchases require the linked invoice Mark as No Vendor Bill? checkbox and payment account 231.100.
 - Ordinary Expense payment routes require Sent, exclude Cancel Payment and Return Payment (AP),
   and validate their linked invoice type/vendor/account conditions.
@@ -62,8 +67,15 @@ EXP-24, EXP-25 bad debt. Their named functions throw Not yet implemented, and di
 - Product invoices debit COGS 004.010 and credit AP. Product payments debit AP and credit the payment account.
 - Prepaid invoices use AP - Assets and Mark as Prepaid Asset?, debit 135.000 and credit AP.
   Monthly use-up debits the linked invoice expense account and credits 135.000.
-- Invoice/line branches come from Invoices.Branch; Tech Allowance uses Branch Employee.
-  Prepay uses its linked invoice branch; depreciation remains blank. Empty/mixed attribution stays NULL.
+- Invoice-backed rules across Expense, Invoice Entry and Payment use Invoices.Branch first.
+  If blank, they use Invoices.Branch (from Linked Transaction) when the lookup has one distinct
+  value. Aggregate postings stay unassigned if participating invoices are blank or disagree.
+- Tech Allowance uses Branch Employee. Offshore payroll uses Invoices.Branch, then Branch Employee
+  with Corporate mapped to Overhead, then the transaction lookup. Shipment release uses its linked
+  MTA branches. Depreciation stays unassigned while its source has no Branch field.
+- The journal source name comes from the owning Airtable record's primary field. Display names
+  come from linked vendor and client records. Payment references use Payments.Reference Number;
+  non-payment journals use Invoice ID (Short) when attributable to one invoice.
 - Vendor/client/staff/transaction/PO/state references remain arrays. Parent invoice references are
   retained on line journals. Prepay Log and Associated Asset are the two explicitly mapped notes.
 
@@ -82,7 +94,9 @@ See the [reversal guide](ledger-reversal.md) for editor links and the immutable-
 
 - Line-based payments assume one full payment per invoice, as confirmed by the user. Sent + Fully Paid
   is sufficient for this workflow; no partial-payment allocation or final-payment selector is added.
-- Negative AP Product invoices still qualify; their eventual category classification remains unresolved.
+- Negative AP Product invoices still qualify while classified as AP Product. Confirm the records to reclassify and correct their original journals before processing them through the refund rules.
+- AP Refund Invoice (display EXP-10, internal EXP-32) debits 211.100 and credits 004.010 for the negated negative invoice amount. AP Refund Payment (display EXP-11, internal PAY-13) negates only the allocated refund share of the Sent Regular Payment, debits the linked payment account and credits 211.100.
+- AP Sales Tax Invoice (EXP-33) debits the bill's single linked state Sales Tax Payable account (Illinois 212.100, Wisconsin 212.200 or Minnesota 212.300) and credits 211.100. AP Sales Tax Payment (EXP-34) uses the tax invoices' share of the Sent Regular Payment to debit 211.100 and credit the linked payment account.
 - The 13th-month accrual remains deferred.
 - Conditional overlap notes remain for old Payment rules; those rules are disabled.
 - Existing historical journals are not rewritten or moved to a new source owner.

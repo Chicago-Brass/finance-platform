@@ -2,7 +2,57 @@
 
 This page summarizes the latest verified state. The [webhook contract](ledger-webhook-contract.md),
 [category matrix](ledger-payment-category-matrix.md) and actual source describe behavior.
-The [initial rollout](ledger-rollout-2026-10-30.md) is historical evidence, not current deployment state.
+The [initial rollout](ledger-rollout-2026-10-30.md) and the earlier rollout sections below describe
+historical configurations.
+
+## Amex, Chase and vendor discounts
+
+- Vendor card charges and no-vendor-bill purchases post to the card selected in FIN: AMEX
+  (231.101) or Chase (231.102). Card statement payments debit the single issuer identified by all
+  linked mini-payments and credit the selected funding bank for the net statement payment.
+- Card cashback and negative statement discounts debit the issuer and credit Misc. Income
+  (010.001). Accounting records that use a bank for ordinary miscellaneous receipts stay in the
+  standard AR flow. The AP discount uses its negative invoice share of the linked card payment.
+- Product and sales-tax bills book the gross obligation before early-payment discounts. The
+  settlement posts its net payment. The paid Discount line posts a separate AP debit and
+  004.011 credit.
+- New automated card postings use the issuer liabilities. The legacy clearing account remains
+  available for historical reads and reversals.
+
+- Staging treats FIN Software (151.200) as an operating expense. EXP-01 and EXP-02 include it for
+  eligible AP Expense bills and settlements. The fixed-asset routes exclude it. The six Amex
+  software bills and their settlements have been reconciled in staging.
+
+## Receipt allocation and freight corrections
+
+- INV-05 customer receipts are evaluated by accounting date, then by record ID. Each invoice
+  receives its own journal line pair. An eligible receipt can post before opening AR is recorded
+  when the linked invoice has a verified amount and date. Missing source data and unresolved
+  earlier receipts still surface as errors.
+- For overpayments of $1 or less, the full receipt posts to cash and AR. The journal notes identify
+  the residual for manual adjustment. Larger verified excesses post to Customer Credits Held
+  under INV-08. Historical credit applications and refunds remain manual reconciliation cases.
+- EXP-04 splits billed Freight In from product COGS. Invoice-line freight takes priority. Purchase
+  order freight is used only when one PO belongs to one bill and the totals agree. A normal retry
+  leaves existing posted journals in place. Staging freight adjustments use the verified invoices
+  dated through November 15, preserve AP, and link back to the original journals.
+
+## November 23 environment alignment
+
+- Production, staging and develop share the deployed ledger function source. The daily worker
+  assigns depreciation to Overhead, accepts vendor AP Credit memos with or without a PO, skips
+  shipments missing a transaction or linked item and reads eligible shipments by Ship Out Date.
+  Vendor returns and repayments use the payment's selected account and its own date.
+- Closed-period review persists pending journals, keeps them out of financial statements, and
+  lets a reviewer approve the original date or choose an open-month posting date.
+- The historical payment review confirmed 33 staging payments with $17,931.56 in excess card or
+  bank postings. Twenty-three payments ($14,527.43) have old vendor credit memos missing the
+  link to the bill they reduced. Keep the payment link and confirm the receiving bill before
+  filling in **Credit Invoice Apply to What?**. The remaining ten were Amex payments ($3,404.13).
+  That review led to separate [maintenance issues](https://finance-platform-git-staging-chicago-brass1.vercel.app/progress?tab=issues).
+  The unique affected total counts each payment once.
+- Develop was reset to zero journal entries and lines. Production owns daily scheduling and FIN
+  writeback. Staging keeps its historical journals and its maintenance issues.
 
 ## Commit cleanup and migration alignment
 
@@ -311,9 +361,8 @@ Airtable does not generate or send notes. Supabase retains optional header/line 
 Structured reference IDs and plural arrays remain in the payload. Current journal reference
 columns store singular IDs; plural-reference and branch persistence are still deferred.
 
-Every payment-triggered journal header and line audit URL opens the triggering FIN payment. Invoice references
-and invoice-owned duplicate identity remain separate. Audit URLs do not affect replay equality;
-retries retain their original stored URLs and descriptions. Posted journals are not backfilled.
+Journal header and line audit URLs open the same FIN table record that owns the journal IDs and
+reversal controls. Audit URLs do not affect replay equality, and retries reuse the original journal.
 
 ## Invoice-entry implementation - 31 October (historical; superseded above)
 

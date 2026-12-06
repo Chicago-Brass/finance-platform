@@ -7,17 +7,18 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const tableId = "tblR61NG9i0giid28", recordId = "rec00000000000001";
 const original = "11111111-1111-4111-8111-111111111111", reversal = "22222222-2222-4222-8222-222222222222";
 const fieldIds = {
-    tblCoBk0WB46B662R: { reverse: "flddPrINXnyy3oyBH", reverseDate: "fld1TFuRQFzFCpl1q", journalIds: "fldZ5cy7agivOFyCv", reversalIds: "fld07eKm90lD9REm0" },
-    tblrnXm1HN9y6HPxY: { reverse: "fld4Yt3NM58rdq8h7", reverseDate: "fldGuMWL4ZaEikHBW", journalIds: "fldAnSta5oo9el7xm", reversalIds: "fldDSYAiyS6IjgAA7" },
-    tblR61NG9i0giid28: { reverse: "fldNtEQiswXd8mODj", reverseDate: "fldXItbQ15eokPT0P", journalIds: "fldUTQWnsCYxYZ8wa", reversalIds: "fld7j7LKJNbgfyFhk" },
-    tbldQXuqNEp8G5pfs: { reverse: "fldOZh1NZmJi9tqkb", reverseDate: "fld1SzFreZ84owLgq", journalIds: "fldLqYrXCySCoZRQT", reversalIds: "fldKWzgJ7ypvfn6Jw" },
-    tblV26TC0f6CKDneL: { reverse: "fldEN2QtqnbyNjjDW", reverseDate: "fld5t7Tr5qraHGWP8", journalIds: "fldi0ML7ThX0lD1vg", reversalIds: "fldxgFR0EWkD0fMLD" },
-    tbl1LgiUYt7Gc492d: { reverse: "fldnTDkZ6w2HdA3g0", reverseDate: "fldqX6PQbMnOCbTWC", journalIds: "fld5xpLcuYN7i1gRz", reversalIds: "fldbYYEu6fFmzegQT" },
-    tblC0dbO5UMXzHma9: { reverse: "fld421jsytudCyW6u", reverseDate: "fldroh8valB06yEvQ", journalIds: "fld0rJIJ4BytBFaTC", reversalIds: "fldA3dt8UXrE5tpPc" },
+    tblzYDob4qF6Kha8u: { reverse: "fldU7bIHpLpKokP5w", reverseDate: "fldqDuvGZjq0gP1Ik", ledgerReferences: "fldXgKbJShp36SOzq" },
+    tblCoBk0WB46B662R: { reverse: "flddPrINXnyy3oyBH", reverseDate: "fld1TFuRQFzFCpl1q", ledgerReferences: "fldQXRenNBZa0dS2m" },
+    tblrnXm1HN9y6HPxY: { reverse: "fld4Yt3NM58rdq8h7", reverseDate: "fldGuMWL4ZaEikHBW", ledgerReferences: "fldjKkpuYD0wdISuL" },
+    tblR61NG9i0giid28: { reverse: "fldNtEQiswXd8mODj", reverseDate: "fldXItbQ15eokPT0P", ledgerReferences: "fldpPZv5Pj6cjqC2Z" },
+    tbldQXuqNEp8G5pfs: { reverse: "fldOZh1NZmJi9tqkb", reverseDate: "fld1SzFreZ84owLgq", ledgerReferences: "fld1j9TIbgYCLbBSX" },
+    tblV26TC0f6CKDneL: { reverse: "fldEN2QtqnbyNjjDW", reverseDate: "fld5t7Tr5qraHGWP8", ledgerReferences: "fldk9ztOCDg1VIZx8" },
+    tbl1LgiUYt7Gc492d: { reverse: "fldnTDkZ6w2HdA3g0", reverseDate: "fldqX6PQbMnOCbTWC", ledgerReferences: "fld95GSC4nPFhu1vp" },
+    tblC0dbO5UMXzHma9: { reverse: "fld421jsytudCyW6u", reverseDate: "fldroh8valB06yEvQ", ledgerReferences: "fldpEeJxfQncYjD6j" },
 };
 
 function harness({ fields = {}, config = {}, ok = true, result, missing = false, failWrite = 0, failFetch = false } = {}) {
-    const state = { reverse: true, reverseDate: null, journalIds: "[]", reversalIds: null, ...fields };
+    const state = { reverse: true, reverseDate: null, ledgerReferences: null, ...fields };
     const settings = { sourceTableId: tableId, sourceRecordId: recordId, ledgerReversalUrl: "https://example.test/ledger-reversal", ...config };
     const selectedFields = fieldIds[settings.sourceTableId];
     const aliases = Object.fromEntries(Object.entries(selectedFields || {}).map(([name, id]) => [id, name]));
@@ -27,7 +28,7 @@ function harness({ fields = {}, config = {}, ok = true, result, missing = false,
         assert.equal(id, settings.sourceTableId);
         return {
             async selectRecordAsync(id, options) {
-                reads.push(id); assert.deepEqual(options.fields, [selectedFields.reverse, selectedFields.reverseDate]);
+                reads.push(id); assert.deepEqual(options.fields, [selectedFields.reverse, selectedFields.reverseDate, selectedFields.ledgerReferences]);
                 return missing ? null : { id, getCellValue: field => state[aliases[field]], getCellValueAsString: field => state[aliases[field]] || "" };
             },
             async updateRecordAsync(id, changes) {
@@ -58,32 +59,32 @@ function harness({ fields = {}, config = {}, ok = true, result, missing = false,
         const h = harness(); await h.run();
         assert.equal(h.state.reverseDate, "2026-11-08", "Chicago date differs from UTC at this time");
         assert.deepEqual(h.calls, [{ source: { tableId, recordId }, reversalDate: "2026-11-08" }]);
-        assert.equal(h.writes.length, 1); assert.equal(h.state.journalIds, "[]");
-        assert.equal(h.state.reversalIds, null); assert.equal(h.state.reverse, true);
+        assert.equal(h.writes.length, 1); assert.equal(h.state.ledgerReferences, null);
+        assert.equal(h.state.ledgerReferences, null); assert.equal(h.state.reverse, true);
         assert.match(h.logs.join("\n"), /Journals reversed: 1/);
     });
     await check("invoice setup uses its own source and preserves an existing manual date", async () => {
-        const h = harness({ config: { sourceTableId: "tbldQXuqNEp8G5pfs" }, fields: { reverseDate: "2026-10-15", journalIds: JSON.stringify([original]) } });
+        const h = harness({ config: { sourceTableId: "tbldQXuqNEp8G5pfs" }, fields: { reverseDate: "2026-10-15", ledgerReferences: JSON.stringify({version:1,entries:[{id:original,kind:"journal",environment:"main"}]}) } });
         await h.run(); assert.equal(h.writes.length, 0); assert.equal(h.calls[0].reversalDate, "2026-10-15");
-        assert.equal(h.calls[0].source.tableId, "tbldQXuqNEp8G5pfs"); assert.equal(h.calls[0].journalEntryIds, undefined);
+        assert.equal(h.calls[0].source.tableId, "tbldQXuqNEp8G5pfs"); assert.deepEqual(h.calls[0].journalEntryIds, [original]);
     });
     await check("line and log sources reverse only their own journals", async () => {
-        for (const sourceTableId of ["tblV26TC0f6CKDneL", "tbl1LgiUYt7Gc492d", "tblC0dbO5UMXzHma9", "tblrnXm1HN9y6HPxY"]) {
+        for (const sourceTableId of ["tblV26TC0f6CKDneL", "tbl1LgiUYt7Gc492d", "tblC0dbO5UMXzHma9", "tblrnXm1HN9y6HPxY", "tblzYDob4qF6Kha8u", "tblCoBk0WB46B662R"]) {
             const h = harness({ config: { sourceTableId }, fields: { reverseDate: "2026-10-15" } });
             await h.run(); assert.equal(h.calls[0].source.tableId, sourceTableId);
-            assert.equal(h.state.reversalIds, null);
+            assert.equal(h.state.ledgerReferences, null);
         }
     });
     await check("unchecking does not reverse, restore, clear IDs or clear a date", async () => {
-        const h = harness({ fields: { reverse: false, reverseDate: "2026-10-15", reversalIds: JSON.stringify([reversal]) } });
+        const h = harness({ fields: { reverse: false, reverseDate: "2026-10-15", ledgerReferences: JSON.stringify({version:1,entries:[]}) } });
         await h.run(); assert.equal(h.calls.length, 0); assert.equal(h.writes.length, 0);
-        assert.equal(h.state.reverseDate, "2026-10-15"); assert.equal(h.state.reversalIds, JSON.stringify([reversal]));
+        assert.equal(h.state.reverseDate, "2026-10-15"); assert.equal(h.state.ledgerReferences, JSON.stringify({version:1,entries:[]}));
     });
     await check("HTTP and network failures preserve the stamped date and earlier links", async () => {
         for (const options of [{ ok: false }, { failFetch: true }]) {
-            const h = harness({ ...options, fields: { journalIds: JSON.stringify([original]), reversalIds: "unchanged" } });
+            const h = harness({ ...options, fields: { ledgerReferences: JSON.stringify({version:1,entries:[{id:original,kind:"journal",environment:"main"}]}) } });
             await assert.rejects(h.run()); assert.equal(h.calls.length, 1); assert.equal(h.writes.length, 1);
-            assert.equal(h.state.reverseDate, "2026-11-08"); assert.equal(h.state.reversalIds, "unchanged");
+            assert.equal(h.state.reverseDate, "2026-11-08"); assert.equal(JSON.parse(h.state.ledgerReferences).entries[0].id, original);
         }
     });
     await check("date write failure prevents the webhook", async () => {
@@ -93,20 +94,20 @@ function harness({ fields = {}, config = {}, ok = true, result, missing = false,
         const h = harness({ fields: { reverseDate: "2026-10-15" } });
         h.response.reversedCount = 0; h.response.duplicateCount = 1; h.response.results[0].status = "already_reversed";
         await h.run(); await h.run(); assert.equal(h.state.reverseDate, "2026-10-15");
-        assert.equal(h.writes.length, 0); assert.equal(h.state.reversalIds, null);
+        assert.equal(h.writes.length, 0); assert.equal(h.state.ledgerReferences, null);
     });
     await check("pending and rejected responses preserve existing journal links", async () => {
         for (const status of ["pending_review", "rejected"]) {
-            const h = harness({ fields: { reverseDate: "2026-10-15", journalIds: JSON.stringify([original]), reversalIds: JSON.stringify([reversal]) }, result: { status, requestId: "review-request" } });
+            const h = harness({ fields: { reverseDate: "2026-10-15", ledgerReferences: JSON.stringify({version:1,entries:[]}) }, result: { status, requestId: "review-request" } });
             await h.run(); assert.equal(h.writes.length, 0);
-            assert.equal(h.state.journalIds, JSON.stringify([original])); assert.equal(h.state.reversalIds, JSON.stringify([reversal]));
+            assert.equal(h.state.ledgerReferences, JSON.stringify({version:1,entries:[]}));
             assert.match(h.logs.join("\n"), /review-request/);
         }
     });
     await check("mismatched or malformed successful responses cannot overwrite ID fields", async () => {
         for (const mutation of [r => { r.source.recordId = "wrong"; }, r => { delete r.journalEntryIds; }, r => { delete r.reversalJournalEntryIds; }]) {
             const h = harness(); mutation(h.response); await assert.rejects(h.run(), /Unexpected reversal response/);
-            assert.equal(h.state.journalIds, "[]"); assert.equal(h.state.reversalIds, null);
+            assert.equal(h.state.ledgerReferences, null); assert.equal(h.state.ledgerReferences, null);
         }
     });
     await check("missing records and unconfigured tables fail without requests", async () => {
@@ -114,10 +115,19 @@ function harness({ fields = {}, config = {}, ok = true, result, missing = false,
             const h = harness(options); await assert.rejects(h.run()); assert.equal(h.calls.length, 0); assert.equal(h.writes.length, 0);
         }
     });
-    await check("malformed cached IDs do not block source-owned reversal", async () => {
-        const h=harness({fields:{journalIds:"not JSON",reverseDate:"2026-10-15"}});
-        await h.run(); assert.equal(h.calls.length,1); assert.equal(h.writes.length,0);
-        assert.equal(h.calls[0].journalEntryIds,undefined); assert.equal(h.state.journalIds,"not JSON");
+    await check("malformed unified metadata never sends a reversal", async () => {
+        const h = harness({fields:{ledgerReferences:"not JSON"}});
+        await assert.rejects(h.run()); assert.equal(h.calls.length,0); assert.equal(h.writes.length,0);
+    });
+    await check("unified references pin only current main originals", async () => {
+        const ledgerReferences = JSON.stringify({version:1,entries:[
+            {id:original,environment:"main",kind:"journal"},
+            {id:reversal,environment:"main",kind:"reversal",reverses:original},
+            {id:"stage-entry",environment:"staging",kind:"journal"},
+        ]});
+        const h=harness({fields:{ledgerReferences}});
+        await h.run();
+        assert.deepEqual(h.calls[0].journalEntryIds,[original]);
     });
     console.log(`${count} reversal native checks passed.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

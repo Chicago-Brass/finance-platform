@@ -82,3 +82,5 @@
 
 @media(max-width:1100px){.ledger-account-filters{flex-wrap:wrap}.ledger-global-search{flex:0 1 260px}.ledger-account-select{width:170px}}
 .ledger-scroll:focus-visible{outline:2px solid var(--steel);outline-offset:-2px}
+
+.trial-account-row { cursor: pointer; }

@@ -52,7 +52,7 @@ test('Ledger account filters accept only account codes and survive pagination an
   assert.match(html,/account=112\.300&amp;offset=211\.100&amp;page=3/);
   assert.doesNotMatch(html,/statement-toolbar|Search this page/);
   const empty=renderToStaticMarkup(React.createElement(tables.GeneralLedgerTable,{rows:[],from:'2026-01-01',to:'2026-11-03',page:1,pageSize:100,hasNext:false,account:'112.300'}));
-  assert.match(empty,/No posted journal lines match the selected dates and filters/);
+  assert.match(empty,/No journal lines match the selected dates and filters/);
   const dates=renderToStaticMarkup(React.createElement(dateFilter.DateFilter,{from:'2026-01-01',to:'2026-11-03',preserve:{account:'112.300',offset:undefined}}));
   assert.match(dates,/<input type="hidden" name="account" value="112\.300"\/>/);
   assert.ok(!dates.includes('name="offset"'));
@@ -384,4 +384,11 @@ test('Account pills keep the full long name in their hover title and text',()=>{
   const html=renderToStaticMarkup(React.createElement(AccountPill,{code:'131.100',name}));
   assert.match(html,/title="131\.100 Long account name that must stay on one line"/);
   assert.ok(html.includes(name));
+});
+
+test('General Ledger labels pending lines until the same line is posted', () => {
+  const props = {from:'2026-01-01',to:'2026-11-03',page:1,pageSize:100,hasNext:false};
+  const render = status => renderToStaticMarkup(React.createElement(tables.GeneralLedgerTable,{...props,rows:[{...ledger[0],status}]}));
+  assert.match(render('pending'),/class="journal-pending-badge">Pending review</);
+  assert.doesNotMatch(render('posted'),/Pending review/i);
 });

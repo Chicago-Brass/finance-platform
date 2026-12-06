@@ -1,5 +1,8 @@
 # Payment category implementation
 
+Historical audit. See [Ledger status](ledger-current-status.md) for current routing and
+[the payment category matrix](ledger-payment-category-matrix.md) for the live account mappings.
+
 The live Payment sheet, FIN schema and all three payment automation sources were read on
 7 November 2026. The current native events remain Sent, Cancel Payment and Reconciled.
 The workbook's daily 11 PM America/Chicago primary is a future design; no scheduled sweep or

@@ -17,9 +17,22 @@ function load(file){
   new Function('require','module','exports',code)(requireLocal,mod,mod.exports);cache.set(file,mod.exports);return mod.exports;
 }
 const ui=load(path.join(__dirname,'ProgressWorkspace.tsx'));
-const rule={ruleCode:'EXP-01',name:'Utilities <invoice>',category:'expense',sourceTable:'table',sourceLabel:'Invoices',family:'Operating expenses',implementationStatus:'partial',enabled:true,debitLabel:'Utilities (006.002)',creditLabel:'Accounts Payable (211.100)',postedCount:5,reversalCount:2,succeededCount:7,failedCount:3,pendingCount:0,lastActivityAt:null,notes:null};
+const rule={ruleCode:'EXP-01',displayCode:'EXP-01',name:'Utilities <invoice>',category:'expense',sourceTable:'table',sourceLabel:'Invoices',family:'Operating expenses',implementationStatus:'partial',enabled:true,debitLabel:'Utilities (006.002)',creditLabel:'Accounts Payable (211.100)',postedCount:5,reversalCount:2,succeededCount:7,failedCount:3,pendingCount:0,lastActivityAt:null,notes:null};
 const data={rules:[rule],total:1,page:1,pageSize:50,summary:{rules:1,enabled:1,posted:5,succeeded:7,failed:3},trackingSince:'2026-11-18T00:00:00.000Z',canManage:true};
 const render=(component,props)=>renderToStaticMarkup(React.createElement(component,props));
+
+test('grouped display codes are visible while actions retain the permanent posting identity',()=>{
+  const paid={...rule,ruleCode:'EXP-14',displayCode:'EXP-02',name:'Operating Expense Paid'};
+  const grouped={...data,rules:[paid]};
+  const html=render(ui.ProgressRulesTable,{data:grouped,selected:null,onSelect(){},onPage(){}});
+  assert.match(html,/View EXP-02 Operating Expense Paid activity/);
+  assert.match(html,/Enable EXP-02/);
+  assert.doesNotMatch(html,/EXP-14/);
+  const selected=[],tree=ui.ProgressRulesTable({data:grouped,selected:null,onSelect:code=>selected.push(code),onPage(){}});
+  function find(node){if(!node||typeof node!=='object')return null;if(node.type==='tr'&&node.props['aria-haspopup'])return node;return React.Children.toArray(node.props?.children).map(find).find(Boolean)??null;}
+  const row=find(tree),target={};row.props.onKeyDown({key:'Enter',target,currentTarget:target,preventDefault(){}});
+  assert.deepEqual(selected,['EXP-14']);
+});
 
 test('rule table shows stable codes, financial mappings and independent implementation/enabled state',()=>{
   const html=render(ui.ProgressRulesTable,{data,selected:null,onSelect(){},onPage(){}});

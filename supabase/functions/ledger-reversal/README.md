@@ -24,8 +24,7 @@ Use existing `SUPABASE_DB_URL`, `LEDGER_WEBHOOK_SECRET` and server-only `AIRTABL
 The function has `verify_jwt = false` and requires `x-ledger-secret` before service work.
 Database TLS remains verified. Exact source/date retries deduplicate; changed dates conflict.
 
-`service.ts` commits the reversal, then synchronizes `Ledger Postings`, original journal IDs
-and reversal IDs through `../_shared/ledger-links.ts` under the shared source lock. It reads
+`service.ts` commits the reversal, then synchronizes the owning record’s `Ledger References` through `../_shared/ledger-links.ts` under the shared source lock. It reads
 Airtable back before success. Failed writeback returns an error without deleting the reversal;
 the same retry restores links without reposting. Native scripts do not rewrite those fields.
 

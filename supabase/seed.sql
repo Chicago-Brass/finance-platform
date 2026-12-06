@@ -4015,11 +4015,11 @@ from jsonb_to_recordset($catalog$[
   {"rule_code":"EXP-14","dev_notes":"[T-Chart]\nCategory - Expenses, row 3\n[Implementation]\nFully\n\n[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nPayments.Sent = true\nPayments.Return Payment (AP) = false\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Expenses (Non-Sales Tax)\"\nInvoices.Mark as No Vendor Bill? = false\nInvoices.Linked Chart of Accounts includes any of \"004.012\", \"004.013\", \"005.004\", \"005.301\", \"005.302\", \"006.001\", \"006.002\", \"006.003\", \"006.004\", \"007.001\", \"007.003\", \"007.004\", \"007.006\", \"007.007\", \"007.011\", \"007.012\", \"008.001\", \"008.002\", \"008.003\", \"008.004\", \"009.001\", \"009.002\", \"009.003\", \"009.004\", \"009.005\", \"009.006\", \"009.007\", \"009.008\", \"009.009\", \"009.010\", \"009.011\", \"009.012\", \"009.013\", \"009.102\", \"010.002\", \"525300\", \"922000\"\n\n[Field Mapping]\nAmount = Payments.Amount\nDate = Payments.Payment Date\nBranch = Invoices.Branch\nDebit = 211.100\nCredit = Payments.Account to Pay/Receive\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.100: Credit Card Clearing -> Supabase 231.100","when_to_post":"[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nPayments.Sent = true\nPayments.Return Payment (AP) = false\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Expenses (Non-Sales Tax)\"\nInvoices.Mark as No Vendor Bill? = false\nInvoices.Linked Chart of Accounts includes any of \"004.012\", \"004.013\", \"005.004\", \"005.301\", \"005.302\", \"006.001\", \"006.002\", \"006.003\", \"006.004\", \"007.001\", \"007.003\", \"007.004\", \"007.006\", \"007.007\", \"007.011\", \"007.012\", \"008.001\", \"008.002\", \"008.003\", \"008.004\", \"009.001\", \"009.002\", \"009.003\", \"009.004\", \"009.005\", \"009.006\", \"009.007\", \"009.008\", \"009.009\", \"009.010\", \"009.011\", \"009.012\", \"009.013\", \"009.102\", \"010.002\", \"525300\", \"922000\"","enabled":true},
   {"rule_code":"EXP-15","dev_notes":"[T-Chart]\nCategory - Expenses, row 4\n[Implementation]\nFully\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Product\"\n\n[Field Mapping]\nAmount = Invoices.Invoice Amount\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = 004.010\nCredit = 211.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n004.010: Cost of Goods Sold -> Supabase 004.010\n211.100: Standard Product -> Supabase 211.100\n\n[Issues]\n- Negative AP Product invoices also match this category. Should they use a different category?"},
   {"rule_code":"INV-07","fin_notes":"Record the asset invoice on Invoice Date. Depreciation is handled separately in Category - Expenses row 20.","sort_order":7,"dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 7\n[Implementation]\nPartially\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Assets\"\nInvoices.Mark as Prepaid Asset? = false\nInvoices.Linked Chart of Accounts includes \"143.300: Display Fixtures & Equipment\"\n\n[Field Mapping]\nAmount = Invoices.Invoice Amount\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = Invoices.Linked Chart of Accounts\nCredit = 211.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n143.300: Display Fixtures & Equipment -> Supabase 143.300\nAccounts Payable (211.100) -> Supabase 211.100\n\n[Issues]\n- Which asset accounts should qualify beyond Display Fixtures & Equipment 143.300?"},
-  {"rule_code":"INV-08","sort_order":9,"trigger_name":"Vendor credit memo - returned goods (RGA return for credit)","when_to_post":"[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Credit\"\nInvoices.Related Purchase Order is not empty","fin_notes":"Record the vendor credit by debiting Accounts Payable and crediting Inventory - Pending Return Processing.","dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 9\n[Implementation]\nFully\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Credit\"\nInvoices.Related Purchase Order is not empty\n\n[Field Mapping]\nAmount = -Invoices.Invoice Amount\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = 211.100\nCredit = 131.400\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n131.400: Pending Return Processing -> Supabase 131.400\n\n[Notes]\n- FIN stores vendor credits as negative invoice amounts.","airtable_sources":"FIN: Invoices","reversible":true,"active":true,"enabled":true,"debit_label":"Accounts Payable (211.100)","credit_label":"Inventory - Pending Return Processing (131.400)"},
+  {"rule_code":"INV-08","sort_order":9,"trigger_name":"Vendor credit memo - returned goods (RGA return for credit)","when_to_post":"[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Credit\"\nInvoices.Related Purchase Order is not empty","fin_notes":"Record the vendor credit by debiting Accounts Payable and crediting Inventory - Pending Return Processing.","dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 9\n[Implementation]\nFully\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Credit\"\nInvoices.Related Purchase Order is not empty\n\n[Field Mapping]\nAmount = ABS(Invoices.Invoice Amount)\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = 211.100\nCredit = 131.400\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n131.400: Pending Return Processing -> Supabase 131.400\n\n[Notes]\n- Returned-goods credits always post a positive amount to the stated debit and credit accounts.","airtable_sources":"FIN: Invoices","reversible":true,"active":true,"enabled":true,"debit_label":"Accounts Payable (211.100)","credit_label":"Inventory - Pending Return Processing (131.400)"},
   {"rule_code":"INV-09","sort_order":10,"dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 10\n[Implementation]\nNot yet\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nAirtable Record Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Credit\"\nInvoices.Related Purchase Order is empty\n\n[Field Mapping]\nAmount = Invoices.Invoice Amount\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = 211.100\nCredit = 004.010\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n004.010: Cost of Goods Sold -> Supabase 004.010\n\n[Notes]\n- Deferred."},
   {"rule_code":"INV-10","dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 11\n[Implementation]\nFully\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Non-Product\"\n\n[Field Mapping]\nAmount = Invoices.Invoice Amount\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = 121.100\nCredit = Invoices.Linked Chart of Accounts\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\nAccounts Receivable (121.100) -> Supabase 121.100\nInvoices.Linked Chart of Accounts -> Supabase matching account\nExample: 004.002: Coordination Fees Charged -> Supabase 004.002\n525300: Workers Compensation -> Supabase 525.300\n922000: Freight and Handling In -> Supabase 922.000\n\n[Issues]\n- Possible duplicate with Category - Payment rows 18/22/24/26/28 if those rules are enabled.","sort_order":11},
   {"rule_code":"INV-13","dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 3\n[Implementation]\nFully\n\n[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nPayments.Sent = true\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Product\"\nInvoices.Invoice Kind (AR) = \"Deposit Invoice\"\n\n[Field Mapping]\nAmount = Payments.Amount x Sum of matching Invoices.Payment Proportion For Batch Allocation\nDate = Payments.Payment Date\nBranch = Invoices.Branch\nDebit = Payments.Account to Pay/Receive\nCredit = 121.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.100: Credit Card Clearing -> Supabase 231.100\nAccounts Receivable (121.100) -> Supabase 121.100\n\n[Notes]\n- Product and Non-Product invoices are paid separately.\n\n- Repeated batch payments link the same invoices with unchanged invoice amounts.\n\n[Issues]\n- Possible duplicate cash posting with Category - Payment rows 2/3 if those rules are enabled."},
-  {"rule_code":"INV-14","sort_order":4,"trigger_name":"Shipment against client deposit","when_to_post":"[Record]\nShipping Records\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nShipping Records.Ship Out = true\nShipping Records.Ship Out Date is not empty\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Product\"\nInvoices.Invoice Kind (AR) = \"Deposit Invoice\"\nInvoices.Cancel Invoice = false","fin_notes":"Release the shipped selling value from Client Deposits Held to Product Revenue, up to the remaining deposit balance.","dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 4\n[Implementation]\nFully\n\n[Record]\nShipping Records\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nShipping Records.Ship Out = true\nShipping Records.Ship Out Date is not empty\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Product\"\nInvoices.Invoice Kind (AR) = \"Deposit Invoice\"\nInvoices.Cancel Invoice = false\n\n[Field Mapping]\nAmount = MIN(Sum of linked MTAs.Extended Sell Price, MAX(0, Remaining posted deposit balance))\nDate = Shipping Records.Ship Out Date\nBranch = Linked MTAs.Branch\nDebit = 221.100\nCredit = 004.001\n\n[Other Field Mapping]\nVendor Reference = Deposit Invoice.Linked Vendors\nClient Reference = Deposit Invoice.Linked Client\nStaff Reference = Deposit Invoice.Linked Staff\nTransaction Reference = Shipping Records.Transaction\nPO Reference = Deposit Invoice.Related Purchase Order\nState References = Linked MTAs.States, and Sales Tax Rates\n\n[Account Mapping]\n221.100: Client Deposits Held -> Supabase 221.100\n004.001: Product Revenue -> Supabase 004.001\n\n[Notes]\n- Remaining deposit is the net posted 221.100 balance linked to the deposit invoice, including reversals.\n\n- Requires one transaction and one deposit invoice; ambiguous links stop without posting.","airtable_sources":"FIN: Shipping Records","reversible":true,"active":true,"enabled":true,"debit_label":"Client Deposits Held (221.100)","credit_label":"Product Revenue (004.001)"},
+  {"rule_code":"INV-14","sort_order":4,"trigger_name":"Shipment against client deposit","when_to_post":"[Record]\nShipping Records\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nShipping Records.Ship Out = true\nShipping Records.Ship Out Date is not empty\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Product\"\nInvoices.Invoice Kind (AR) = \"Deposit Invoice\"\nInvoices.Cancel Invoice = false","fin_notes":"Release the shipped selling value from Client Deposits Held to Product Revenue, up to the remaining deposit balance.","dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 4\n[Implementation]\nFully\n\n[Record]\nShipping Records\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nShipping Records.Ship Out = true\nShipping Records.Ship Out Date is not empty\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Product\"\nInvoices.Invoice Kind (AR) = \"Deposit Invoice\"\nInvoices.Cancel Invoice = false\n\n[Field Mapping]\nAmount = MIN(Sum of linked MTAs.Extended Sell Price, MAX(0, Deposit Invoice.Invoice Amount - Net posted shipment releases))\nDate = Shipping Records.Ship Out Date\nBranch = Linked MTAs.Branch\nDebit = 221.100\nCredit = 004.001\n\n[Other Field Mapping]\nVendor Reference = Deposit Invoice.Linked Vendors\nClient Reference = Deposit Invoice.Linked Client\nStaff Reference = Deposit Invoice.Linked Staff\nTransaction Reference = Shipping Records.Transaction\nPO Reference = Deposit Invoice.Related Purchase Order\nState References = Linked MTAs.States, and Sales Tax Rates\n\n[Account Mapping]\n221.100: Client Deposits Held -> Supabase 221.100\n004.001: Product Revenue -> Supabase 004.001\n\n[Notes]\n- The cap uses the linked Airtable invoice amount less net posted shipment releases, including reversals. The invoice and payment journals post independently.\n\n- Requires one transaction and one deposit invoice; ambiguous links stop without posting.","airtable_sources":"FIN: Shipping Records","reversible":true,"active":true,"enabled":true,"debit_label":"Client Deposits Held (221.100)","credit_label":"Product Revenue (004.001)"},
   {"rule_code":"INV-16","dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 6\n[Implementation]\nFully\n\n[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nPayments.Sent = true\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Product\"\nInvoices.Invoice Kind (AR) is \"Full Invoice\" or \"Balance Invoice\"\n\n[Field Mapping]\nAmount = Payments.Amount x Sum of matching Invoices.Payment Proportion For Batch Allocation\nDate = Payments.Payment Date\nBranch = Invoices.Branch\nDebit = Payments.Account to Pay/Receive\nCredit = 121.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.100: Credit Card Clearing -> Supabase 231.100\nAccounts Receivable (121.100) -> Supabase 121.100\n\n[Notes]\n- Product and Non-Product invoices are paid separately.\n\n- Repeated batch payments link the same invoices with unchanged invoice amounts.\n\n[Issues]\n- Possible duplicate cash posting with Category - Payment rows 2/3 if those rules are enabled."},
   {"rule_code":"INV-17","sort_order":8,"dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 8\n[Implementation]\nPartially\n\n[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nPayments.Sent = true\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Assets\"\nInvoices.Mark as Prepaid Asset? = false\nInvoices.Linked Chart of Accounts includes \"143.300: Display Fixtures & Equipment\"\n\n[Field Mapping]\nAmount = Payments.Amount\nDate = Payments.Payment Date\nBranch = Invoices.Branch\nDebit = 211.100\nCredit = Payments.Account to Pay/Receive\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\nAccounts Payable (211.100) -> Supabase 211.100\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.100: Credit Card Clearing -> Supabase 231.100\n\n[Issues]\n- Which asset accounts should qualify beyond Display Fixtures & Equipment 143.300?"},
   {"rule_code":"INV-18","dev_notes":"[T-Chart]\nCategory - Invoice Entry, row 12\n[Implementation]\nFully\n\n[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nPayments.Sent = true\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Non-Product\"\n\n[Field Mapping]\nAmount = Payments.Amount\nDate = Payments.Payment Date\nBranch = Invoices.Branch\nDebit = Payments.Account to Pay/Receive\nCredit = 121.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.100: Credit Card Clearing -> Supabase 231.100\nAccounts Receivable (121.100) -> Supabase 121.100\n\n[Notes]\n- Product and Non-Product invoices are paid separately.\n\n[Issues]\n- Possible duplicate with Category - Payment rows 18/22/24/26/28 if those rules are enabled.","sort_order":12}
@@ -4034,8 +4034,8 @@ select code,name,account_type::public.account_type,subtype,normal_balance::publi
 from jsonb_to_recordset($targets$[{"code": "004.011", "name": "Purchase Discounts & Rebates", "account_type": "expense", "subtype": "contra_cogs", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "112.100", "name": "Bank \u2013 Fifth Third", "account_type": "asset", "subtype": "bank", "normal_balance": "debit", "is_bank": true, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "121.100", "name": "Accounts Receivable", "account_type": "asset", "subtype": "receivable", "normal_balance": "debit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "122.100", "name": "Insurance Claims Receivable", "account_type": "asset", "subtype": "receivable", "normal_balance": "debit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "143.200", "name": "Security Deposits", "account_type": "asset", "subtype": "other_asset", "normal_balance": "debit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "211.100", "name": "Accounts Payable", "account_type": "liability", "subtype": "payable", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "221.300", "name": "Client Credits on Account", "account_type": "liability", "subtype": "customer_funds", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "231.100", "name": "Credit Card Payable", "account_type": "liability", "subtype": "credit_card", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "311.200", "name": "Additional Paid-in Capital", "account_type": "equity", "subtype": "capital", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "316.100", "name": "Shareholder Distributions", "account_type": "equity", "subtype": "distributions", "normal_balance": "debit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}]$targets$::jsonb) as a(code text,name text,account_type text,subtype text,normal_balance text,is_bank boolean,is_postable boolean,active boolean,airtable_record_id text) on conflict(code) do nothing;
 
 -- Reordered Payment T-Charts. Retire only unreferenced rules; posted history stays reversible.
-update public.ledger_rules r set active=false,enabled=false where r.category='payment' and r.rule_code not in ('PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-12','PAY-30','PAY-13','PAY-31','PAY-16','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27');
-delete from public.ledger_rules r where r.category='payment' and r.rule_code not in ('PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-12','PAY-30','PAY-13','PAY-31','PAY-16','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27')
+update public.ledger_rules r set active=false,enabled=false where r.category='payment' and r.rule_code not in ('PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-12','PAY-30','PAY-13','PAY-31','PAY-16','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27','PAY-33');
+delete from public.ledger_rules r where r.category='payment' and r.rule_code not in ('PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-12','PAY-30','PAY-13','PAY-31','PAY-16','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27','PAY-33')
  and not exists(select 1 from public.journal_entries e where e.rule_code=r.rule_code)
  and not exists(select 1 from public.ledger_posting_requests p where p.status in ('pending','approved','rejected') and p.payload::text like '%'||r.rule_code||'%');
 
@@ -8251,8 +8251,10 @@ from (values
 
 -- Stable codes preserve posting/reversal identity while grouping related chart flows.
 -- Source filters, account mappings, journals, enabled switches and schedules are unchanged.
-update public.ledger_rules r set category=c.category::public.rule_category,sort_order=c.sort_order,
- trigger_name=c.trigger_name,chart_family=c.chart_family,implementation_status=c.implementation_status,
+update public.ledger_rules r set category=c.category::public.rule_category,
+ sort_order=c.sort_order + case when c.category='expense' and c.sort_order between 11 and 32 then 1 else 0 end,
+ trigger_name=case when c.rule_code='PAY-13' then 'AP Refund Payment' else c.trigger_name end,
+ chart_family=c.chart_family,implementation_status=c.implementation_status,
  debit_label=c.debit_label,credit_label=c.credit_label,when_to_post=c.when_to_post,
  fin_notes=c.fin_notes,dev_notes=c.dev_notes,retired_at=null
 from jsonb_to_recordset($grouped$[
@@ -8579,7 +8581,7 @@ from jsonb_to_recordset($grouped$[
     "credit_label": "Product Revenue (004.001)",
     "when_to_post": "[Record]\nShipping Records\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
     "fin_notes": "Release the shipped selling value from Client Deposits Held to Product Revenue, up to the remaining deposit balance.",
-    "dev_notes": "[T-Chart]\nCategory - Invoice Entry, row 4\n\n[Code]\nINV-14\n\n[Family]\nCustomer Deposits\n\n[Implementation]\nFully\n\n[Debit]\nClient Deposits Held (221.100)\n\n[Credit]\nProduct Revenue (004.001)\n\n[Record]\nShipping Records\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nShipping Records.Ship Out = true\nShipping Records.Ship Out Date is not empty\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Product\"\nInvoices.Invoice Kind (AR) = \"Deposit Invoice\"\nInvoices.Cancel Invoice = false\n\n[Field Mapping]\nAmount = MIN(Sum of linked MTAs.Extended Sell Price, MAX(0, Remaining posted deposit balance))\nDate = Shipping Records.Ship Out Date\nBranch = Linked MTAs.Branch\nDebit = 221.100\nCredit = 004.001\n\n[Other Field Mapping]\nVendor Reference = Deposit Invoice.Linked Vendors\nClient Reference = Deposit Invoice.Linked Client\nStaff Reference = Deposit Invoice.Linked Staff\nTransaction Reference = Shipping Records.Transaction\nPO Reference = Deposit Invoice.Related Purchase Order\nState References = Linked MTAs.States, and Sales Tax Rates\n\n[Account Mapping]\n221.100: Client Deposits Held -> Supabase 221.100\n004.001: Product Revenue -> Supabase 004.001\n\n[Notes]\n- Remaining deposit is the net posted 221.100 balance linked to the deposit invoice, including reversals.\n\n- Requires one transaction and one deposit invoice; ambiguous links stop without posting."
+    "dev_notes": "[T-Chart]\nCategory - Invoice Entry, row 4\n\n[Code]\nINV-14\n\n[Family]\nCustomer Deposits\n\n[Implementation]\nFully\n\n[Debit]\nClient Deposits Held (221.100)\n\n[Credit]\nProduct Revenue (004.001)\n\n[Record]\nShipping Records\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nShipping Records.Ship Out = true\nShipping Records.Ship Out Date is not empty\nInvoices.Invoice Type = \"AR\"\nInvoices.Vendor Type (AR) = \"AR - Product\"\nInvoices.Invoice Kind (AR) = \"Deposit Invoice\"\nInvoices.Cancel Invoice = false\n\n[Field Mapping]\nAmount = MIN(Sum of linked MTAs.Extended Sell Price, MAX(0, Deposit Invoice.Invoice Amount - Net posted shipment releases))\nDate = Shipping Records.Ship Out Date\nBranch = Linked MTAs.Branch\nDebit = 221.100\nCredit = 004.001\n\n[Other Field Mapping]\nVendor Reference = Deposit Invoice.Linked Vendors\nClient Reference = Deposit Invoice.Linked Client\nStaff Reference = Deposit Invoice.Linked Staff\nTransaction Reference = Shipping Records.Transaction\nPO Reference = Deposit Invoice.Related Purchase Order\nState References = Linked MTAs.States, and Sales Tax Rates\n\n[Account Mapping]\n221.100: Client Deposits Held -> Supabase 221.100\n004.001: Product Revenue -> Supabase 004.001\n\n[Notes]\n- The cap uses the linked Airtable invoice amount less net posted shipment releases, including reversals. The invoice and payment journals post independently.\n\n- Requires one transaction and one deposit invoice; ambiguous links stop without posting."
   },
   {
     "rule_code": "INV-15",
@@ -8613,12 +8615,12 @@ from jsonb_to_recordset($grouped$[
     "sort_order": 15,
     "trigger_name": "Fixed asset purchase invoice (vehicle, fixtures, software) Created",
     "chart_family": "Fixed Assets",
-    "implementation_status": "partial",
+    "implementation_status": "fully",
     "debit_label": "Invoice account linked\nExample: Display Fixtures & Equipment (143.300)",
     "credit_label": "Accounts Payable (211.100)",
     "when_to_post": "[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
     "fin_notes": "Record the asset invoice on Invoice Date. Depreciation is handled separately in EXP-10.",
-    "dev_notes": "[T-Chart]\nCategory - Expenses, row 15\n\n[Code]\nINV-07\n\n[Family]\nFixed Assets\n\n[Implementation]\nPartially\n\n[Debit]\nInvoice account linked\nExample: Display Fixtures & Equipment (143.300)\n\n[Credit]\nAccounts Payable (211.100)\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Assets\"\nInvoices.Mark as Prepaid Asset? = false\nInvoices.Linked Chart of Accounts includes \"143.300: Display Fixtures & Equipment\"\n\n[Field Mapping]\nAmount = Invoices.Invoice Amount\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = Invoices.Linked Chart of Accounts\nCredit = 211.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n143.300: Display Fixtures & Equipment -> Supabase 143.300\nAccounts Payable (211.100) -> Supabase 211.100\n\n[Issues]\n- Which asset accounts should qualify beyond Display Fixtures & Equipment 143.300?"
+    "dev_notes": "[T-Chart]\nCategory - Expenses, row 15\n\n[Code]\nINV-07\n\n[Family]\nFixed Assets\n\n[Implementation]\nFully\n\n[Debit]\nInvoice account linked\nExample: Display Fixtures & Equipment (143.300)\n\n[Credit]\nAccounts Payable (211.100)\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Assets\"\nInvoices.Mark as Prepaid Asset? = false\nInvoices.Linked Chart of Accounts is one of 143.100, 143.300, 151.100, or 151.200 (matched by FIN record ID)\n\n[Field Mapping]\nAmount = Invoices.Invoice Amount\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = Invoices.Linked Chart of Accounts\nCredit = 211.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n143.100: Leasehold Improvements -> Supabase 143.100\n143.300: Display Fixtures & Equipment -> Supabase 143.300\n151.100: Automobiles -> Supabase 151.100\n151.200: Software -> Supabase 151.200\nAccounts Payable (211.100) -> Supabase 211.100"
   },
   {
     "rule_code": "INV-17",
@@ -8626,12 +8628,12 @@ from jsonb_to_recordset($grouped$[
     "sort_order": 16,
     "trigger_name": "Fixed Asset Purchase Invoice is Paid",
     "chart_family": "Fixed Assets",
-    "implementation_status": "partial",
+    "implementation_status": "fully",
     "debit_label": "Accounts Payable (211.100)",
     "credit_label": "Payment account linked\nExamples: Fifth Third Bank (112.100), Nickel (0747), Fidelity (112.200), Credit Card Clearing (231.100)",
     "when_to_post": "[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
     "fin_notes": null,
-    "dev_notes": "[T-Chart]\nCategory - Expenses, row 16\n\n[Code]\nINV-17\n\n[Family]\nFixed Assets\n\n[Implementation]\nPartially\n\n[Debit]\nAccounts Payable (211.100)\n\n[Credit]\nPayment account linked\nExamples: Fifth Third Bank (112.100), Nickel (0747), Fidelity (112.200), Credit Card Clearing (231.100)\n\n[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nPayments.Sent = true\nPayments.Payment Record Type = \"Regular Payment\"\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Assets\"\nInvoices.Mark as Prepaid Asset? = false\nInvoices.Linked Chart of Accounts includes \"143.300: Display Fixtures & Equipment\"\n\n[Field Mapping]\nAmount = Payments.Amount\nDate = Payments.Payment Date\nBranch = Invoices.Branch\nDebit = 211.100\nCredit = Payments.Account to Pay/Receive\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\nAccounts Payable (211.100) -> Supabase 211.100\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.100: Credit Card Clearing -> Supabase 231.100\n\n[Issues]\n- Which asset accounts should qualify beyond Display Fixtures & Equipment 143.300?"
+    "dev_notes": "[T-Chart]\nCategory - Expenses, row 16\n\n[Code]\nINV-17\n\n[Family]\nFixed Assets\n\n[Implementation]\nFully\n\n[Debit]\nAccounts Payable (211.100)\n\n[Credit]\nPayment account linked\nExamples: Fifth Third Bank (112.100), Nickel (0747), Fidelity (112.200), Credit Card Clearing (231.100)\n\n[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nPayments.Sent = true\nPayments.Payment Record Type = \"Regular Payment\"\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Assets\"\nInvoices.Mark as Prepaid Asset? = false\nInvoices.Linked Chart of Accounts is one of 143.100, 143.300, 151.100, or 151.200 (matched by FIN record ID)\n\n[Field Mapping]\nAmount = Payments.Amount * SUM(Matching Invoices.Payment Proportion For Batch Allocation)\nDate = Payments.Payment Date\nBranch = Invoices.Branch\nDebit = 211.100\nCredit = Payments.Account to Pay/Receive\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\nAccounts Payable (211.100) -> Supabase 211.100\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.100: Credit Card Clearing -> Supabase 231.100"
   },
   {
     "rule_code": "INV-08",
@@ -8644,7 +8646,7 @@ from jsonb_to_recordset($grouped$[
     "credit_label": "Inventory - Pending Return Processing (131.400)",
     "when_to_post": "[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
     "fin_notes": "Record the vendor credit by debiting Accounts Payable and crediting Inventory - Pending Return Processing.",
-    "dev_notes": "[T-Chart]\nCategory - Expenses, row 9\n\n[Code]\nINV-08\n\n[Family]\nVendor Credits and Refunds\n\n[Implementation]\nFully\n\n[Debit]\nAccounts Payable (211.100)\n\n[Credit]\nInventory - Pending Return Processing (131.400)\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Credit\"\nInvoices.Related Purchase Order is not empty\n\n[Field Mapping]\nAmount = -Invoices.Invoice Amount\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = 211.100\nCredit = 131.400\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n131.400: Pending Return Processing -> Supabase 131.400\n\n[Notes]\n- FIN stores vendor credits as negative invoice amounts."
+    "dev_notes": "[T-Chart]\nCategory - Expenses, row 9\n\n[Code]\nINV-08\n\n[Family]\nVendor Credits and Refunds\n\n[Implementation]\nFully\n\n[Debit]\nAccounts Payable (211.100)\n\n[Credit]\nInventory - Pending Return Processing (131.400)\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Credit\"\nInvoices.Related Purchase Order is not empty\n\n[Field Mapping]\nAmount = ABS(Invoices.Invoice Amount)\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = 211.100\nCredit = 131.400\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n131.400: Pending Return Processing -> Supabase 131.400\n\n[Notes]\n- Returned-goods credits always post a positive amount to the stated debit and credit accounts."
   },
   {
     "rule_code": "INV-10",
@@ -8917,3 +8919,195 @@ where r.rule_code in ('EXP-08','EXP-12','EXP-22','EXP-24','EXP-25','INV-02','INV
 delete from public.ledger_rules r where r.rule_code in ('EXP-08','EXP-12','EXP-22','EXP-24','EXP-25','INV-02','INV-09','INV-11','PAY-01','PAY-02','PAY-04','PAY-05','PAY-06','PAY-07','PAY-14','PAY-15','PAY-17','PAY-18','PAY-19','PAY-22','PAY-25','PAY-26')
  and not exists(select 1 from public.journal_entries e where e.rule_code=r.rule_code)
  and not exists(select 1 from public.ledger_posting_requests p where p.payload::text like '%'||r.rule_code||'%');
+
+-- Keep grouped display codes aligned after reference seeding.
+update public.ledger_rules set display_code=null where category::text='payment';
+with numbered as (
+ select rule_code,
+  case category::text when 'expense' then 'EXP' when 'invoice_entry' then 'INV' when 'payment' then 'PAY' end
+  || '-' || lpad(row_number() over(partition by category order by sort_order,rule_code)::text,2,'0') code
+ from public.ledger_rules where retired_at is null and category::text in ('expense','invoice_entry','payment')
+)
+update public.ledger_rules r set display_code=n.code from numbered n where n.rule_code=r.rule_code;
+update public.ledger_rules set display_code=rule_code where category::text='other' and retired_at is null;
+
+-- Apply the reviewed invoice-share mapping without changing enablement, identities or journals.
+update public.ledger_rules
+set dev_notes = regexp_replace(dev_notes, E'Amount = [^\n\r]*',
+ 'Amount = ' || case when rule_code in ('PAY-29','PAY-13') then '-(Payments.Amount * SUM(Matching Invoices.Payment Proportion For Batch Allocation))' else 'Payments.Amount * SUM(Matching Invoices.Payment Proportion For Batch Allocation)' end, 'g'),
+ updated_at = now()
+where rule_code in ('EXP-02','EXP-14','EXP-16','EXP-17','EXP-27','INV-13','INV-16','INV-17','INV-18','PAY-29','PAY-08','PAY-13','PAY-20','PAY-21','PAY-23','PAY-24','PAY-27') and retired_at is null;
+
+update public.ledger_rules set enabled=true
+where rule_code in ('INV-07','INV-17') and retired_at is null;
+
+-- Preserve posting identities while inserting financed purchases next to cash funding.
+begin;
+
+update public.ledger_rules set display_code=null
+where rule_code in ('PAY-16','PAY-21','PAY-20','PAY-23','PAY-27','PAY-33');
+
+update public.ledger_rules r
+set display_code=v.display, sort_order=v.sort_order,
+    dev_notes=regexp_replace(r.dev_notes, 'Category - Payments?, row [0-9]+', 'Category - Payments, row ' || v.sort_order::text)
+from (values ('PAY-21','PAY-07',8),('PAY-20','PAY-08',9),('PAY-23','PAY-09',10),('PAY-27','PAY-10',11))
+  as v(rule,display,sort_order)
+where r.rule_code=v.rule;
+
+insert into public.ledger_rules(rule_code,category,display_code,sort_order,trigger_name,source_label,source_table,
+  debit_label,credit_label,when_to_post,dev_notes,chart_family,implementation_status,airtable_sources,reversible,active,enabled)
+select v.rule_code,'payment',v.display_code,v.sort_order,v.trigger_name,v.source_label,v.source_table,
+  v.debit_label,v.credit_label,v.when_to_post,v.dev_notes,'Loans','fully','FIN: '||v.source_label,true,true,false
+from (values
+  ('PAY-31', 'PAY-04', 5, 'Loan Funding Recorded', 'Loan Records', 'tblzYDob4qF6Kha8u', 'Fifth Third Bank (112.100)', 'Loan Records.Chart of Accounts', '[Record]
+Loan Records
+
+[Primary]
+Every day at 11:00 PM America/Chicago
+
+[Secondary]
+Dashboard Sync Button
+Manual Webhook (full or single record)', '[T-Chart]
+Category - Payments, row 5
+
+[Code]
+PAY-04
+
+[Family]
+Loans
+
+[Implementation]
+Fully
+
+[Record]
+Loan Records
+
+[Primary]
+Every day at 11:00 PM America/Chicago
+
+[Secondary]
+Dashboard Sync Button
+Manual Webhook (full or single record)
+
+[Filters]
+Loan Records.Make Active = true
+Loan Records.Loan Setup = "(AR) Received Money - Paid by Month"
+Loan Records.Loan Amount > 0
+
+[Field Mapping]
+Amount = Loan Records.Loan Amount
+Date = Override Loan Start Date, otherwise Original Loan Start Date
+Branch = Linked source invoice.Branch, if present
+Debit = Fifth Third Bank (112.100)
+Credit = Loan Records.Chart of Accounts
+
+[Other Field Mapping]
+Use the linked source invoice’s Vendor, Client, Staff, Transaction, PO and State references when available.
+
+[Notes]
+- The Loan Record owns Ledger References and explicit Reverse Ledger. Clearing Make Active does not reverse posted funding.'),
+  ('PAY-33', 'PAY-05', 6, 'Financed Purchase Recorded', 'Loan Records', 'tblzYDob4qF6Kha8u', 'Linked Asset.Asset Account', 'Loan Records.Chart of Accounts', '[Record]
+Loan Records
+
+[Primary]
+Every day at 11:00 PM America/Chicago
+
+[Secondary]
+Dashboard Sync Button
+Manual Webhook (full or single record)', '[T-Chart]
+Category - Payments, row 6
+
+[Code]
+PAY-05
+
+[Family]
+Loans
+
+[Implementation]
+Fully
+
+[Record]
+Loan Records
+
+[Primary]
+Every day at 11:00 PM America/Chicago
+
+[Secondary]
+Dashboard Sync Button
+Manual Webhook (full or single record)
+
+[Filters]
+Loan Records.Make Active = true
+Loan Records.Loan Setup = "(AP) Purchase - Paid by Month"
+Loan Records.Loan Amount > 0
+Loan Records.Asset identifies one asset
+
+[Field Mapping]
+Amount = Loan Records.Loan Amount
+Date = Override Loan Start Date, otherwise Original Loan Start Date
+Branch = Blank
+Debit = Linked Asset.Asset Account
+Credit = Loan Records.Chart of Accounts
+
+[Other Field Mapping]
+Use the Loan Record as the audit source.
+
+[Notes]
+- This rule records the directly financed asset once. The Loan Record owns Ledger References and explicit Reverse Ledger. Clearing Make Active does not reverse posted funding.'),
+  ('PAY-16', 'PAY-06', 7, 'Monthly Loan Repayment (Principal and Interest)', 'Invoice Lines', 'tblV26TC0f6CKDneL', 'Invoice Lines.Chart of Accounts', 'Linked Payment.Account to Pay/Receive', '[Record]
+Invoice Lines
+
+[Primary]
+Every day at 11:00 PM America/Chicago
+
+[Secondary]
+Dashboard Sync Button
+Manual Webhook (full or single record)', '[T-Chart]
+Category - Payments, row 7
+
+[Code]
+PAY-06
+
+[Family]
+Loans
+
+[Implementation]
+Fully
+
+[Record]
+Invoice Lines
+
+[Primary]
+Every day at 11:00 PM America/Chicago
+
+[Secondary]
+Dashboard Sync Button
+Manual Webhook (full or single record)
+
+[Filters]
+Invoices.Loan Records 2 identifies one loan
+Invoices.Payment Invoice Status = "Fully Paid"
+Invoice Lines.Chart of Accounts is the linked loan liability or Interest Expense (007.003)
+Exactly one sent, uncancelled, unreversed regular payment
+
+[Field Mapping]
+Amount = Invoice Lines.Line Amount
+Date = Linked Payment.Payment Date
+Branch = Linked Invoice.Branch
+Debit = Invoice Lines.Chart of Accounts
+Credit = Linked Payment.Account to Pay/Receive
+
+[Other Field Mapping]
+Use the parent invoice’s Vendor, Client, Staff, Transaction, PO and State references.
+
+[Notes]
+- Each principal or interest line owns its journal and reversal. The linked payment supplies the date and bank only.')
+) as v(rule_code, display_code, sort_order, trigger_name, source_label, source_table, debit_label, credit_label, when_to_post, dev_notes)
+on conflict (rule_code) do update set
+  category=excluded.category,display_code=excluded.display_code,sort_order=excluded.sort_order,
+  trigger_name=excluded.trigger_name,source_label=excluded.source_label,source_table=excluded.source_table,
+  debit_label=excluded.debit_label,credit_label=excluded.credit_label,when_to_post=excluded.when_to_post,
+  dev_notes=excluded.dev_notes,chart_family=excluded.chart_family,implementation_status=excluded.implementation_status,
+  airtable_sources=excluded.airtable_sources,reversible=true,active=true,retired_at=null,updated_at=now();
+
+commit;

@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { readAccountActivity } from "@/lib/reports/account-activity-client";
 import type { AccountActivityCache } from "@/lib/reports/account-activity-client";
-import { formatReportAmount } from "@/lib/format";
+import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { activityFiltered, dayBefore, filterActivityLines, lineTotals, naturalNet, NO_ACTIVITY_FILTERS, offsetKey, offsetLabel, rangeMonths, summarizeActivity } from "@/lib/reports/account-activity";
 import type { AccountActivityParts, ActivityFilters, DrillRange } from "@/lib/reports/account-activity";
 import { formatDate } from "@/lib/reports/report-utils";
@@ -127,7 +127,7 @@ export function AccountDrawer({ target, range, cache, accounts = [], onSelect, o
                   const audit = safeAuditLink(line.auditLink);
                   return <tr key={line.id} className={line.id === target.lineId ? "is-target" : undefined}>
                     <td><time dateTime={line.date}>{formatDate(line.date)}</time></td>
-                    <td>{line.entry}</td>
+                    <td>{formatJournalNumber(line.entry, line.isReversal)}</td>
                     <td className="drill-offset">{offsetLabel(line)}</td>
                     <td className="drill-notes">{line.notes || <span className="drill-muted">-</span>}</td>
                     <td className="num">{line.debit ? money(line.debit) : ""}</td>

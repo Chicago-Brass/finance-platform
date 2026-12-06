@@ -75,12 +75,14 @@ export type LedgerRow = {
   audit_link: string | null;
   offset_is_split: boolean | null;
   entry_number: number;
+  reverses_entry_id?: string | null;
   line_id: string;
   line_no: number;
+  status: "posted" | "pending";
 };
 
 export const LEDGER_PAGE_SIZE = 100;
-const LEDGER_COLUMNS = "date,account_number,account_name,offsetting_account_number,offsetting_account_name,debit,credit,notes,audit_link,offset_is_split,entry_number,line_id,line_no";
+const LEDGER_COLUMNS = "date,account_number,account_name,offsetting_account_number,offsetting_account_name,debit,credit,notes,audit_link,offset_is_split,entry_number,reverses_entry_id,line_id,line_no,status";
 
 export type LedgerSide = "all" | "debit" | "credit";
 export type LedgerAccountFilters = { branch?: string; account?: string; offset?: string; query?: string; side?: LedgerSide; accountType?: TbRow["account_type"]; category?: string; min?: number; max?: number };
@@ -97,7 +99,7 @@ function ledgerFilterArgs(from: string, to: string, filters: LedgerAccountFilter
 
 export async function getLedgerCount(from: string, to: string, filters: LedgerAccountFilters = {}) {
   return ledgerRead(async supabase => {
-    const { data, error } = await supabase.rpc("count_ledger", ledgerFilterArgs(from, to, filters));
+    const { data, error } = await supabase.rpc("count_ledger", { ...ledgerFilterArgs(from, to, filters), p_include_pending: true });
     if (error) throw new Error(`Ledger count failed: ${error.message}`);
     const count = Number(data);
     if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid ledger record count.");
@@ -105,13 +107,13 @@ export async function getLedgerCount(from: string, to: string, filters: LedgerAc
   });
 }
 
-export async function getGeneralLedger(from: string, to: string, requestedPage = 1, filters: LedgerAccountFilters = {}, pageSize = LEDGER_PAGE_SIZE) {
+export async function getGeneralLedger(from: string, to: string, requestedPage = 1, filters: LedgerAccountFilters = {}, pageSize = LEDGER_PAGE_SIZE, includePending = false) {
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= Math.floor(Number.MAX_SAFE_INTEGER / pageSize) ? requestedPage : 1;
   const offset = (page - 1) * pageSize;
   return ledgerRead(async supabase => {
     const { data, error } = await supabase.rpc("filter_ledger", {
       ...ledgerFilterArgs(from, to, filters),
-      p_skip: offset, p_take: pageSize + 1,
+      p_skip: offset, p_take: pageSize + 1, p_include_pending: includePending,
     }).select(LEDGER_COLUMNS);
     if (error) throw new Error(`Ledger query failed: ${error.message}`);
     const rows = (data ?? []) as LedgerRow[];

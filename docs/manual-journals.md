@@ -22,11 +22,9 @@ rather than fetching each new debit or credit account sequentially.
   invalid amounts fail the entire parent. Old parent Amount/Debit Account/Credit Account fields
   are not fallback inputs.
 
-The parent has Ledger Postings (`{rule,key,datetime,id}` JSON), Ledger Journal IDs,
-Reversal Journal IDs and Reverse Date. The shared writer writes the three metadata fields and
-Posted Entry=true in one PATCH and independently verifies them. Existing duplicate detection and
-bounded retry/compensation apply. A partially saved Posted Entry flag is unconfirmed; it never
-authorizes deleting the journal.
+The parent owns `Ledger References`, `Posted Entry` and `Reverse Date`. The shared writer
+stores the journal and reversal IDs in `Ledger References`. The native `Cancel Entry` automation
+reverses the parent journal as a whole.
 
 ## Preventing ordinary T-Chart duplication
 
