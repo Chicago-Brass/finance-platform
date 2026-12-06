@@ -1,5 +1,5 @@
 export const PAYCHEX_VENDOR_ID = "recwfao4PfalXpwuK";
-export const PAYCHEX_LINE_ACCOUNTS = ["005.301", "005.006", "525300"];
+export const PAYCHEX_ACCOUNTS = ["005.301", "005.006", "525300"];
 
 // Reviewed operating accounts. Dedicated Expense categories are excluded.
 export const OPERATING_EXPENSE_ACCOUNTS = [

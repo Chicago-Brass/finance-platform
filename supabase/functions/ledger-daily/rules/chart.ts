@@ -32,18 +32,18 @@ export const CHART = {
     "row": 36,
     "name": "Paychex vendor bill",
     "status": "Fully",
-    "trigger": "AP - Expenses (Non-Sales Tax) bill linked to Paychex with eligible invoice lines",
-    "mapping": "Debit each signed invoice line to Payroll Processing (005.301), Payroll Taxes (005.006), or Workers Compensation (525.300). Credit Accounts Payable (211.100).",
-    "clarification": "Skip bills without eligible lines. Payroll tax overlap is tracked separately."
+    "trigger": "AP - Expenses (Non-Sales Tax) Paychex bill with eligible invoice lines or a single eligible invoice account",
+    "mapping": "Debit Payroll Processing (005.301), Payroll Taxes (005.006), or Workers Compensation (525.300). Credit Accounts Payable (211.100). Use the signed invoice amount for a bill without lines.",
+    "clarification": "When invoice lines are present, keep the existing line accounts, signed amounts, and journal keys. Use the invoice account only when there are no lines."
   },
   "EXP-36": {
     "sheet": "Category - Expenses",
     "row": 37,
     "name": "Paychex vendor payment",
     "status": "Fully",
-    "trigger": "Sent Regular Payment linked to eligible Paychex bills",
+    "trigger": "Sent Regular Payment linked to eligible Paychex bills in either format",
     "mapping": "Debit Accounts Payable (211.100); credit the linked payment account for the eligible Paychex share of the withdrawal.",
-    "clarification": "EXP-01 and EXP-02 exclude Paychex."
+    "clarification": "General operating expense bill and payment rules exclude Paychex."
   },
   "EXP-01": {
     "sheet": "Category - Expenses",

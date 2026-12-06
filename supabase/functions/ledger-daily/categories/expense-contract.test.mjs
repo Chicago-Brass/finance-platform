@@ -468,9 +468,12 @@ test('Paychex bills use invoice lines and payments settle only their eligible sh
  assert.deepEqual(postings(await f.evaluate('EXP-36', PAYMENT)), []);
  f.line('workers', '525300', 431.10);
  f.line('tax', '005.006', 192.13);
- assert.deepEqual(postings(await f.evaluate('EXP-35', INVOICE)).map(pair),
-  [['525.300','211.100',431.10], ['005.006','211.100',192.13]]);
+ const expected = [['525.300','211.100',431.10], ['005.006','211.100',192.13]];
+ assert.deepEqual(postings(await f.evaluate('EXP-35', INVOICE)).map(pair), expected);
  f.invoice.fields[I.accounts] = links(f.accountId('525300'));
+ const legacy = await f.evaluate('EXP-35', INVOICE);
+ assert.deepEqual(postings(legacy).map(pair), expected);
+ assert.deepEqual(legacy.results.map(result => result.entryKey), ['workers','tax']);
  assert.deepEqual(postings(await f.evaluate('EXP-01', INVOICE)), []);
  assert.deepEqual(postings(await f.evaluate('EXP-14', PAYMENT)), []);
  assert.deepEqual(postings(await f.evaluate('EXP-36', PAYMENT)).map(pair), [['211.100','112.100',623.23]]);
@@ -484,6 +487,39 @@ test('Paychex bills use invoice lines and payments settle only their eligible sh
  assert.deepEqual(postings(await f.evaluate('EXP-14', PAYMENT)).map(pair), [['211.100','112.100',623.23]]);
  f.payment.fields[P.sent] = false;
  assert.deepEqual(postings(await f.evaluate('EXP-36', PAYMENT)), []);
+});
+
+test('Paychex bills without lines use a single approved invoice account', async () => {
+ for (const [source, ledger] of [['005.301','005.301'], ['005.006','005.006'], ['525300','525.300']]) {
+  const f = fixture({account:source, amount:88.23});
+  f.invoice.fields[I.vendors] = links('recwfao4PfalXpwuK');
+  f.invoice.fields[I.amount] = 88.23;
+  const bill = await f.evaluate('EXP-35', INVOICE);
+  assert.deepEqual(postings(bill).map(pair), [[ledger,'211.100',88.23]]);
+  assert.equal(bill.results[0].entryKey, undefined);
+  assert.deepEqual(postings(await f.evaluate('EXP-36', PAYMENT)).map(pair), [['211.100','112.100',88.23]]);
+  assert.deepEqual(postings(await f.evaluate('EXP-01', INVOICE)), []);
+  assert.deepEqual(postings(await f.evaluate('EXP-14', PAYMENT)), []);
+  assert.equal(f.reads.some(([table]) => table === T.lines), false);
+  f.invoice.fields[I.accounts].push(...links(f.accountId('112.100')));
+  await assert.rejects(f.evaluate('EXP-35', INVOICE), /must identify one account/);
+  await assert.rejects(f.evaluate('EXP-36', PAYMENT), /must identify one account/);
+ }
+});
+
+test('A Paychex payment can settle line-based and invoice-account bills together', async () => {
+ const f = fixture({account:'112.100', amount:300});
+ f.invoice.fields[I.vendors] = links('recwfao4PfalXpwuK');
+ f.invoice.fields[I.amount] = 180;
+ f.invoice.fields[I.paymentProportion] = 0.6;
+ f.line('workers', '525300', 180);
+ const other = 'rec' + 'Y'.repeat(14);
+ f.put(T.invoices, other, { ...f.invoice.fields, [I.amount]:120, [I.lines]:[],
+  [I.accounts]:links(f.accountId('005.006')), [I.paymentProportion]:0.4 });
+ f.payment.fields[P.invoices].push(...links(other));
+ const payment = postings(await f.evaluate('EXP-36', PAYMENT));
+ assert.deepEqual(payment.map(pair), [['211.100','112.100',300]]);
+ assert.deepEqual(payment[0].invoiceRecordIds, [INVOICE, other]);
 });
 
 for(const[code,account,vendor,bank,debit,credit]of paymentCases)test('Expense payment allocates only qualifying invoice shares: '+code,async()=>{

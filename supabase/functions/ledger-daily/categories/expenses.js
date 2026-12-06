@@ -1,7 +1,7 @@
 // Current Expense chart. Each handler owns its filters; the shared writer records supplied account pairs.
 import { combinedInvoiceBranches, invoiceBranches } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields } from "../definitions.ts";
-import { OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
+import { OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
 
 export function createCategories(client) {
@@ -44,15 +44,25 @@ export function createCategories(client) {
             grossCents, [data.invoice], { freightCents });
     }
 
-    async function paychexLines(invoice) {
+    async function paychexCharges(invoice) {
         if (!invoiceMatches(invoice, "AP - Expenses (Non-Sales Tax)") || invoice.value(I.noVendorBill) || !isPaychex(invoice)) return [];
-        const lines = await client.readRecords(T.lines, ids(invoice, I.lines), Object.values(L));
+        const lineIds = ids(invoice, I.lines);
+        if (!lineIds.length) {
+            const accountIds = ids(invoice, I.accounts);
+            const accounts = await accountNumbers(accountIds);
+            if (!accounts.some(account => PAYCHEX_ACCOUNTS.includes(account))) return [];
+            if (accountIds.length !== 1) throw new Error("Paychex invoice must identify one account when it has no invoice lines.");
+            const cents = moneyUnits(invoice.value(I.amount), 2, "Paychex invoice amount");
+            return cents ? [{ account: accounts[0], cents }] : [];
+        }
+
+        const lines = await client.readRecords(T.lines, lineIds, Object.values(L));
         const charges = [];
         for (const line of lines) {
             const account = await lineAccount(line);
             const amount = line.value(L.amount);
             const owners = ids(line, L.invoices);
-            if (!PAYCHEX_LINE_ACCOUNTS.includes(account) || amount === null || owners.length !== 1 || owners[0] !== invoice.id) return [];
+            if (!PAYCHEX_ACCOUNTS.includes(account) || amount === null || owners.length !== 1 || owners[0] !== invoice.id) return [];
             const cents = moneyUnits(amount, 2, "Paychex invoice line amount");
             if (cents) charges.push({ line, account, cents });
         }
@@ -62,8 +72,8 @@ export function createCategories(client) {
     }
 
     async function handlePaychexInvoice(data, results) {
-        for (const { line, account, cents } of await paychexLines(data.invoice)) {
-            await addResult(results, data, "Paychex vendor bill", account, "211.100", cents, [data.invoice], { entryKey: line.id, lines: [line] });
+        for (const { line, account, cents } of await paychexCharges(data.invoice)) {
+            await addResult(results, data, "Paychex vendor bill", account, "211.100", cents, [data.invoice], line ? { entryKey: line.id, lines: [line] } : {});
         }
     }
 
@@ -71,7 +81,7 @@ export function createCategories(client) {
         if (!sent(data)) return;
         const invoices = [];
         for (const invoice of data.invoices) {
-            if ((await paychexLines(invoice)).length) invoices.push(invoice);
+            if ((await paychexCharges(invoice)).length) invoices.push(invoice);
         }
         await addPayment(results, data, "Paychex vendor payment", invoices, "211.100");
     }

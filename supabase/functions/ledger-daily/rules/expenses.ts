@@ -1,5 +1,5 @@
 import { expenseWorkerFields as F } from "../definitions.ts";
-import { OPERATING_EXPENSE_ACCOUNTS } from "./expense-accounts.ts";
+import { OPERATING_EXPENSE_ACCOUNTS, PAYCHEX_ACCOUNTS } from "./expense-accounts.ts";
 import { fromStart } from "../scope.ts";
 import { and, or, cardAccountFilter } from "./common.ts";
 import type { CategoryDefinition, FormulaBuilder } from "../types.ts";
@@ -10,11 +10,11 @@ const taxAccounts = ["923100", "923300"];
 const invoiceType = (q: FormulaBuilder, vendor: string) => and(q.eq(T.invoices, I.type, "AP"), q.eq(T.invoices, I.vendorType, vendor), q.eq(T.invoices, I.cancelled, 0));
 const expenseInvoice = (q: FormulaBuilder) => invoiceType(q, "AP - Expenses (Non-Sales Tax)");
 const salesTaxInvoice = (q: FormulaBuilder) => invoiceType(q, "AP - Expenses (Sales Tax)");
-const paychexInvoice = (q: FormulaBuilder) => and(expenseInvoice(q), q.includes(T.invoices, I.vendors, "Paychex"),
-    q.eq(T.invoices, I.noVendorBill, 0), `${q.field(T.invoices, I.lines)}!=""`);
 const staffInvoice = (q: FormulaBuilder) => invoiceType(q, "AP - Staff");
 const prepaidInvoice = (q: FormulaBuilder) => and(invoiceType(q, "AP - Assets"), q.eq(T.invoices, I.prepaid, 1), `${q.field(T.invoices, I.accounts)}!=""`);
 const invoiceAccount = (q: FormulaBuilder, code: string) => q.includes(T.invoices, I.accounts, code);
+const paychexInvoice = (q: FormulaBuilder) => and(expenseInvoice(q), q.includes(T.invoices, I.vendors, "Paychex"),
+    q.eq(T.invoices, I.noVendorBill, 0), or(`${q.field(T.invoices, I.lines)}!=""`, ...PAYCHEX_ACCOUNTS.map(code => invoiceAccount(q, code))));
 const operatingAccounts = (q: FormulaBuilder) => or(...OPERATING_EXPENSE_ACCOUNTS.map(code => invoiceAccount(q, code)));
 const lineAccounts = (q: FormulaBuilder, codes: string[]) => and(or(...codes.map(code => q.includes(T.lines, L.accounts, code))), `LEN(${q.field(T.lines, L.amount)}&"")>0`);
 const fromInvoices = (filter: CategoryDefinition["filter"], linksFieldId: string = I.payments): CategoryDefinition["related"] => ({ tableId: T.invoices, filter, linksFieldId });
