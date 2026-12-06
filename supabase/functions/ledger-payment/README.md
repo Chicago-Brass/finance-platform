@@ -32,7 +32,7 @@ categories: [{
 }]
 ```
 
-Invoice packets use invoiceRecordId instead of paymentRecordId and eventType created or entry_requested.
+Invoice packets use invoiceRecordId instead of paymentRecordId and eventType created, entry_requested or paid.
 They default to FIN Invoices as source; an explicit source must identify that same invoice.
 No payment is fabricated. Their audit URL opens the invoice, while payment-triggered entries
 continue to open the triggering payment. No schema change or category-specific backend mapping
@@ -113,3 +113,6 @@ The test injects a mocked posting callback. It exercises authorization before pa
 transparent final-pair forwarding, posted/duplicate/no-op results, invalid input and database failures. It writes no
 live data. Deno checking and an authenticated no-post request verified the deployed runtime and
 database connection in the [2026-10-30 rollout](../../../docs/ledger-rollout-2026-10-30.md).
+
+Invoice-owned paid events support computed Fully Paid automation triggers, including EXP-02.
+They reuse the same generic writer and invoice audit source without a paymentRecordId.

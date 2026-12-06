@@ -24,10 +24,11 @@ replaying an older entry that contains notes can conflict with the new notes-fre
 | Invoice Entry - Create Entry | invoice-entry.js | Invoices.Create Entry checked | INV-01/03/04/06/07/08/10; INV-09 blocked |
 | Invoice Entry - Invoice Created | invoice-created.js | FIN Invoices record created | INV-05 blocked |
 | Expense - Invoice Created | expense-created.js | FIN Invoices record created | EXP-03 prepaid expense |
-| Expense - Invoice Create Entry | expense-entry.js | Invoices.Create Entry checked | EXP-01/05/06/07/09/11/12/13; only EXP-07 and EXP-09 currently post |
+| Expense - Invoice Full Paid | expense-paid.js | Computed Payment Invoice Status = Fully Paid | EXP-02 card expense |
+| Expense - Invoice Create Entry | expense-entry.js | Invoices.Create Entry checked | EXP-01/05/06/07/09/11/12/13; EXP-07, EXP-09, EXP-11, EXP-12 and EXP-13 currently post |
 
 The three payment automations and Invoice Created were observed ON on 4 November 2026.
-Expense - Invoice Create Entry is OFF, with one saved script action. Payment Sent has one script action. The former Invoice
+Expense - Invoice Create Entry was observed ON on 5 November 2026, with one saved script action. Payment Sent has one script action. The former Invoice
 Paid action was consolidated into that script. The separate Invoice Paid and legacy Payment
 Returned automations were moved to trash, as requested. AP returns are handled by Sent + Return
 Payment (AP); no standalone return event is implemented by the official chart.
@@ -59,7 +60,8 @@ notes do not add filters, amount formulas, sign changes or suspense routing.
   so a returned vendor payment does not also post an outgoing bank payment. Other categories,
   including invoice-owned categories, retain their existing filters.
 - Row 5 qualifies from raw Overpaid Amount > 0 and < 5; it posts Dr 007.002 / Cr 121.100.
-- Vendor refunds debit Fifth Third 112.100, following the chart's account column.
+- Vendor refunds debit Payments.Account to Pay/Receive and credit AP 211.100.
+  FIN Nickel 0747 resolves to ledger 112.300; Fifth Third/Fidelity retain 112.100/112.200.
 - Reconciliation uses discrepancy magnitude, Dr 007.002 / Cr payment bank. No AP/AR sign flip or
   undocumented $5 suspense threshold is applied.
 - Payments.Amount supplies the payment movement. Previously agreed invoice allocation uses Amount
@@ -133,12 +135,15 @@ Airtable record writes are added. No webhook occurs if a matching blocker throws
 
 Existing source/rule journal identity is preserved. Re-requesting an INV rule already
 posted under created can conflict on its event metadata; journals are not rewritten.
+Changing Override Invoice Date after posting does not update the saved Supabase journal.
+The sender reads Invoice Date once per run; changed-date retries conflict. The correction
+workflow is deferred and tracked in Category - Invoice Entry row 5's clarification.
 The focused check covers both scripts with mocked fetches and no live financial writes.
 
 ## Expense Create Entry - 4 November 2026
 
 Only the Create Entry group from the current Category - Expenses sheet is installed in this phase.
-The separate Fully Paid card-expense path remains deferred. Prepaid creation is now handled by expense-created.js.
+The separate Fully Paid card-expense path is now handled by expense-paid.js. Prepaid creation is handled by expense-created.js.
 All entries use Invoice Date, including chart dates marked PENDING. Existing payment and invoice
 creation sources were read from their browser editors and matched the local files without replacement.
 
@@ -149,9 +154,9 @@ creation sources were read from their browser editors and matched the local file
 | 7 / EXP-06 | Blocks: 241.600 payroll component/amount is undefined |
 | 8 / EXP-07 | Each matching 005.101/005.003/005.001 Line Amount debits its account and credits 241.100 |
 | 10 / EXP-09 | Each matching 005.201 Line Amount debits 005.201 and credits 241.300 |
-| 12 / EXP-11 | Blocks: the credited bank account is PENDING |
-| 13 / EXP-12 | Blocks: the chart's missing FIN 121.900 clarification remains unresolved |
-| 14 / EXP-13 | Blocks: the chart's missing FIN 011.001/011.002 clarification remains unresolved; a two-account invoice has no defined split |
+| 12 / EXP-11 | Full Invoice Amount debits 007.002 and credits the bank on linked payments: FIN 112.100 -> ledger 112.100; FIN 0747 -> ledger 112.300 |
+| 13 / EXP-12 | AP + invoice account 007.005: full Invoice Amount, Dr 007.005 / Cr 121.900 |
+| 14 / EXP-13 | AP non-sales-tax expense + one tax liability: full Invoice Amount, federal 011.001/242.100 or state 011.002/242.200; both liabilities fail |
 
 The eight CORE handlers own their filters. UTILS caches native invoice-line/account reads, batches
 linked IDs, calculates integer cents and posts one packet. HELPER formats logs only. Each qualifying
@@ -177,6 +182,7 @@ node airtable/check-invoice-settlement.cjs
 node airtable/check-invoice-created.cjs
 node airtable/check-expense-entry.cjs
 node airtable/check-expense-created.cjs
+node airtable/check-expense-paid.cjs
 ```
 
 The second check now exercises invoice categories inside payment-sent.js. It does not correspond
@@ -199,3 +205,71 @@ Six focused mocked behavior checks passed. Saved browser source was compared wit
 inputs, attached secret and ON state were verified. No live invoice or ledger test was created.
 The separate Invoice Entry row 6 AP-expense handler remains blocked on its freight source; it can also
 match a prepaid invoice but is outside this installation's scope.
+
+## Bank fees - 5 November 2026
+
+Expense row 12 / EXP-11 now reads Invoices.Linked Payments and each payment's Account to Pay/Receive
+on demand. Each payment must identify one supported bank, and all linked payments must use the same
+bank. It posts the full Invoice Amount once on Invoice Date, debit 007.002 and credit 112.100 for
+Fifth Third or 112.300 for FIN Nickel code 0747. Payment amounts do not allocate or multiply the fee;
+Sent is not an extra filter. Missing, unsupported or mixed banks fail before the webhook.
+
+The generic operating-expense placeholder skips a row 12 match so an otherwise valid AP expense
+bank-fee invoice can post. Other unresolved categories keep their existing fail-before-post behavior.
+The invoice remains the journal owner/audit source; linked payment IDs travel as structured refs.
+Nineteen focused native mocked checks passed. Saved source, unchanged inputs/secret and ON state
+were read back after publishing. No live invoice checkbox or posting test was run.
+
+## Bad-debt reserve and income-tax accrual - 5 November 2026
+
+Expense rows 13/14 use the existing Create Entry event, full Invoice Amount, Invoice Date and
+invoice-owned references. Row 13 / EXP-12 requires AP and linked account 007.005, then posts
+Dr 007.005 / Cr 121.900. It does not require a payment or create a payable leg.
+
+Row 14 / EXP-13 requires AP, AP - Expenses (Non-Sales Tax), and exactly one linked tax liability.
+Federal 242.100 posts Dr 011.001 / Cr 242.100; state 242.200 posts Dr 011.002 / Cr 242.200.
+An invoice with both liabilities fails before any posting rather than duplicating the full amount.
+All six accounts are present and postable in Supabase, and both rules exist. Fixed counterpart
+codes require no new FIN account records. The generic operating placeholder skips these specific
+matches; its unresolved account eligibility is otherwise unchanged.
+
+Twenty-four native mocked behavior checks passed across the expense sender. Saved source,
+existing inputs/secret, ON state and published state were read back. Chart clarifications are cleared,
+row 14's one-tax selection is explicit, and both Done? cells are Fully. No live invoice checkbox or
+journal posting was tested. Development is isolated on develop at finance-platform-expense, preserving
+the dashboard-controls checkout and its in-progress changes.
+
+## Vendor-refund selected bank - 6 November 2026
+
+Payment row 14 / PAY-13 keeps Sent + AP + AP - Credit + a supported bank selected. It now debits
+Payments.Account to Pay/Receive and credits 211.100, using ABS(Payments.Amount) and Payment Date.
+The existing component allocation, source refs and generic webhook sender are unchanged. Nickel
+0747 resolves to ledger 112.300 through the existing receiver alias; Fifth Third and Fidelity retain
+112.100 and 112.200. The prior fixed Fifth Third debit was removed for this category only.
+
+Fresh read-only refund records confirmed Fifth Third and Nickel. Three current snapshots replayed
+locally with exact bank, amount, date and category assertions. Native regression tests cover all
+three supported banks, ambiguous accounts and non-bank exclusion. No qualifying Fidelity refund
+sample was found, so its category coverage is mocked. No live Sent toggle, journal posting or
+historical journal repair was run. Changed retries of old posted refunds can conflict and need review.
+
+Payment cancellation/deletion is a separate unresolved system task. Chart clarifications on rows 7
+and 13 record it; cancellation/return code and existing cleanup automations were not changed here.
+
+## Card expense - Invoice Full Paid
+
+expense-paid.js owns Category - Expenses row 3 / EXP-02 in automation wflDvBP1auBa9c9PN.
+The primary trigger and CORE guard use computed Payment Invoice Status = Fully Paid, not manual
+Invoice Status (AP). AP invoices excluding AP - Product/AP - Credit qualify when a linked payment
+uses CC - Amex or CC - Visa. It posts full Invoice Amount once on Invoice Date, debit the single
+Linked Chart of Accounts, credit 231.100. Multiple debit accounts and missing records fail. The
+chart assumes full card settlement; no mixed-method allocation is added. No Sent condition is added.
+
+Inputs: invoiceRecordId from the FIN trigger, ledgerWebhookUrl. Secret: Dual Ledger Webhook Secret.
+The invoice-owned paid envelope keeps its event category set separate from created/entry_requested.
+No notes or Airtable record writes; related payment IDs are structured refs. Run
+node airtable/check-expense-paid.cjs. Local tests are not deployment or hosted-posting proof.
+
+The sender and receiver are published, and Invoice Full Paid is ON. Row 3 remains Partially in the
+chart because sampled FIN accounts 009.002 Travel and 009.006 Dues are missing from Supabase.
+Their creation or mapping is unresolved; no substitute account is inferred.

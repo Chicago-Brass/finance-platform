@@ -248,3 +248,88 @@ notes remain unchanged. Evidence: scripts/outputs/prepaid-expense-implementation
 
 The separate ON Invoice Entry created automation still has its unresolved row 6 freight-cost handler
 matching AP expense invoices. That independent handler was not changed by this prepaid installation.
+
+## Bank-fee invoice entry - 5 November 2026
+
+Expense | Invoice Create Entry (wfljsMLxiID5vnmsg, wac4oanK56ColQUF7) is ON with the published
+expense-entry.js. Row 12 / EXP-11 keeps Create Entry + AP + invoice account 007.002. It uses the full
+Invoice Amount and Invoice Date, Dr 007.002 / Cr the bank selected through Linked Payments ->
+Account to Pay/Receive. FIN 112.100 maps to ledger 112.100; FIN 0747 maps to ledger 112.300.
+All linked payments must identify the same supported bank; missing/mixed bank sources stop before
+posting. The amount is posted once, independently of the linked payment amounts or Sent flags.
+
+Row 2's generic placeholder skips a matched bank-fee category. No other category was implemented,
+and existing blockers still abort the complete invoice run. Existing native invoiceRecordId input,
+webhook URL and Dual Ledger Webhook Secret were retained. No receiver, schema or catalog change.
+
+Nineteen native mocked behavior checks passed, including both bank mappings, same-bank multiple
+payments, cents/no-op behavior, missing/ambiguous bank failures and existing category regressions.
+Chart row 12 retains its primary filters, mapping is updated, resolved clarification is cleared,
+and Done? is Fully. The final downloaded workbook is on Desktop. Evidence is in
+scripts/outputs/expense-bank-fees-implementation-2026-11-05/. No live financial test was triggered.
+
+## Reserve and tax invoice entries - 5 November 2026
+
+Expense | Invoice Create Entry (wfljsMLxiID5vnmsg, wac4oanK56ColQUF7) is ON with published
+expense-entry.js for rows 13/14. Row 13 / EXP-12 uses AP + account 007.005, Dr 007.005 / Cr 121.900.
+Row 14 / EXP-13 uses AP non-sales-tax expense + one tax liability: federal 011.001/242.100 or
+state 011.002/242.200. Each posts the full Invoice Amount once on Invoice Date, without payments.
+An invoice with both tax liabilities fails. The generic operating placeholder skips these specific
+matches. Other categories and blockers retain their prior behavior.
+
+Fresh read-only catalog checks confirmed all six ledger accounts are active/postable and EXP-12/13
+exist. FIN holds the filter accounts 007.005/242.100/242.200; missing fixed counterparts do not block
+number-based resolution. No account, schema or Edge Function changes were required.
+
+Twenty-four native mocked checks passed, including exact pairs/cents, no-payment behavior, source
+refs, date handling, wrong filters, invalid amounts, zero no-ops, both-tax rejection and earlier
+bank/payroll regressions. Saved source, unchanged inputs/shared secret and published ON state were
+verified after reload. Chart rows 13/14 mappings agree, clarifications are cleared, and Done? is Fully.
+No live record was toggled or hosted posting run. Evidence: scripts/outputs/expense-reserve-tax-implementation-2026-11-05/.
+Development and documentation are in the isolated develop worktree finance-platform-expense;
+the dashboard-controls checkout was not modified by this cohort.
+
+## Payment vendor-refund bank - 6 November 2026
+
+PAY-13 / Category - Payment row 14 now debits Payments.Account to Pay/Receive rather than fixed
+112.100, and credits 211.100. Sent/AP/AP - Credit/supported-bank filters, Payment Date, amount
+magnitude, source refs, allocation and webhook infrastructure are retained. The deployed Sent source
+was compared with local before replacement; saved/published source and ON state were checked after.
+
+Three fresh refund snapshots replayed locally: Tydix $806.30 and $170.18 to Fifth Third, Baldwin
+$533.39 to Nickel. The sender carries FIN 0747 and the existing receiver resolves it to 112.300.
+Fidelity is covered by mock regression; no qualifying real sample was returned. Existing payment
+checks and 48 settlement checks/17 historical fixture replays passed. No live financial test or
+historical journal update ran; changed-bank retries of previously posted entries require review.
+
+The chart's row-14 Debit/Mapping are updated and its fixed-bank clarification is cleared. Unresolved
+new payment cancellation/deletion-system notes were added to rows 7/13. No cancellation code,
+cleanup automation, record data, schema or Edge Function was changed in this task. Evidence:
+scripts/outputs/payment-refund-bank-fix-2026-11-06/. Local source remains in finance-platform-expense.
+
+## Card expense row 3 - 6 November 2026
+
+Expense row 3 / EXP-02 is installed in Invoice Full Paid (wflDvBP1auBa9c9PN), ON after a fresh
+reload. Native trigger and CORE use computed Payment Invoice Status = Fully Paid. Inputs are the
+native invoiceRecordId and ledgerWebhookUrl, with existing Dual Ledger Webhook Secret attached.
+Saved source matches airtable/expense-paid.js. AP excludes Product/Credit; a linked payment must
+use CC - Amex or CC - Visa. It posts full Invoice Amount once, on Invoice Date, debit the single
+invoice account and credit 231.100. It does not add a Sent or manual-status requirement.
+
+The generic receiver now accepts invoice eventType paid, separate from created/entry_requested.
+No migration or category-specific database function was added. Management API access returned 401;
+the signed-in dashboard was used. Published source was downloaded and compared exactly after
+correcting an initial editor append; all other receiver files were verified unchanged. An unauthenticated
+request reaches the authentication handler and returns 401. No hosted financial request was made.
+
+Nine native checks, nine HTTP-handler checks and 27 disposable-database integration tests pass.
+Six current card-invoice snapshots replayed offline, including Adobe 008.001. FIN 009.002 Travel
+and 009.006 Dues are absent from the hosted catalog; no substitute or new account was created.
+These remain the row's catalog clarification. No source invoices/payments were changed or retriggered.
+
+## Posted-date correction clarification - 6 November 2026
+
+Invoice Entry row 5 tracks a deferred correction question: changing Override Invoice Date after
+posting does not synchronize the existing Supabase journal. The active invoice-entry.js includes
+the same comment and footer note. This is a documentation-only change; filters, date field, payload,
+retry conflicts and posted-journal immutability are unchanged. No date correction workflow is added.

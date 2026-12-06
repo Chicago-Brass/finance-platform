@@ -118,6 +118,7 @@ async function main(invoiceRecordId) {
 
     printResults(data, results);
     if (!results.length) return results;
+    // Later Override Invoice Date edits do not update an existing Supabase journal.
     const entryDate = invoiceDate(data.invoice.getCellValue(INVOICE_FIELDS.date));
     if (!ledgerWebhookUrl) throw new Error("Map ledgerWebhookUrl to the deployed ledger-payment Edge Function URL.");
     const response = await postLedgerPayload({
@@ -255,6 +256,9 @@ DATA / NETWORK
   Send invoice-owned entry_requested event and INV rule codes; audit opens invoice.
   One authenticated POST, no retry. Existing journal source/rule identities remain;
   replaying an earlier created-event posting can conflict rather than duplicate it.
+DEFERRED CORRECTIONS
+  Editing Override Invoice Date after posting does not update the existing journal.
+  A changed-date retry conflicts; the posted-date correction workflow is deferred.
 LOCAL CHECK
   node airtable/check-invoice-created.cjs
 */

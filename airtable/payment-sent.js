@@ -144,7 +144,7 @@ async function handleVendorRefund(data, results) {
     if (data.invoiceType !== "AP" || data.vendorType !== "AP - Credit" || !data.paymentHasBankAccount) return;
 
     results.push({
-        postings: postingPairs({ number: "112.100" }, { number: "211.100" }, invoiceComponents(data, data.invoices)),
+        postings: postingPairs(paymentAccountSource(data), { number: "211.100" }, invoiceComponents(data, data.invoices)),
         category: "Vendor sends us a refund", tChartRow: 14,
         ...formatMatchDetails(data, [PAYMENT_FIELDS.sent, PAYMENT_FIELDS.type, PAYMENT_FIELDS.vendorType, PAYMENT_FIELDS.accounts]),
     });
@@ -853,7 +853,7 @@ LIMITS
   or shared interest with both principal types fail; interest alone cannot select a category.
   Multi-account invoice purpose splits are also blocked until explicitly defined.
   Row 5 follows Dr 007.002 / Cr 121.100; its threshold uses the raw Overpaid Amount.
-  Vendor refunds debit Fifth Third 112.100 as specified in the chart.
+  Vendor refunds debit the payment-selected bank and credit AP 211.100.
   Branch is payload data pending its future database column. No UI changes.
 LOCAL CHECK
   node airtable/check.cjs

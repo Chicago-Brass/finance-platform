@@ -36,6 +36,7 @@ node airtable/check-invoice-settlement.cjs
 node airtable/check-invoice-created.cjs
 node airtable/check-expense-entry.cjs
 node airtable/check-expense-created.cjs
+node airtable/check-expense-paid.cjs
 ```
 
 These run mocked native record reads and HTTP calls. They do not toggle Sent/Create Entry, mutate
@@ -75,3 +76,6 @@ from this long conversation as though they authorize a new financial test run.
 When test samples are authorized, search with filters and use Payment Date, not Created Time. Do not
 change old source data merely to obtain samples. Report missing/untested categories separately from
 implemented failures and expected Not yet implemented blockers.
+
+The invoice-paid/card-expense cohort has nine native mocked checks and one integration case within
+the 27 generic-writer tests, covering concurrent retries, event isolation and changed-payload conflicts.

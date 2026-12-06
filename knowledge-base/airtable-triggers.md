@@ -30,8 +30,9 @@ observations are in [current status](../docs/ledger-current-status.md).
 | [Payment Reconciled](https://airtable.com/app0Q1UMEdUeWl538/wflpe86TWSqVn68YP/wacUZxjsdXeCqgEGe?editorMode=configuration) | Payments.Reconciled checked | [payment-events.js](../airtable/payment-events.js), `eventType=reconciled` | PAY-26 |
 | [Invoice Entry - Create Entry](https://airtable.com/app0Q1UMEdUeWl538/wflGhhBFp5RFocKAC/wacOwcm9tAerUy2NA?editorMode=configuration) | Invoices.Create Entry checked | [invoice-entry.js](../airtable/invoice-entry.js) | INV-01/03/04/06/07/08/10; INV-09 blocked |
 | [Invoice Entry - Invoice Created](https://airtable.com/app0Q1UMEdUeWl538/wflau6oB4awz7O23T/wacuGxuK7B716rxgH?editorMode=configuration) | FIN Invoice record created | [invoice-created.js](../airtable/invoice-created.js) | Remaining outbound-freight handler INV-05, blocked |
+| [Expense - Invoice Full Paid](https://airtable.com/app0Q1UMEdUeWl538/wflDvBP1auBa9c9PN/waceuIg4lkutXpjmv?editorMode=configuration) | Computed Payment Invoice Status = Fully Paid | [expense-paid.js](../airtable/expense-paid.js) | EXP-02 card expense |
 | [Expense - Invoice Created](https://airtable.com/app0Q1UMEdUeWl538/wflkMzEKAzYbWQtMt) | FIN Invoice record created | [expense-created.js](../airtable/expense-created.js) | EXP-03 prepaid expense |
-| [Expense - Invoice Create Entry](https://airtable.com/app0Q1UMEdUeWl538/wfljsMLxiID5vnmsg/wac4oanK56ColQUF7?editorMode=configuration) | Invoices.Create Entry checked | [expense-entry.js](../airtable/expense-entry.js) | Eight handlers; EXP-07/09 post, others retain explicit blockers |
+| [Expense - Invoice Create Entry](https://airtable.com/app0Q1UMEdUeWl538/wfljsMLxiID5vnmsg/wac4oanK56ColQUF7?editorMode=configuration) | Invoices.Create Entry checked | [expense-entry.js](../airtable/expense-entry.js) | Eight handlers; EXP-07/09/11/12/13 post, EXP-01/05/06 remain blocked |
 
 The old [Invoice Paid](https://airtable.com/app0Q1UMEdUeWl538/wflzzE4XKigE5cg5G) automation was
 consolidated into Payment Sent and retired. The old
@@ -100,13 +101,43 @@ identity proof for an old/new invoice migration. Re-verify live field names/type
 | EXP-01 | Operating account eligibility list is PENDING |
 | EXP-05 | Missing 005.102 Tech Allowance ledger account |
 | EXP-06 | Payroll credit 241.600 source component/amount |
-| EXP-11 | Credited bank account is PENDING |
-| EXP-12, EXP-13 | Outstanding FIN account clarifications and undefined multi-account split |
-| Fully-paid card expense | Separate primary-event group is deferred; not the implemented Create Entry group |
+| EXP-13 with both tax liabilities | Rejects federal + state on one invoice; no split is defined |
+| Card-expense catalog coverage | Sampled FIN 009.002 Travel and 009.006 Dues accounts are absent from Supabase; no replacement account is inferred |
 | Overlapping chart rows | Broad inbound-freight AP Product filters can also match product receipt/deposit handlers; do not invent an extra filter to hide this risk |
+| Invoice date edits after posting | Override Invoice Date changes do not update existing Supabase journals; posted-date correction workflow is deferred in Invoice Entry row 5 |
 
 This list is a source-based handoff, not a new accounting approval. Resolved/new chart changes may
 require another code comparison. Do not silently implement anything that remains PENDING.
+
+## Expense mappings verified 5 November 2026
+
+- Row 12 / EXP-11: Invoice Amount on Invoice Date, Dr 007.002 / Cr the bank from Linked Payments ->
+  Account to Pay/Receive. FIN 112.100 maps to ledger 112.100; FIN 0747 maps to ledger 112.300.
+  Every linked payment must identify the same supported bank. The amount is posted once.
+- Row 13 / EXP-12: AP + invoice account 007.005, Invoice Amount on Invoice Date,
+  Dr 007.005 / Cr 121.900. No payment is required.
+- Row 14 / EXP-13: AP non-sales-tax expense + exactly one tax liability, Invoice Amount on Invoice
+  Date. Federal 242.100 -> Dr 011.001 / Cr 242.100; state 242.200 -> Dr 011.002 / Cr 242.200.
+  Both liabilities fail before POST. The fixed counterpart codes already exist in Supabase;
+  missing FIN counterparts do not require schema/account creation.
+
+The generic operating placeholder skips matched rows 12/13/14. It still blocks other AP expense
+invoices until its permitted accounts are defined. Other matching blockers continue to abort the
+invoice packet before posting. Source, native trigger, inputs, secret and ON/publication state were
+verified through the browser. Twenty-four mocked expense checks passed; no live financial test ran.
+Source work is isolated in the develop worktree at /Users/jeric/Documents/GitHub/finance-platform-expense.
+
+## Vendor refunds and cancellation follow-up - 6 November 2026
+
+Row 14 / PAY-13 debits the payment-selected bank and credits 211.100. Amount is the current payment
+magnitude and date is Payment Date. FIN 0747 -> ledger 112.300 remains an existing receiver alias;
+112.100 and 112.200 map directly. The chart Debit column/Field Mapping now agree with the sender.
+
+A new payment cancellation and payment deletion system remains unresolved, recorded in the chart
+clarifications for rows 7 and 13. In particular, the active AP cleanup can clear the payment's bank,
+date and Master Invoice Table before the ledger sender has read its context. This phase changes
+neither cancellation/return posting nor cleanup/deletion behavior. Existing posted refunds were not
+rewritten. Retrying a previously posted refund under a different bank conflicts and needs review.
 
 ## Workbook note conventions
 
@@ -122,3 +153,12 @@ Do not change other workbook columns when only Actual Trigger/mapping/clarificat
 
 See [airtable/README.md](../airtable/README.md) and the [webhook contract](../docs/ledger-webhook-contract.md)
 for detailed allocations, amount sources and implementation limits.
+
+## Card expense row 3 - 6 November 2026
+
+Row 3 uses computed Payment Invoice Status = Fully Paid, matching the existing status filters in
+PAY-10/11/27. Manual Invoice Status (AP) is not read. The dedicated invoice sender posts EXP-02
+as invoice eventType paid, full Invoice Amount / Invoice Date, Dr invoice-linked account / Cr231.100.
+It requires exactly one debit account; no expense-Type restriction is added to the chart's mapping.
+The native event and linked method filters are separate from Sent. Related payment IDs travel in
+refs; the invoice remains the owner and audit target. Missing catalog accounts stay explicit errors.

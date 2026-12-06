@@ -708,9 +708,20 @@ async function main() {
     assert.deepEqual(rows(await h.main("payment")), [13], "Returned vendor payments cannot also post the outgoing bank-payment category");
     assert.deepEqual(h.calls[0].body.categories.map(c => c.ruleCode), ["PAY-12"]);
     assert.deepEqual(pairs(h), [["112.100", "211.100", "100.00"]], "A return restores bank and AP without an offsetting outgoing entry");
-    h = await harness("sent"); h.payment({ [P.vendorType]: select("AP - Credit"), [P.vendorTypesAP]: ["AP - Credit"], [P.amount]: -100 });
-    h.invoice("invoice", { [I.amountToPay]: -100 }); h.bank("bank", "0747"); await h.main("payment");
-    assert.deepEqual(pairs(h), [["112.100", "211.100", "100.00"]], "Row 14 debits the chart's Fifth Third account even when its filter allows Nickel");
+    for (const bankNumber of ["112.100", "0747", "112.200"]) {
+        h = await harness("sent"); h.payment({ [P.vendorType]: select("AP - Credit"), [P.vendorTypesAP]: ["AP - Credit"], [P.amount]: -100 });
+        h.invoice("invoice", { [I.amountToPay]: -100 }); h.bank("bank", bankNumber);
+        assert.deepEqual(rows(await h.main("payment")), [14]);
+        assert.deepEqual(pairs(h), [[bankNumber, "211.100", "100.00"]], "Row 14 debits the bank selected on the payment");
+        assert.equal(postings(h)[0].debitAccount.recordId, "bank");
+        assert.equal(h.calls[0].body.entryDate, "2026-10-29");
+    }
+    h = await harness("sent"); h.payment({ [P.vendorType]: select("AP - Credit"), [P.vendorTypesAP]: ["AP - Credit"], [P.accounts]: [link("bank"), link("otherBank")] });
+    h.invoice(); h.bank(); h.bank("otherBank", "0747");
+    await assert.rejects(h.main("payment"), /one payment account/); assert.equal(h.calls.length, 0);
+    h = await harness("sent"); h.payment({ [P.vendorType]: select("AP - Credit"), [P.vendorTypesAP]: ["AP - Credit"] });
+    h.invoice(); h.bank("bank", "231.100");
+    assert.deepEqual(rows(await h.main("payment")), [], "Non-bank accounts do not qualify for row 14");
 
     for (const [vendorType, account, sheetRow] of [["AP - Staff", "005.101", 16], ["AR - Non-Product", "122.100", 24]]) {
         h = await harness("sent"); const ar = vendorType.startsWith("AR");

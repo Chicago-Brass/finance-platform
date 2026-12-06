@@ -61,6 +61,35 @@ test("invoice-created event posts and deduplicates without a payment", async () 
   await failure(missingInvoice, "22023");
 });
 
+test("invoice-paid card expense is isolated from creation and Create Entry, with exact replay protection", async () => {
+  const invoiceRecordId = "recCardExpenseInvoice";
+  const value = { invoiceRecordId, eventType: "paid", entryDate: "2026-10-29", categories: [
+    { ruleCode: "EXP-02", transactionType: "Company credit-card purchase with NO vendor bill", postings: [posting("008.001", "231.100", "126.50", { invoiceRecordId })] },
+  ] };
+  for (const [eventType, ruleCode, debit] of [["created", "EXP-03", "135.000"], ["entry_requested", "EXP-01", "008.001"]]) {
+    await postPayment(sql, { ...copy(value), eventType, categories: [
+      { ruleCode, transactionType: "Separate invoice event", postings: [posting(debit, "211.100", "126.50")] },
+    ] });
+  }
+  const results = await Promise.all([postPayment(sql, value), postPayment(sql, copy(value))]);
+  assert.equal(results.reduce((sum, result) => sum + result.postedCount, 0), 1);
+  assert.equal(results.reduce((sum, result) => sum + result.duplicateCount, 0), 1);
+  const journals = await entries(invoiceRecordId);
+  assert.equal(journals.length, 3);
+  const journal = journals.find(entry => entry.rule_code === "EXP-02");
+  assert.equal(journal.source_event_type, "paid");
+  assert.ok(journal.audit_link.endsWith(`/${invoiceRecordId}`));
+  const stored = (await lines(invoiceRecordId)).filter(line => line.entry_id === journal.id);
+  assert.deepEqual(stored.map(line => [line.account_code, line.debit, line.credit]), [["008.001", "126.50", "0.00"], ["231.100", "0.00", "126.50"]]);
+  const changed = copy(value); changed.categories[0].postings[0].amount = "127.00";
+  await failure(changed, "23505");
+  const missingInvoice = copy(value); delete missingInvoice.invoiceRecordId;
+  await assert.rejects(postPayment(sql, missingInvoice), /invoiceRecordId is required/);
+  assert.equal((await entries(invoiceRecordId)).length, 3);
+  const fakePayment = copy(value); fakePayment.paymentRecordId = "recFakePayment";
+  await failure(fakePayment, "22023");
+});
+
 test("all other resolved Invoice Entry pairs use the same generic writer", async () => {
   for (const [rule, debit, credit] of [
     ["INV-06", "212.100", "211.100"], ["INV-07", "143.300", "211.100"],

@@ -27,7 +27,7 @@ export interface LedgerPaymentEvent {
   paymentRecordId?: string;
   invoiceRecordId?: string;
   source?: LedgerSource;
-  eventType: "sent" | "cancelled" | "returned" | "reconciled" | "created" | "entry_requested";
+  eventType: "sent" | "cancelled" | "returned" | "reconciled" | "created" | "entry_requested" | "paid";
   entryDate: string;
   paymentName?: string;
   referenceNumber?: string;
@@ -94,7 +94,7 @@ const LINE_COLUMNS = ["entry_id", "line_no", "account_code", "offset_account_cod
 export async function postPayment(sql: Sql, event: LedgerPaymentEvent): Promise<PostingResult> {
   const paymentId = optionalText(event.paymentRecordId);
   const invoiceId = optionalText(event.invoiceRecordId);
-  const invoiceEvent = event.eventType === "created" || event.eventType === "entry_requested";
+  const invoiceEvent = ["created", "entry_requested", "paid"].includes(event.eventType);
   if (invoiceEvent) {
     if (!invoiceId) throw new PostingError("invoiceRecordId is required for an invoice event.");
     if (paymentId) throw new PostingError("An invoice event must not supply paymentRecordId.");
@@ -103,7 +103,7 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent): Promise<
     if (invoiceId) throw new PostingError("Use source for a payment-triggered invoice packet; invoiceRecordId is reserved for invoice events.");
   }
   validateDate(event.entryDate);
-  if (!["sent", "cancelled", "returned", "reconciled", "created", "entry_requested"].includes(event.eventType)) throw new PostingError("Unsupported ledger event type.");
+  if (!["sent", "cancelled", "returned", "reconciled", "created", "entry_requested", "paid"].includes(event.eventType)) throw new PostingError("Unsupported ledger event type.");
   if (!Array.isArray(event.categories)) throw new PostingError("categories must be an array.");
   const source = resolveSource(event, invoiceEvent ? invoiceId! : paymentId!, invoiceEvent);
   const auditLink = `${FIN_URL}/${invoiceEvent ? INVOICE_TABLE : PAYMENT_TABLE}/${invoiceEvent ? invoiceId : paymentId}`;

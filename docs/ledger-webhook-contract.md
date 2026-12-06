@@ -20,6 +20,7 @@ event's amount, and there is no reversal, deletion or posted-entry edit.
 | airtable/payment-events.js | Cancel Payment (PAY-06/PAY-12) and Reconciled (PAY-26), with a fixed eventType input per automation |
 | airtable/invoice-entry.js | Invoices.Create Entry checked; INV-01/03/04/06/07/08/10; INV-09 remains blocked |
 | airtable/invoice-created.js | FIN Invoices created; INV-05 remains blocked |
+| airtable/expense-paid.js | Computed Invoices.Payment Invoice Status = Fully Paid; EXP-02 card expense, invoice-owned paid event |
 | airtable/expense-entry.js | Invoices.Create Entry checked; EXP-07/09 post; EXP-01/05/06/11/12/13 remain explicitly blocked |
 
 There are three active payment automations, each with one script action: Payment Sent, Payment Cancelled
@@ -55,9 +56,9 @@ No HTTP request is made for zero category matches. There is no automatic retry.
 ```
 
 Payment events require paymentRecordId, eventType, entryDate and categories. Supported payment eventType
-values are sent, cancelled, returned and reconciled. Invoice events use eventType created or entry_requested
+values are sent, cancelled, returned and reconciled. Invoice events use eventType created, entry_requested or paid
 and require invoiceRecordId instead of paymentRecordId; supplying both is rejected. entry_requested is
-the Create Entry checkbox event, separate from record creation. Each category has a distinct existing ruleCode,
+the Create Entry checkbox event, separate from record creation. paid is the computed Fully Paid invoice event. Each category has a distinct existing ruleCode,
 a nonempty free-text transactionType and a postings array. Rule codes establish catalog identity;
 they do not select accounts or amounts. The receiver supports optional category notes on the
 journal header, but the Airtable senders do not send notes.
@@ -100,6 +101,14 @@ EXP rule codes. Its source must match invoiceRecordId, its audit URL opens that 
 financial date is Invoice Date. It carries each qualifying Line Amount and source-line ID. created
 and entry_requested maintain separate event category sets, while source/rule identity still prevents
 duplicate journals. A blocked expense category prevents the sender from posting any prepared category.
+
+Expense row 3 / EXP-02 uses an invoice-owned paid event. FIN Payment Invoice Status = Fully Paid
+is its native trigger. AP invoices other than Product/Credit qualify when a linked payment uses
+CC - Amex or CC - Visa. The sender posts full Invoice Amount on Invoice Date, debit the single
+Linked Chart of Accounts and credit 231.100. It sends related payment IDs as structured context,
+without inventing a trigger payment. paid has a separate category set from created/entry_requested;
+source/rule identity and changed-payload conflicts remain unchanged. The mapping assumes full card
+settlement, not a partial card/bank allocation. Multiple debit accounts fail before posting.
 
 Omitted source means FIN Payments table tblR61NG9i0giid28, with record identity paymentRecordId.
 Optional source may explicitly select that same payment or a FIN Invoice in tbldQXuqNEp8G5pfs:
