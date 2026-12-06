@@ -1,14 +1,21 @@
 # FIN ledger webhook contract
 
-Current Payment routing is documented in [the Payment category matrix](ledger-payment-category-matrix.md).
-It uses source-owned `ledger-daily` handlers. The older native Payment posting senders are OFF;
-their descriptions below are historical and must not be used as current category definitions.
+Current rules and scheduled posting are documented in the
+[daily worker guide](../supabase/functions/ledger-daily/README.md). Airtable owns source records,
+the amount flag and explicit reversal triggers. The worker runs ordinary category calculations
+and sends signed account pairs to the shared writer. The amount-adjustment phase compares each
+rule's current groups with its effective posted groups and publishes only the difference. See
+the [amount-change workflow](../knowledge-base/airtable-triggers.md#ledger-amount-changes).
+
+The older native Payment posting senders are disabled. The sender descriptions below record
+their former routing. See the [Payment category matrix](ledger-payment-category-matrix.md)
+for current payment rule ownership.
 
 The daily, posting and reversal endpoints route authenticated requests to their database's Oregon
 region before processing. Existing URLs and secrets remain valid. Callers can send
 `x-region: us-west-2` to avoid the forwarding hop; request bodies and duplicate protections are unchanged.
 
-## Responsibilities
+## Earlier native sender responsibilities
 
 Airtable qualifies categories, calculates component amounts and allocations, selects final debit
 and credit accounts, and sends complete source packets. The Edge Function authenticates, validates

@@ -9,6 +9,7 @@ import { paymentWorkerFields, POSTING_FIELDS, invoiceWorkerFields, expenseWorker
 import type { CategoryDefinition } from "../types.ts";
 import type { LedgerPaymentEvent } from "../../ledger-payment/ledger.ts";
 import type { readCustomerBalance } from "../../_shared/customer-credit.ts";
+import type { readLoanOpening } from "../../_shared/loan-record.ts";
 import { expectedPaymentRecordType } from "../rules/common.ts";
 
 const PAYMENT_VENDOR_TYPE = "fldJlmVZzUf5tuz0m";
@@ -22,8 +23,8 @@ export function accountingDate(value: unknown): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-export function createCategoryEvaluator(client: AirtableClient, readRemainingDeposit?: (invoiceRecordId: string, depositCents: number) => Promise<number>, customerBalance?: ReturnType<typeof readCustomerBalance>) {
-  const modules = { payments: paymentCategories(client, customerBalance), "invoice-entry": invoiceCategories(client, readRemainingDeposit, customerBalance),
+export function createCategoryEvaluator(client: AirtableClient, customerBalance?: ReturnType<typeof readCustomerBalance>, loanOpening?: ReturnType<typeof readLoanOpening>) {
+  const modules = { payments: paymentCategories(client, customerBalance, loanOpening), "invoice-entry": invoiceCategories(client, customerBalance),
     expenses: currentExpenseCategories(client), manual: manualCategories(client) };
   return async (category: CategoryDefinition, source: AirtableRecord, repost = false): Promise<LedgerPaymentEvent | null> => {
     if (category.module !== "manual" && await hasManualInvoice(client, category, source)) return null;
@@ -55,9 +56,9 @@ async function evaluateSourceCategory(modules: any, category: CategoryDefinition
     return {
       [identity]: source.id,
       ...(data.customerSettlement ? { customerSettlement: data.customerSettlement } : {}),
-      ...(category.tableId === invoiceWorkerFields.TABLES.shipping ? { depositInvoiceAmountCents: data.depositInvoiceAmountCents } : {}),
       ...(category.tableId === tables.payments ? { paymentName: source.name, vendorType: source.text(PAYMENT_VENDOR_TYPE) } : {}),
       eventType: category.eventType, entryDate: accountingDate(data.entryDate),
+      ...(data.sourceDate ? { sourceDate: accountingDate(data.sourceDate) } : {}),
       source: { tableId: category.tableId, recordId: source.id, recordName: source.name },
       referenceNumber: category.tableId === tables.payments ? source.text(expenseWorkerFields.PAYMENT_FIELDS.reference) : source.id,
       categories: matches.map((result:any) => ({ ruleCode: result.ruleCode ?? category.code, entryKey: result.entryKey,

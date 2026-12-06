@@ -1,5 +1,38 @@
 # Release verification
 
+## 4 December 2026 ledger amount adjustments
+
+The four Finance Edge Functions were deployed from one verified source bundle. Each function
+was downloaded from production and develop and its runtime modules compared with the release.
+
+| Function | Production version | Hosted develop version |
+| --- | ---: | ---: |
+| ledger-daily | 119 | 196 |
+| ledger-payment | 61 | 129 |
+| ledger-periods | 41 | 110 |
+| ledger-reversal | 29 | 97 |
+
+Production retains the 11 PM America/Chicago dispatcher and the native Airtable reversal
+endpoints. Develop has no cron. The seven Airtable amount formulas were read back, including
+zero detection. The worker validates the amount returned by the snapshot update before clearing
+pending writeback. Rule progress records successful evaluation for each matched rule, while
+the journal itself identifies which rule and entry key produced a difference.
+
+The independently reviewed hosted matrix passed 291 lifecycle cases using the release source,
+mocked Airtable and real rollback-only database transactions. Cases covered first posting,
+exact journal ownership in split payments, repeated changes, writeback recovery, date and branch
+review, cleared cash, explicit reversal and repost. A separate 203-case contract pass covered the
+enabled rule catalog, including review outcomes and guidance-only codes. All 307 local automation
+tests and Edge type checks passed. Temporary QA functions were removed. Both environments were
+checked for leftover fixture journals, cancellation rows, posting requests and reconciliations.
+
+Read-only production previews returned the expected ordinary product payment. Two historical
+product payments include negative vendor credits directly on the payment. The bill-only rule
+returned the gross bills for those payments while the existing journals and new snapshots
+retained the net cash. Continue to reconcile those historical credit applications through the
+existing manual process. Production previews made no database or Airtable writes. An actual
+production amount correction remains to be observed.
+
 ## 18 November 2026
 
 The Progress and Period Management release was merged through

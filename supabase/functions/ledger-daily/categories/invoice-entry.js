@@ -1,5 +1,5 @@
 // Invoice Entry categories. The source owns its journal links; the generic writer records final account pairs.
-import { combinedInvoiceBranches } from "./invoice-branch.ts";
+import { combinedInvoiceBranches, invoiceBranches } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, CARD_REBATE_INCOME, invoiceWorkerFields as fields } from "../definitions.ts";
 import { OPERATING_EXPENSE_ACCOUNT_MAPPING } from "../rules/expense-accounts.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
@@ -10,8 +10,10 @@ const FIXED_ASSET_ACCOUNTS = new Map([
     ["recMMetXo1rbkC23L", "151.100"], // Automobiles
 ]);
 
-export function createCategories(client, readRemainingDeposit, customerBalance) {
+export function createCategories(client, customerBalance) {
     const { TABLES: T, INVOICE_FIELDS: I, PAYMENT_FIELDS: P, SHIPPING_FIELDS: S, MTA_FIELDS: M, ACCOUNT_FIELDS: A } = fields;
+
+    const shipmentHistories = new Map();
 
     // ==================== CORE ====================
 
@@ -36,28 +38,113 @@ export function createCategories(client, readRemainingDeposit, customerBalance) 
         const deposits = invoices.filter(isDeposit);
         if (!deposits.length) return;
         if (deposits.length !== 1) throw new Error("Transaction must identify exactly one deposit invoice; multiple deposit allocation is not defined.");
-        const mtas = await client.readRecords(T.mtas, mtaIds, Object.values(M));
-        const units = mtas.reduce((sum, mta) => checkedTotal(sum, moneyUnits(mta.value(M.amount), 4, "MTAs.Extended Sell Price")), 0);
-        const cents = Math.sign(units) * Math.round(Math.abs(units) / 100);
-        if (!cents) return;
-        const depositCents = Math.max(0, moneyUnits(deposits[0].value(I.amount), 2, "Deposit Invoice Amount"));
-        if (!readRemainingDeposit) throw new Error("Deposit release reader is not configured.");
-        const remaining = await readRemainingDeposit(deposits[0].id, depositCents);
-        data.depositInvoiceAmountCents = depositCents;
-        if (!Number.isSafeInteger(remaining)) throw new Error("Posted deposit balance exceeds safe money precision.");
-        const amount = cents < 0 ? cents : Math.min(cents, Math.max(0, remaining));
+        const deposit = deposits[0];
+        const depositCents = moneyUnits(deposit.value(I.amount), 2, "Deposit Invoice Amount");
+        if (depositCents < 0) throw new Error("Deposit invoice amount must be nonnegative.");
+        const owner = firstCustomerInvoice(invoices);
+        const freight = owner?.id === deposit.id ? freightCents(deposit, depositCents) : 0;
+        const history = await shipmentHistory(transaction);
+        const index = history.findIndex(shipment => shipment.id === data.record.id);
+        if (index < 0) throw new Error("Current shipment is missing from the linked transaction history.");
+        const releases = history.slice(0, index + 1);
+        const itemIds = releases.flatMap(shipment => shipment.mtaIds);
+        if (new Set(itemIds).size !== itemIds.length) throw new Error("An item appears on multiple shipments of the same transaction.");
+        const items = new Map((await client.readRecords(T.mtas, itemIds, Object.values(M))).map(item => [item.id, item]));
+        function shipmentValue(shipment) {
+            const mtas = shipment.mtaIds;
+            if (!mtas.length) throw new Error("A shipped record in this transaction has no items.");
+            return Math.round(mtas.reduce((total, id) => {
+                const item = items.get(id);
+                if (!ids(item, M.transactions).includes(transaction.id)) throw new Error("A shipped item links to a different transaction.");
+                const units = moneyUnits(item.value(M.amount), 4, "MTAs.Extended Sell Price");
+                if (units < 0) throw new Error("Negative shipped item value requires review before deposit release.");
+                return checkedTotal(total, units);
+            }, 0) / 100);
+        }
+        const shippedBefore = releases.slice(0, -1).map(shipmentValue).reduce(checkedTotal, 0);
+        const shippedCents = shipmentValue(history[index]);
+        const shippedThrough = checkedTotal(shippedBefore, shippedCents);
+        const release = Math.min(depositCents, shippedThrough) - Math.min(depositCents, shippedBefore);
+        if (!release) return;
+        const freightRelease = Math.min(freight, shippedThrough) - Math.min(freight, shippedBefore);
+        const mtas = mtaIds.map(id => items.get(id));
         const branches = mtas.map(mta => mta.value(M.branch) || []);
-        const context = { ...invoiceContext(data, deposits), sourceRecordIds: mtas.map(mta => mta.id).sort(),
+        const context = { ...invoiceContext(data, deposits), sourceRecordIds: mtaIds.slice().sort(),
             transactionRecordIds: transactionIds,
             stateRecordIds: [...new Set(mtas.flatMap(mta => ids(mta, M.states)))].sort(),
             branch: branches.some(values => !values.length) ? [] : [...new Set(branches.flat().map(value => value.name))] };
-        addResult(results, "Shipment Against Customer Deposit", "221.100", "004.001", amount, context);
-        // Retain the uncapped valuation so a changed source conflicts even after a capped posting.
-        if (amount) results[results.length - 1].entryKey = JSON.stringify([deposits[0].id, cents]);
+        addRevenueSplit(results, "Shipment Against Customer Deposit", "221.100", release, freightRelease, context, deposit);
+        results.at(-1).entryKey = JSON.stringify([deposit.id, shippedCents, "airtable-history"]);
+    }
+    async function shipmentHistory(transaction) {
+        const cached = shipmentHistories.get(transaction.id);
+        if (cached) return cached;
+        // Airtable filters linked fields by their display value; confirm the actual link IDs below.
+        const label = transaction.name;
+        if (!/^\d+$/.test(label)) throw new Error("A transaction needs its numeric Transaction ID to find shipment history.");
+        const link = client.field(T.shipping, S.transactions);
+        const formula = `AND(${client.field(T.shipping, S.shipped)},${client.field(T.shipping, S.date)},FIND(${JSON.stringify("," + label + ",")},"," & ARRAYJOIN(${link},",") & ",")>0)`;
+        const history = [];
+        let offset = null;
+        do {
+            const page = await client.queryRecords(T.shipping, formula, Object.values(S), offset);
+            for (const row of page.records) {
+                const references = ids(row, S.transactions);
+                if (!references.includes(transaction.id)) continue;
+                if (references.length !== 1) throw new Error("A shipment in this history links multiple transactions.");
+                const shipOutTime = Date.parse(row.text(S.date));
+                if (!Number.isFinite(shipOutTime)) throw new Error("A shipment in this history has an invalid Ship Out Date.");
+                // The runner evicts processed records from the Airtable client cache.
+                history.push({ id: row.id, createdTime: row.createdTime, shipOutTime, mtaIds: ids(row, S.mtas) });
+            }
+            offset = page.offset;
+        } while (offset);
+        history.sort((a, b) => a.shipOutTime - b.shipOutTime || recordOrder(a, b));
+        shipmentHistories.set(transaction.id, history);
+        return history;
     }
     async function handleBalanceInvoice(data, results) {
         if (!isBalance(data.invoice)) return;
-        await addInvoice(results, data, "Full or Balance Invoice Created", "121.100", "004.001");
+        const invoice = data.invoice;
+        const category = "Full or Balance Invoice Created";
+        const gross = moneyUnits(invoice.value(I.amount), 2, "Invoice Amount");
+        const context = invoiceContext(data, [invoice]);
+        if (invoice.text(I.kind) !== "Full Invoice" || !invoice.value(I.freight)) {
+            addResult(results, category, "121.100", "004.001", gross, context);
+            return;
+        }
+        const transactionIds = ids(invoice, I.transactions);
+        if (transactionIds.length !== 1) throw new Error("A full invoice with freight must link exactly one transaction.");
+        const transaction = await client.readRecord(T.transactions, transactionIds[0], Object.values(fields.TRANSACTION_FIELDS));
+        if (!transaction) throw new Error("Freight transaction is missing.");
+        const invoiceIds = ids(transaction, fields.TRANSACTION_FIELDS.invoices);
+        if (!invoiceIds.includes(invoice.id)) throw new Error("Transaction does not link this full invoice.");
+        const invoices = await client.readRecords(T.invoices, invoiceIds, Object.values(I));
+        const freight = firstCustomerInvoice(invoices)?.id === invoice.id ? freightCents(invoice, gross) : 0;
+        addRevenueSplit(results, category, "121.100", gross, freight, context, invoice);
+    }
+    function recordOrder(a, b) {
+        return (a.createdTime ?? "").localeCompare(b.createdTime ?? "") || a.id.localeCompare(b.id);
+    }
+    function firstCustomerInvoice(invoices) {
+        return invoices.filter(invoice => (isDeposit(invoice) || (isBalance(invoice) && invoice.text(I.kind) === "Full Invoice"))
+            && /^\d{4}-\d{2}-\d{2}/.test(invoice.text(I.date)))
+            .sort((a, b) => a.text(I.date).localeCompare(b.text(I.date)) || recordOrder(a, b))[0];
+    }
+    function freightCents(invoice, cap) {
+        const freight = moneyUnits(invoice.value(I.freight) ?? 0, 2, "Total Freight (from Transaction)");
+        if (freight < 0 || freight > cap) throw new Error("Client freight must be nonnegative and fit on the first customer invoice.");
+        return freight;
+    }
+    function addRevenueSplit(results, category, debit, total, freight, context, invoice) {
+        const pairs = [];
+        if (freight) {
+            const branch = [...new Set((invoice.value(I.securingBranch) ?? []).map(value => value?.name ?? value).filter(Boolean))];
+            if (branch.length > 1) throw new Error("Client freight has conflicting Securing Branch values on the linked transaction.");
+            addResult(pairs, category, debit, "004.003", freight, { ...context, creditBranch: branch });
+        }
+        addResult(pairs, category, debit, "004.001", total - freight, context);
+        if (pairs.length) results.push({ category, postings: pairs.flatMap(pair => pair.postings) });
     }
     async function handleBalancePayment(data, results, overpaymentOnly) {
         if (!sent(data)) return;
@@ -106,8 +193,8 @@ export function createCategories(client, readRemainingDeposit, customerBalance) 
         if (overpaymentOnly && !customerCredit) return;
         if (excess && invoices.length>1) {
             const clients = invoices.map(invoice=>ids(invoice,I.clients));
-            if (clients.some(linked=>linked.length!==1 || linked[0]!==clients[0][0]) || combinedInvoiceBranches(invoices).length!==1)
-                throw new Error("An excess across several invoices requires one verified customer and branch.");
+            if (clients.some(linked=>linked.length!==1 || linked[0]!==clients[0][0]) || new Set(invoices.flatMap(invoiceBranches)).size>1)
+                throw new Error("An excess across several invoices requires one verified customer and no conflicting known branches.");
         }
         const bank=await singleAccount(data.payment,P.accounts,"Receipt");
         const arPostings=[];

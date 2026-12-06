@@ -30,31 +30,28 @@ The script reads only the checkbox and manual date. If Reverse Date is blank, it
 America/Chicago calendar date before the webhook. An existing date stays unchanged, including
 after failure. The request contains source identity and date only. Supabase owns journal lookup
 and metadata writeback; the native script does not read or rewrite cached journal IDs.
-Do not require populated Ledger Journal IDs in the trigger: historical journals are found by
-source identity. There is no automatic native retry; rerun the same source/date after failure.
+Historical journals are found by source identity even when Airtable has no ledger references.
+Following a native failure, retry with the original source and date.
 
 ## Airtable fields and posting metadata
 
-Each of the six source tables has these fields:
+The native automations use the owning record's fields:
 
 | Field | Type | Ownership |
 | --- | --- | --- |
-| Ledger Postings | Long text | Supabase writes JSON objects `{rule,key,datetime,id}` |
-| Ledger Journal IDs | Long text | Supabase writes the complete original journal UUID array |
-| Reversal Journal IDs | Long text | Supabase writes the posted reversal UUID array |
+| Ledger References | Long text | Supabase writes posting keys and journal links by environment. Reversal entries link to the reversed journal. |
 | Reverse Ledger | Checkbox | User requests reversal |
 | Reverse Date | Manual date, no time | User date; native script stamps it once when blank |
 
 Exact field IDs live in the native script's `SOURCE_FIELDS` and
 [`_shared/ledger-links.ts`](../supabase/functions/_shared/ledger-links.ts) `LINK_FIELDS` maps.
-Each posting object's `rule` is the category code, `key` is its account component (empty for
-a whole-category journal), `datetime` is the actual UTC posting timestamp, and `id` is the journal
-UUID. Original objects remain after reversal, so their categories stay marked as posted.
+Each posting key identifies the rule and its journal group. Original and adjustment entries
+remain in the references after reversal. Supabase resolves the current posting cycle by source
+identity. An explicit source-wide reversal reverses the originals and their active adjustments.
 
-Posting and reversal receivers synchronize all three metadata fields from actual Supabase
-journals under the shared source lock, then independently read back the exact Airtable record.
-They require server-only `AIRTABLE_PAT`. These fields are caches; Supabase identity and
-duplicate/reversal guards remain authoritative.
+Posting and reversal receivers synchronize the owning record's references from actual
+Supabase journals under the shared source lock, then independently read back Airtable.
+They require server-only `AIRTABLE_PAT`. Supabase identity and duplicate/reversal guards are authoritative.
 
 ## Dedicated endpoint
 
@@ -116,7 +113,9 @@ posted reversal reviews are backfilled when the cancellation migration is applie
 On 12 November 2026, `ledger-payment` v20, `ledger-reversal` v8, `ledger-periods` v3 and
 `ledger-daily` v12 were published. The period endpoint retains JWT verification and the
 `can_manage_periods` permission check. All 42 downloaded runtime modules matched local source.
-The daily worker remains unscheduled; publication does not replace native posting triggers.
+That check predates production scheduling. See [environments](../knowledge-base/environments.md)
+for the current dispatcher and [amount changes](../knowledge-base/airtable-triggers.md#ledger-amount-changes)
+for the adjustment phase.
 
 Each native reversal automation was reloaded and verified ON with its own table/checkbox,
 fixed table input, dynamic trigger record ID and shared secret. All five complete saved scripts

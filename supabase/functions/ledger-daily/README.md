@@ -22,14 +22,11 @@ retried. Retry the same payload and run key, as with other uncertain webhook res
 
 ## Current category controls
 
-Expense and Invoice Entry enable their fully implemented rules: 22 Expense and eight Invoice
-Entry. Two working partials and five red deferred rules are disabled. Three black rules are
-excluded from the registry. Five replaced Invoice Entry rules are also removed from discovery.
-Unreferenced obsolete/black catalog rows are deleted; referenced historical rules are retained
-inactive/disabled so their journals and reversals remain valid.
-
-Sixteen fully implemented Payment rules are enabled. Two blocked loan categories remain disabled. Payment black rows 20-33 are excluded. See
-[Payment mappings](../../../docs/ledger-payment-category-matrix.md). Other rules remain disabled.
+The deployed catalog determines enabled Expense, Invoice Entry, Payment and manual rules.
+Compare enabled catalog codes with the runtime registry when verifying a release. OTH guidance
+and retired definitions have no automatic evaluator. See the
+[payment mappings](../../../docs/ledger-payment-category-matrix.md) and
+[current catalog snapshot](../../../knowledge-base/environments.md#production-scheduling).
 The six replaced native Expense/Invoice Entry posting automations are OFF; reversal remains ON.
 MAN-01 separately posts approved Direct Journal Entries as one parent journal with all linked
 Journal Lines. It uses Date Approved and parent Branch, writes Posted Entry on success and reverses
@@ -52,6 +49,17 @@ Blank or unknown types do not post. The old return and repayment checkboxes are 
 worker. Linked payments qualifying discount lines must be Regular Payment. Cashback is owned by its
 Regular Payment and uses that payment's amount and date.
 PAY-12 negates the signed return Payment Amount; ordinary payments and repayments retain it.
+
+Loan funding checks the effective Loan Start Date before inspecting funding details. If a posted
+opening balance already credits the same Loan Record, liability account and amount, the worker skips
+new funding. A difference reports a validation error. The journal writer blocks a new funding entry
+for an already opened loan. Loan repayments retain their own rules and journals.
+
+Product vendor bank payments (EXP-16) allocate the recorded payment across linked invoices in cents
+and post each branch's eligible share within one journal. Only the share with unknown or conflicting
+branch information stays unassigned. Reconciliation groups same-direction bank lines into one
+movement. Opposing branch shares remain aggregated to retain one bank movement. Amount-only
+adjustments that would change the original invoice branch allocations require review.
 
 ## Requests
 
@@ -80,7 +88,7 @@ A full sync omits `source`. A single-record sync uses the same rules, writer and
 ```
 
 Supported owners are Invoices, Payments, Invoice Lines, Shipping Record, Prepay Expenses Log,
-Depreciation Table and Direct Journal Entries. Each category is evaluated only for its defined owner. An invoice request
+Depreciation Table, Loan Records and Direct Journal Entries. Each category is evaluated only for its defined owner. An invoice request
 will not implicitly post its linked payments or invoice lines; request those owners separately.
 Single-record mode queries `RECORD_ID()` directly and lets the category handler read its linked
 records. It never scans an entire related table merely to locate that named source.
@@ -118,8 +126,8 @@ Manual API calls can omit it to include older-created records; resumptions must 
 It does not bypass category filters, Sent/cancellation/reversal guards, duplicate protection,
 account validation, or closed-period review. Full and manual calls are otherwise identical.
 
-`test:true` does not consult database enablement or period/account state. Shipping alone reads
-the posted balance of 221.100 for its linked deposit invoice using a read-only transaction. To preview just the
+`test:true` does not consult database enablement or period/account state. Rules with posted-balance
+dependencies, including funding for Loan Records, can read journal data. To preview just the
 current enabled categories, supply their categoryCodes. It returns proposed source/rule/date,
 accounts and signed amount. Test cursor data is validated against the original source and dates;
 it cannot inject another record into a single-source preview.
@@ -170,3 +178,31 @@ See [Expense rules](../../../docs/expense-audit.md),
 [reversal](../../../docs/ledger-reversal.md), and
 [testing](../../../knowledge-base/testing.md). Category and boundary tests use synthetic inputs;
 `sh supabase/tests/check-payment-posting.sh` uses a disposable loopback database only.
+
+### Scheduled amount adjustments
+
+Normal posting saves the journal links and the initial amount snapshot in the same Airtable
+writeback once the posted journals support the source amount. For an invoice, the gross invoice
+journal supplies the amount even when the record has a separate applied credit. A split payment
+waits until the posted cash and card legs account for the full payment. Existing snapshots stay in
+place for the adjustment phase, and a full credit-only payment can have a zero snapshot.
+
+The nightly dispatcher uses the existing `ledger-daily` webhook. Its amount-adjustment phase
+runs before ordinary posting. It queries the Airtable amount-change flag, evaluates the current
+record with the normal category rules, and compares that result with its active posted groups.
+It writes only the differences. An amount change can add a group, change several splits, or
+bring a previously posted group to zero. The originals and their dates remain in the ledger.
+
+Supabase saves a record's journals and pending Airtable writeback in one transaction. The journal
+date is the Chicago posting day. The worker then refreshes the source's journal links and amount
+snapshot in Airtable. The worker clears its pending writeback only after the journal references
+and the exact saved snapshot are confirmed. An interrupted writeback resumes from the saved amount
+before calculating another change. Payment adjustments must account for the full cash movement on the existing bank
+or card. Changes in accounting date, branch or account on an existing posting, unclear settlement
+dependencies, and completed bank reconciliations still enter review.
+
+Invoice lines and payments own separate posting rules. Correct each source amount in Airtable
+when it is wrong. A complete line-derived payment uses the normal payment rules. An incomplete
+allocation stays flagged with the affected rule's review reason. See the
+[amount-change workflow](../../../knowledge-base/airtable-triggers.md#ledger-amount-changes)
+for staff responsibilities, review behavior and a two-sided example.

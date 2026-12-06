@@ -36,8 +36,8 @@ The production cron selects accounting dates from November 17, 2026 through its 
 and only owning records created on/after November 17, 2026 midnight America/Chicago. Existing
 checkpoints retain their original dates. Manual API calls can omit the creation floor and override
 accounting dates to process older records.
-The 46 fully implemented T-Chart rules and MAN-01 manual journal rule are enabled; partial,
-blocked, deferred and unrelated Other rules are off.
+Check enabled rules against the live catalog and runtime registry. The December 4 catalog
+snapshot in the environment guide separates operational rules from OTH guidance.
 Superseded native posting senders are off; seven source-owned reversal automations remain on and
 point to production. Local development uses persistent Supabase develop (`vaaykmqshkuunewjrxuy`),
 not the production database. Never copy production FIN writeback credentials or schedules there.

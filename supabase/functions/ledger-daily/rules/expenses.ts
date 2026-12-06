@@ -1,5 +1,5 @@
 import { expenseWorkerFields as F } from "../definitions.ts";
-import { OPERATING_EXPENSE_ACCOUNTS } from "./expense-accounts.ts";
+import { OFFSHORE_PAYROLL_ACCOUNTS, OPERATING_EXPENSE_ACCOUNTS } from "./expense-accounts.ts";
 import { fromStart } from "../scope.ts";
 import { and, or, cardAccountFilter } from "./common.ts";
 import type { CategoryDefinition, FormulaBuilder } from "../types.ts";
@@ -48,7 +48,7 @@ export const EXPENSE_CATEGORIES: CategoryDefinition[] = [
     lineEntry("EXP-06", "W2, owner and 1099 payroll", w2Accounts, staffInvoice, {
         filter: q => or(lineAccounts(q, w2Accounts), and(lineAccounts(q, ["005.004"]), `${q.field(T.lines, L.amount)}<0`)),
     }),
-    lineEntry("EXP-07", "Offshore payroll", ["005.101"]),
+    lineEntry("EXP-07", "Offshore payroll", OFFSHORE_PAYROLL_ACCOUNTS),
     lineEntry("EXP-09", "Bonus invoice", ["005.201"]),
     expense("EXP-10", "Monthly depreciation", T.depreciation, () => "TRUE()"),
     expense("EXP-11", "Bank-fee invoice", T.invoices, q => and(expenseInvoice(q), invoiceAccount(q, "007.002"), q.eq(T.invoices, I.noVendorBill, 0))),
@@ -60,7 +60,7 @@ export const EXPENSE_CATEGORIES: CategoryDefinition[] = [
     expense("EXP-17", "Prepaid expense payment", T.payments, q => q.eq(T.payments, P.sent, 1), { related: fromInvoices(q => and(prepaidInvoice(q), q.eq(T.invoices, I.status, "Fully Paid"))) }),
     linePayment("EXP-18", "Tech allowance payment", ["005.102"]),
     linePayment("EXP-19", "W2, owner and 1099 payroll payment", w2Accounts),
-    linePayment("EXP-20", "Offshore payroll payment", ["005.101"]),
+    linePayment("EXP-20", "Offshore payroll payment", OFFSHORE_PAYROLL_ACCOUNTS),
     linePayment("EXP-21", "Bonus payment", ["005.201"]),
     deferred("EXP-22", "13th-month bonus accrual", T.lines),
     linePayment("EXP-23", "13th-month bonus payment", ["005.103"]),

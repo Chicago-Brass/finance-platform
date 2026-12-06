@@ -107,3 +107,8 @@ Benchmark complete posting separately from no-op requests and report cold starts
 
 Production journal cleanup, financial repairs, schema/grant changes and live posting tests require
 explicit scope. No test or release command implies permission for adjacent financial mutations.
+
+For amount-edit releases, run the [hosted lifecycle matrix](../docs/ledger-validation-sop.md#amount-adjustments)
+against the same function sources intended for deployment. Review the expectations independently
+before execution, verify the deployed source in each environment, and check fixture cleanup after
+testing. A read-only production preview confirms the deployed calculation without posting.

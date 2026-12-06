@@ -46,24 +46,24 @@ or calculate invoice-line amounts; those decisions remain in the Airtable catego
 
 The local `ledger-daily` worker reuses this writer with `allowAdditionalCategories` enabled so
 separate category queries can add journals to one source. Existing journal values stay immutable.
-The public endpoint keeps its strict whole-event replay checks. See [the worker guide](../ledger-daily/README.md)
-for its staged configuration; no cron or hosted deployment is enabled by that implementation.
+The public endpoint keeps its strict whole-event replay checks. See the [worker guide](../ledger-daily/README.md)
+for production scheduling and the separate amount-adjustment phase.
 
 ## Airtable journal links
 
-The native webhook now uses `service.ts` to post through the existing writer, then synchronize
-all six FIN source tables through `../_shared/ledger-links.ts`. Configure server secret `AIRTABLE_PAT`
+The native webhook uses `service.ts` to post through the existing writer, then synchronize
+the owning FIN table through `../_shared/ledger-links.ts`. Configure server secret `AIRTABLE_PAT`
 with FIN record read/write access before publishing this version. Missing configuration fails
 before posting any supported source. Invoice Lines, depreciation and prepaid logs own their metadata.
 
-After the journal transaction commits, the service reads all original posted journals owned by
-that exact source and writes `Ledger Postings` as `{rule, key, datetime, id}` objects, the complete
-`Ledger Journal IDs` array, and `Reversal Journal IDs`. It independently reads Airtable back before
-returning success. Posting responses retain their original per-event counts/IDs and add
-`ledgerPostings`. Invoice-owned payment packets update the invoice's fields, not the payment's.
+After the journal commits, the service loads the owning source's posted journals and writes
+`Ledger References`, including any adjustment and reversal links. A proven first posting
+also saves the signed amount snapshot. Split payments get a snapshot when the aggregate bank
+or card movement matches the source amount. The service reads Airtable back before returning
+success. The webhook response still includes per-event counts, IDs and `ledgerPostings`.
 
 The source lock serializes metadata verification and compensation with posting and reversal.
-Writeback starts with one PATCH followed by a filtered GET of the source's three ledger fields.
+Writeback sends the ledger fields in one PATCH and verifies them with a filtered GET.
 A lost successful PATCH response is resolved by that read without repeating the write. Posting,
 reversal and replay can make up to three PATCH attempts, but only after a transient failure and a
 successful GET proves the expected values are still absent. Network/5xx retries back off for 500

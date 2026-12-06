@@ -43,7 +43,7 @@ its zero clean-ledger preview is recorded separately. Raw examples contain priva
 4. Independently query stored originals and lines. Compare source/rule/entry-key identity, cent
    amounts, account mappings, date, branch and all supplied reference arrays with source values.
    Every journal must balance. Compare report deltas with these lines and show every used account.
-5. Read back Airtable Ledger Postings, Ledger Journal IDs and Reversal Journal IDs. Every UUID
+5. Read back Airtable Ledger References and the amount snapshot where supported. Every UUID
    must belong to the same source in develop. Retry one representative posting per row with a fresh run key and confirm
    that neither journals nor financial totals increase.
 6. Review the develop dashboard Income Statement, Balance Sheet, Trial Balance and General Ledger.
@@ -56,6 +56,24 @@ its zero clean-ledger preview is recorded separately. Raw examples contain priva
    each account and invoice-reference balance must return to its baseline. Originals remain stored.
 9. Record examples, money, expected/actual hits, journal IDs, writeback/reversal checks, report checks,
    timing, errors and coverage limits. Finish one row before advancing.
+
+## Amount adjustments
+
+Use the [hosted lifecycle matrix](../supabase/tests/amount-lifecycle/matrix.ts) with mock Airtable
+and rollback transactions in hosted develop. Start from normal posting and confirm the first
+snapshot, then check the effective amounts and exact original-journal links for every changed
+rule and entry key. Include a sibling group that stays unchanged, repeated edits, retries,
+writeback failure and recovery, zero detection, changed dates and branches, bank reconciliation,
+whole-source and individual reversals, and explicit repost.
+
+```sh
+python3 supabase/tests/amount-lifecycle/run-hosted.py /tmp/amount-lifecycle-results.json
+```
+
+Use an existing Supabase Management API token in the environment. The runner targets hosted
+develop, removes its temporary test function, and checks for leftover fixture journals.
+Read the exact review reason for rejected scenarios. Treat mocked Airtable writeback, temporary
+hosted database checks, and observations on the production cron as separate evidence.
 
 ## Prerequisites and dates
 

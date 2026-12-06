@@ -10,7 +10,7 @@ const {TABLES:T,INVOICE_FIELDS:I,PAYMENT_FIELDS:P,SHIPPING_FIELDS:S,MTA_FIELDS:M
 const links=(...ids)=>ids.map(id=>({id,name:id}));
 const id=n=>'rec'+String(n).padStart(14,'0');
 class Record {
- constructor(tableId,id,fields){this.tableId=tableId;this.id=id;this.name=id;this.fields=fields;}
+ constructor(tableId,id,fields){this.tableId=tableId;this.id=id;this.name=tableId===T.transactions?String(Number(id.slice(3))):id;this.fields=fields;}
  value(f){return this.fields[f]??null;}
  text(f){const v=this.value(f);return v===null?'':Array.isArray(v)?v.map(v=>v?.name??v).join(', '):typeof v==='object'?v.name:String(v);}
 }
@@ -19,15 +19,20 @@ function fixture(){
  let next=10;const account=code=>{const a=id(next++);put(T.accounts,a,{[A.number]:code});return a;};
  const invoice=put(T.invoices,id(1),{[I.type]:{name:'AR'},[I.kind]:{name:'Deposit Invoice'},[I.vendorTypeAR]:{name:'AR - Product'},[I.amount]:-123.45,[I.paymentProportion]:1,[I.date]:'2026-11-01',[I.branch]:{name:'Chicago'},[I.clients]:links(id(9)),[I.accounts]:links(account('004.002'))});
  const payment=put(T.payments,id(2),{[P.sent]:true,[P.recordType]:{name:'Regular Payment'},[P.amount]:-60.25,[P.date]:'2026-11-02',[P.invoices]:links(invoice.id),[P.accounts]:links(account('0747')),[P.reference]:'Synthetic payment'});
- const mta=put(T.mtas,id(3),{[M.amount]:10.005,[M.branch]:[{name:'Chicago'}],[M.states]:links(id(8))});
- const mta2=put(T.mtas,id(4),{[M.amount]:10.005,[M.branch]:[{name:'Chicago'}]});
+ const mta=put(T.mtas,id(3),{[M.amount]:10.005,[M.branch]:[{name:'Chicago'}],[M.states]:links(id(8)),[M.transactions]:links(id(7))});
+ const mta2=put(T.mtas,id(4),{[M.amount]:10.005,[M.branch]:[{name:'Chicago'}],[M.transactions]:links(id(7))});
  const shipping=put(T.shipping,id(5),{[S.shipped]:true,[S.date]:'2026-11-03T06:00:00Z',[S.mtas]:links(mta.id,mta2.id),[S.transactions]:links(id(7))});
- const client={async readRecord(t,n){return rows.get(t+'/'+n)??null;},async readRecords(t,ids){return ids.map(n=>{const r=rows.get(t+'/'+n);assert(r,'Missing fixture '+t+'/'+n);return r;});}};
- const depositBalance={released:0};
+ const client={field(_table,field){return '{'+field+'}';},async queryRecords(table){
+   return{records:[...rows.values()].filter(row=>row.tableId===table&&row.value(S.shipped)),offset:null};
+ },async readRecord(t,n){return rows.get(t+'/'+n)??null;},async readRecords(t,ids){return ids.map(n=>{const r=rows.get(t+'/'+n);assert(r,'Missing fixture '+t+'/'+n);return r;});}};
  const customerBalance={receivable:async invoiceId=>Math.round(Math.abs(rows.get(T.invoices+'/'+invoiceId).value(I.amount))*100)};
  put(T.transactions,id(7),{[F.TRANSACTION_FIELDS.invoices]:links(invoice.id)});
- const evaluate=async code=>{const c=INVOICE_CATEGORIES.find(c=>c.code===code);const source=c.tableId===T.payments?payment:c.tableId===T.shipping?shipping:invoice;return createCategoryEvaluator(client,async(_id,depositCents)=>depositCents-depositBalance.released,customerBalance)(c,source);};
- return{invoice,payment,shipping,mta,mta2,client,account,evaluate,put,depositBalance,customerBalance};
+ const evaluate=async (code,record)=>{const c=INVOICE_CATEGORIES.find(c=>c.code===code);const source=record??(c.tableId===T.payments?payment:c.tableId===T.shipping?shipping:invoice);return createCategoryEvaluator(client,customerBalance)(c,source);};
+ const addShipment=(item,amount,ship,shipDate)=>{
+  const row=put(T.mtas,id(item),{[M.amount]:amount,[M.branch]:[{name:'Chicago'}],[M.transactions]:links(id(7))});
+  return put(T.shipping,id(ship),{[S.shipped]:true,[S.date]:shipDate,[S.mtas]:links(row.id),[S.transactions]:links(id(7))});
+ };
+ return{invoice,payment,shipping,mta,mta2,client,account,evaluate,put,addShipment,customerBalance};
 }
 const cases=[['INV-12','121.100','221.100','-123.45'],['INV-13','0747','121.100','-60.25'],['INV-15','121.100','004.001','-123.45'],['INV-16','0747','121.100','-60.25'],['INV-07','143.300','211.100','-123.45'],['INV-17','211.100','0747','-60.25'],['INV-10','121.100','004.002','-123.45'],['INV-18','0747','121.100','-60.25']];
 for(const[code,debit,credit,amount]of cases)test('current Invoice Entry mapping '+code,async()=>{
@@ -62,18 +67,18 @@ test('vendor returns normalize either source sign to a positive credit and retai
 
 test('shipment sums extended selling values before rounding and owns its journal',async()=>{
  const f=fixture();f.invoice.fields[I.amount]=5000;
- const packet=await f.evaluate('INV-14');assert.equal(packet.depositInvoiceAmountCents,500000);assert.equal(packet.shippingRecordId,f.shipping.id);assert.equal(packet.invoiceRecordId,undefined);assert.equal(packet.paymentRecordId,undefined);assert.equal(packet.eventType,'created');assert.equal(packet.entryDate,'2026-11-03');
+ const packet=await f.evaluate('INV-14');assert.equal(packet.depositInvoiceAmountCents,undefined);assert.equal(packet.shippingRecordId,f.shipping.id);assert.equal(packet.invoiceRecordId,undefined);assert.equal(packet.paymentRecordId,undefined);assert.equal(packet.eventType,'created');assert.equal(packet.entryDate,'2026-11-03');
  const p=packet.categories[0].postings[0];assert.equal(p.amount,'20.01');assert.equal(p.debitAccount.number,'221.100');assert.equal(p.creditAccount.number,'004.001');assert.deepEqual(p.branch,['Chicago']);assert.deepEqual(p.transactionRecordIds,[id(7)]);assert.deepEqual(p.stateRecordIds,[id(8)]);
- f.mta.fields[M.amount]=-10.005;f.mta2.fields[M.amount]=-10.005;assert.equal((await f.evaluate('INV-14')).categories[0].postings[0].amount,'-20.01');
+ f.mta.fields[M.amount]=-10.005;await assert.rejects(()=>f.evaluate('INV-14'),/Negative shipped item/);
 });
 test('shipping caps against the linked deposit and fails ambiguous relationships before posting',async()=>{
- const f=fixture();f.invoice.fields[I.amount]=25;f.depositBalance.released=1000;
+ const f=fixture();f.invoice.fields[I.amount]=25;f.addShipment(60,10,70,'2026-11-02');
  let packet=await f.evaluate('INV-14'),p=packet.categories[0].postings[0];
  assert.equal(p.amount,'15.00');assert.equal(p.invoiceRecordId,f.invoice.id);assert.deepEqual(p.invoiceRecordIds,[f.invoice.id]);
- assert.deepEqual(JSON.parse(packet.categories[0].entryKey),[f.invoice.id,2001]);
- f.depositBalance.released=2500;assert.equal(await f.evaluate('INV-14'),null);
- f.depositBalance.released=2550;assert.equal(await f.evaluate('INV-14'),null);
- f.depositBalance.released=0;f.invoice.fields[I.kind]={name:'Full Invoice'};assert.equal(await f.evaluate('INV-14'),null);
+ assert.deepEqual(JSON.parse(packet.categories[0].entryKey),[f.invoice.id,2001,'airtable-history']);
+ f.invoice.fields[I.amount]=10;assert.equal(await f.evaluate('INV-14'),null);
+ f.invoice.fields[I.amount]=9;assert.equal(await f.evaluate('INV-14'),null);
+ f.invoice.fields[I.amount]=25;f.invoice.fields[I.kind]={name:'Full Invoice'};assert.equal(await f.evaluate('INV-14'),null);
  f.invoice.fields[I.kind]={name:'Deposit Invoice'};f.invoice.fields[I.cancelled]=true;assert.equal(await f.evaluate('INV-14'),null);f.invoice.fields[I.cancelled]=false;
  f.shipping.fields[S.transactions].push(...links(id(8)));await assert.rejects(()=>f.evaluate('INV-14'),/exactly one Transaction/);f.shipping.fields[S.transactions]=links(id(7));
  const second=f.put(T.invoices,id(40),{...f.invoice.fields});f.put(T.transactions,id(7),{[F.TRANSACTION_FIELDS.invoices]:links(f.invoice.id,second.id)});
@@ -85,17 +90,15 @@ test('partial shipments consume one deposit across multiple balance invoices',as
  const first=f.put(T.invoices,id(40),{...f.invoice.fields,[I.kind]:{name:'Balance Invoice'},[I.amount]:2500});
  const second=f.put(T.invoices,id(41),{...first.fields});
  f.put(T.transactions,id(7),{[F.TRANSACTION_FIELDS.invoices]:links(f.invoice.id,first.id,second.id)});
- f.mta2.fields[M.amount]=0;
- for(const [shipped,release] of [[3000,'3000.00'],[1000,'1000.00'],[4000,'1000.00']]){
-  f.mta.fields[M.amount]=shipped;
-  const {categories,depositInvoiceAmountCents}=await f.evaluate('INV-14');
-  assert.equal(depositInvoiceAmountCents,500000);
+ f.shipping.fields[S.shipped]=false;
+ for(const [offset,shipped,release] of [[0,3000,'3000.00'],[1,1000,'1000.00'],[2,4000,'1000.00']]){
+  const record=f.addShipment(60+offset,shipped,70+offset,'2026-11-0'+(3+offset));
+  const {categories}=await f.evaluate('INV-14',record);
   const [posting]=categories[0].postings;
   assert.equal(posting.amount,release);
   assert.deepEqual(posting.invoiceRecordIds,[f.invoice.id]);
-  f.depositBalance.released+=Number(release)*100;
  }
- assert.equal(await f.evaluate('INV-14'),null);
+ const late=f.addShipment(63,400,73,'2026-11-07');assert.equal(await f.evaluate('INV-14',late),null);
 });
 
 test('filters reject unsent, canceled, wrong kinds and unrelated asset accounts',async()=>{
@@ -196,7 +199,7 @@ test('AR non-product invoices do not also qualify for the product invoice-kind r
  assert(await f.evaluate('INV-10'));assert(await f.evaluate('INV-18'));
 });
 test('shipping skips incomplete links and still refuses missing prices on linked items',async()=>{
- const f=fixture();f.shipping.fields[S.shipped]=false;assert.equal(await f.evaluate('INV-14'),null);f.shipping.fields[S.shipped]=true;
+ const f=fixture();f.shipping.fields[S.shipped]=false;assert.equal(await f.evaluate('INV-14'),null);f.shipping.fields[S.shipped]=true;f.invoice.fields[I.amount]=500;
  f.mta.fields[M.amount]=null;await assert.rejects(()=>f.evaluate('INV-14'),/Extended Sell Price/);
  f.shipping.fields[S.transactions]=[];assert.equal(await f.evaluate('INV-14'),null);
  f.shipping.fields[S.transactions]=links(id(7));f.shipping.fields[S.mtas]=[];assert.equal(await f.evaluate('INV-14'),null);

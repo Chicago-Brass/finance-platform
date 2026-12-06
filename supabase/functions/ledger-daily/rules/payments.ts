@@ -6,6 +6,7 @@ const { TABLES: T, INVOICE_FIELDS: I, PAYMENT_FIELDS: P, LINE_FIELDS: L } = F;
 const invoiceType = (q: FormulaBuilder, type: string, vendor?: string) => and(q.eq(T.invoices, I.type, type),
   vendor ? q.eq(T.invoices, type === "AP" ? I.vendorTypeAP : I.vendorTypeAR, vendor) : "", q.eq(T.invoices, I.cancelled, 0));
 const account = (q: FormulaBuilder, code: string) => q.includes(T.invoices, I.accounts, code);
+export const LOAN_PRINCIPAL_ACCOUNTS = ["232.100", "232.200", "232.300"];
 const creditApplied = (q: FormulaBuilder) => and(`LEN(${q.field(T.invoices,I.creditsApplied)}&"")>0`, `${q.field(T.invoices,I.creditsApplied)}!=0`);
 const related = (filter: CategoryDefinition["filter"]): CategoryDefinition["related"] => ({tableId:T.invoices, filter, linksFieldId:I.payments});
 function invoice(code: string, name: string, filter: CategoryDefinition["filter"], status: CategoryDefinition["status"] = "implemented"): CategoryDefinition {
@@ -42,7 +43,10 @@ export const PAYMENT_CATEGORIES: CategoryDefinition[] = [
   loanFunding("PAY-31","Loan Funding Recorded",LOAN_RECORDS.cashSetup),
   loanFunding("PAY-33","Financed Purchase Recorded",LOAN_RECORDS.purchaseSetup),
   {...line("PAY-16","Monthly Loan Repayment (Principal and Interest)",q=>`${q.field(T.lines,L.accounts)}!=BLANK()`,"implemented"),
-    related:{tableId:T.invoices,filter:q=>and(`LEN(${q.field(T.invoices,I.monthlyLoan)}&"")>0`,q.eq(T.invoices,I.status,"Fully Paid"),q.eq(T.invoices,I.cancelled,0)),linksFieldId:I.lines}},
+    related:{tableId:T.invoices,filter:q=>and(
+      or(`LEN(${q.field(T.invoices,I.monthlyLoan)}&"")>0`, and(invoiceType(q,"AP","AP - Expenses (Non-Sales Tax)"),
+        or(...LOAN_PRINCIPAL_ACCOUNTS.map(code=>account(q,code))))),
+      q.eq(T.invoices,I.status,"Fully Paid"),q.eq(T.invoices,I.cancelled,0),fromStart(q,T.invoices,I.date)),linksFieldId:I.lines}},
   payment("PAY-20","Owner distribution",q=>and(invoiceType(q,"AP","AP - Expenses (Non-Sales Tax)"),account(q,"316.100"))),
   payment("PAY-21","Owner contribution",q=>and(invoiceType(q,"AR","AR - Non-Product"),account(q,"311.200"))),
   payment("PAY-23","Insurance claim receipt",q=>and(invoiceType(q,"AR","AR - Non-Product"),account(q,"004.004"))),

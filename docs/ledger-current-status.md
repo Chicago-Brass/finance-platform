@@ -1,8 +1,10 @@
 # Ledger status
 
-This page summarizes the latest verified state. The [webhook contract](ledger-webhook-contract.md),
+For the December 4, 2026 production and develop amount-adjustment release, see the
+[release verification](release-verification.md#4-december-2026-ledger-amount-adjustments).
+The [webhook contract](ledger-webhook-contract.md),
 [category matrix](ledger-payment-category-matrix.md) and actual source describe behavior.
-The [initial rollout](ledger-rollout-2026-10-30.md) is historical evidence, not current deployment state.
+The [initial rollout](ledger-rollout-2026-10-30.md) and the records below document earlier changes.
 
 ## Commit cleanup and migration alignment
 

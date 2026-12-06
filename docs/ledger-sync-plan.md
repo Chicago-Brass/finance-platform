@@ -338,7 +338,7 @@ Category - Payment, row 16.
 Category - Payment, row 17.
 
 - Amount = SUM(Invoice Lines.Line Amount) per Invoice Lines.Chart of Accounts
-- Date = Payments.Payment Date
+- Date = Invoices.Invoice Date. Keep the linked Payment Date as source metadata for bank grouping.
 - Branch = Invoices.Branch
 - Debit = Invoice Lines.Chart of Accounts (232.100 or 007.003)
 - Credit = Payments.Account to Pay/Receive

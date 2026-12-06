@@ -1,10 +1,11 @@
 // Current Payment T-Charts. Each source owns its journals and reversal; the shared writer only records final pairs.
 import { combinedInvoiceBranches } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, CARD_REBATE_INCOME, paymentWorkerFields as fields, POSTING_FIELDS, LINKED_SETTLEMENT_FIELDS, LOAN_RECORDS, LOAN_SOURCE_FIELDS } from "../definitions.ts";
+import { LOAN_PRINCIPAL_ACCOUNTS } from "../rules/payments.ts";
 import { inSyncDateRange } from "../scope.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
 
-export function createCategories(client, customerBalance) {
+export function createCategories(client, customerBalance, loanOpening) {
     const { TABLES: T, INVOICE_FIELDS: I, PAYMENT_FIELDS: P, LINE_FIELDS: L, ACCOUNT_FIELDS: A } = fields;
 
     function verifiedCredit(credit, method) {
@@ -12,9 +13,8 @@ export function createCategories(client, customerBalance) {
             throw new Error("Use a linked AR credit with the matching Method of Application.");
         const origins=ids(credit,I.originalCreditPayment);
         if (origins.length!==1) throw new Error("Customer credit must identify one original receipt.");
-        const branches=[...new Set(credit.value(I.transactionBranch) ?? [])];
-        if (ids(credit,I.transactions).length!==1 || branches.length!==1)
-            throw new Error("Customer credit needs one linked transaction with a verified branch.");
+        const branches=[...new Set((credit.value(I.transactionBranch) ?? []).filter(Boolean))];
+        if (branches.length>1) throw new Error("Customer credit has conflicting transaction branches.");
         return { originId:origins[0], invoiceId:credit.id, branch:branches[0] };
     }
     async function confirmCredit(data, credit, cents) {
@@ -31,7 +31,8 @@ export function createCategories(client, customerBalance) {
             throw new Error("Credit application needs one distinct source credit with a verified allocation.");
         const record=await client.readRecord(T.invoices,linked[0],Object.values(I));
         const credit=verifiedCredit(record,"Credit to Another Order");
-        if (combinedInvoiceBranches([invoice])[0]!==credit.branch)
+        const [recipientBranch]=combinedInvoiceBranches([invoice]);
+        if (recipientBranch && credit.branch && recipientBranch!==credit.branch)
             throw new Error("Customer credit and recipient invoice branches must match.");
         const creditClients=ids(record,I.clients), invoiceClients=ids(invoice,I.clients);
         if (creditClients.length!==1 || invoiceClients.length!==1 || creditClients[0]!==invoiceClients[0])
@@ -42,7 +43,7 @@ export function createCategories(client, customerBalance) {
         if (open==null || cents>open) throw new Error("Credit application exceeds the recipient invoice's posted open AR.");
         data.customerSettlement={receivables:[{invoiceId:invoice.id,openCents:open}],credit:creditBalance};
         addResult(results,"Client Credit Applied","221.300","121.100",cents,{
-            ...context(data,[invoice]),branch:[credit.branch],sourceRecordId:credit.originId,
+            ...context(data,[invoice]),branch:recipientBranch && credit.branch ? [credit.branch] : [],sourceRecordId:credit.originId,
             debitInvoiceRecordId:credit.invoiceId,creditInvoiceRecordId:invoice.id,
         });
     }
@@ -57,7 +58,7 @@ export function createCategories(client, customerBalance) {
         const cents=-money(data.payment.value(P.amount),"Refund Payment Amount");
         data.customerSettlement={credit:await confirmCredit(data,credit,cents)};
         addResult(results,"Client Cash Refund","221.300",await selectedAccount(data.payment,P.accounts,"Payment"),cents,
-            {...context(data,invoices),branch:[credit.branch],sourceRecordId:credit.originId});
+            {...context(data,invoices),branch:credit.branch ? [credit.branch] : [],sourceRecordId:credit.originId});
     }
     async function handleVendorCardPayment(data,results) {
         if (!sent(data) || data.payment.text(P.method)!=="Credit Card") return;
@@ -130,13 +131,20 @@ export function createCategories(client, customerBalance) {
     async function handleLoanFunding(data,results,setup) {
         const loan = data.record;
         if (!loan.value(LOAN_RECORDS.active) || loan.text(LOAN_RECORDS.setup) !== setup) return;
-        const cents = money(loan.value(LOAN_RECORDS.amount),"Loan Amount");
-        if (cents <= 0) throw new Error("Loan Amount must be positive.");
         const original = loan.value(LOAN_RECORDS.date);
         const date = loan.value(LOAN_RECORDS.overrideDate) ?? (Array.isArray(original) && original.length === 1 ? original[0] : original);
         if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(date)) throw new Error("One effective Loan Start Date is required.");
         data.entryDate = date.slice(0,10);
+        if (client.dateRange && !inSyncDateRange(data.entryDate, client.dateRange)) return;
+        const cents = money(loan.value(LOAN_RECORDS.amount),"Loan Amount");
+        if (cents <= 0) throw new Error("Loan Amount must be positive.");
         const credit = await selectedAccount(loan, LOAN_RECORDS.account,"Loan","Liability");
+        const opening = await loanOpening?.(loan.id);
+        if (opening?.length) {
+            if (opening.length !== 1 || opening[0].account_code !== credit || opening[0].cents !== String(cents))
+                throw new Error("Loan must match its posted opening balance. Review the liability account and amount.");
+            return;
+        }
 
         const cash = setup === LOAN_RECORDS.cashSetup;
         let debit = "112.100", invoices = [];
@@ -157,12 +165,17 @@ export function createCategories(client, customerBalance) {
     async function handleLoanPayment(data,results) {
         const { invoice, record } = data;
         const loans = ids(invoice,I.monthlyLoan);
-        if (!loans.length || invoice.value(I.cancelled) || invoice.text(I.status) !== "Fully Paid") return;
-        if (loans.length !== 1) throw new Error("A monthly repayment invoice must link exactly one loan.");
+        if (invoice.value(I.cancelled) || invoice.text(I.status) !== "Fully Paid") return;
+        if (!loans.length && !invoiceMatches(invoice,"AP","AP - Expenses (Non-Sales Tax)")) return;
+        if (loans.length > 1) throw new Error("A monthly repayment invoice must link exactly one loan.");
         const cents = money(record.value(L.amount),"Line Amount");
         if (!cents) return;
         const debit = await selectedAccount(record,L.accounts,"Loan repayment line");
-        if (debit !== "007.003") {
+        if (!loans.length) {
+            if (!LOAN_PRINCIPAL_ACCOUNTS.includes(debit)) return;
+            if (ids(invoice,I.lines).length !== 1 || cents <= 0 || cents !== money(invoice.value(I.amount),"Principal invoice amount")
+                || debit !== await selectedAccount(invoice,I.accounts,"Principal invoice")) return;
+        } else if (debit !== "007.003") {
             const loan = await client.readRecord(LOAN_RECORDS.table,loans[0],[LOAN_RECORDS.account]);
             if (!loan) throw new Error("Monthly repayment loan is missing.");
             if (debit !== await selectedAccount(loan,LOAN_RECORDS.account,"Loan")) return;
@@ -170,10 +183,21 @@ export function createCategories(client, customerBalance) {
         const settlements = await linkedSettlements(invoice);
         if (settlements.length !== 1) throw new Error("A fully paid loan invoice must identify exactly one sent regular payment.");
         const payment = settlements[0];
-        const date = payment.text(P.date).slice(0,10);
-        if (!date) throw new Error("Loan repayment Payment Date is missing.");
-        if (!inSyncDateRange(date,client.dateRange)) return;
-        data.entryDate = payment.value(P.date);
+        if (!payment.value(P.date)) throw new Error("Loan repayment Payment Date is missing.");
+        if (!invoice.value(I.date)) throw new Error("Loan repayment Invoice Date is missing.");
+        if (!loans.length) {
+            const settlement = await client.readRecord(T.payments,payment.id,[P.amount,P.invoices]);
+            const bills = ids(settlement,P.invoices);
+            if (bills.length !== 2 || !bills.includes(invoice.id)) return;
+            const interest = await client.readRecord(T.invoices,bills.find(id=>id!==invoice.id),Object.values(I));
+            if (!invoiceMatches(interest,"AP","AP - Expenses (Non-Sales Tax)") || ids(interest,I.monthlyLoan).length
+                || await selectedAccount(interest,I.accounts,"Interest invoice") !== "007.003") return;
+            const interestCents = money(interest.value(I.amount),"Interest invoice amount");
+            if (interestCents <= 0 || cents + interestCents !== money(settlement.value(P.amount),"Payment Amount"))
+                throw new Error("Principal and interest must reconcile to the payment amount.");
+        }
+        data.entryDate = invoice.value(I.date);
+        data.sourceDate = payment.value(P.date);
         addResult(results,"Monthly Loan Repayment",debit,await selectedAccount(payment,P.accounts,"Payment"),cents,context(data,[invoice]));
         results.at(-1).reconciliationPaymentId = payment.id;
     }
@@ -291,7 +315,8 @@ export function createCategories(client, customerBalance) {
     }
     async function paidInvoice(data,type,vendor) {
         if (!invoiceMatches(data.invoice,type,vendor) || data.invoice.text(I.status)!=="Fully Paid") return false;
-        const eligible=(await linkedSettlements(data.invoice)).filter(payment=>inSyncDateRange(payment.text(P.date).slice(0,10),client.dateRange));
+        const eligible=(await linkedSettlements(data.invoice)).filter(payment=>data.replayEarlyDiscount ||
+            inSyncDateRange(payment.text(P.date).slice(0,10),client.dateRange));
         eligible.sort((a,b)=>b.text(P.date).localeCompare(a.text(P.date)) || a.id.localeCompare(b.id));
         if (!eligible.length) return false;
         data.entryDate=eligible[0].value(P.date);
@@ -320,10 +345,11 @@ export function createCategories(client, customerBalance) {
         "PAY-33":(data,results)=>handleLoanFunding(data,results,LOAN_RECORDS.purchaseSetup),"PAY-16":handleLoanPayment,
         "PAY-20":handleOwnerDistribution,"PAY-21":handleOwnerContribution,"PAY-23":handleInsuranceReceipt,
         "PAY-32":handleSecurityDepositInvoice,"PAY-24":handleSecurityDepositPayment,"PAY-27":handleCardRebate};
-    return {fields,async evaluate(rule,recordId,tableId=T.payments) {
+    return {fields,async evaluate(rule,recordId,tableId=T.payments,replay=false) {
         const handler=handlers[rule];
         if (!handler) throw new Error(`Unknown Payment category ${rule}.`);
         const data=await loadData(tableId,recordId),results=[];
+        if (rule==="PAY-10" && replay) data.replayEarlyDiscount=true;
         await handler(data,results);
         return {data,results};
     }};

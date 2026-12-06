@@ -3,9 +3,13 @@ interface Invoice {
   value(field: string): unknown;
 }
 
-// Allocate once by invoice so disjoint category filters cannot claim the same rounding cent.
 export function allocateInvoicePaymentCents(amount: unknown, invoices: readonly Invoice[], matching: readonly Invoice[], proportionField: string): number {
-  if (!matching.length) return 0;
+  return allocateInvoicePaymentGroupsCents(amount, invoices, [matching], proportionField)[0];
+}
+
+// Allocate once by invoice so disjoint groups cannot claim the same rounding cent.
+export function allocateInvoicePaymentGroupsCents(amount: unknown, invoices: readonly Invoice[], groups: readonly (readonly Invoice[])[], proportionField: string): number[] {
+  if (!groups.some(group => group.length)) return groups.map(() => 0);
   if (typeof amount !== "number" || !Number.isFinite(amount)) throw new Error("Payment Amount is missing or invalid.");
   const [digits, exponent = "0"] = String(Math.abs(amount)).split("e");
   const total = Math.sign(amount) * Math.round(Number(`${digits}e${Number(exponent) + 2}`));
@@ -14,11 +18,11 @@ export function allocateInvoicePaymentCents(amount: unknown, invoices: readonly 
     return value;
   };
   checked(total);
-  if (!total) return 0;
-  const selected = new Set(matching.map(invoice => invoice.id));
-  const unique = [...new Map(invoices.map(invoice => [invoice.id, invoice])).values()];
-  if ([...selected].some(id => !unique.some(invoice => invoice.id === id))) throw new Error("Allocated invoice is not linked to this payment.");
-  const shares = unique.map(invoice => {
+  if (!total) return groups.map(() => 0);
+  const selected = groups.map(group => new Set(group.map(invoice => invoice.id)));
+  const unique = new Map(invoices.map(invoice => [invoice.id, invoice]));
+  if (selected.some(group => [...group].some(id => !unique.has(id)))) throw new Error("Allocated invoice is not linked to this payment.");
+  const shares = [...unique.values()].map(invoice => {
     const share = invoice.value(proportionField);
     if (typeof share !== "number" || !Number.isFinite(share)) throw new Error("Invoices.Payment Proportion For Batch Allocation is missing or invalid.");
     const [digits, exponent = "0"] = String(Math.abs(share)).split("e");
@@ -45,5 +49,6 @@ export function allocateInvoicePaymentCents(amount: unknown, invoices: readonly 
     part.cents++;
     remaining--;
   }
-  return checked(Number(parts.filter(invoice => selected.has(invoice.id)).reduce((sum, invoice) => sum + invoice.cents, 0n)) * Math.sign(total));
+  const centsByInvoice = new Map(parts.map(part => [part.id, part.cents]));
+  return selected.map(group => checked(Number([...group].reduce((sum, id) => sum + centsByInvoice.get(id)!, 0n)) * Math.sign(total)));
 }

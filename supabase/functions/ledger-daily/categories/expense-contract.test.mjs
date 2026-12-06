@@ -180,6 +180,57 @@ test('one Payment Amount is emitted once when several matching invoices are link
  assert.deepEqual([...actual[0].invoiceRecordIds].sort(),[INVOICE,second].sort());
 });
 
+test('product bank batches keep branch shares in one journal and leave only unknown shares unassigned', async () => {
+ const f = fixture({ vendor: 'AP - Product', amount: 100.01 });
+ f.invoice.fields[I.paymentProportion] = 0.25;
+ const secondId = 'rec' + 'J'.repeat(14);
+ const thirdId = 'rec' + 'K'.repeat(14);
+ const second = f.put(T.invoices, secondId, {
+  ...f.invoice.fields, [I.branch]: null, [I.transactionBranch]: ['Milwaukee'], [I.paymentProportion]: 0.5,
+ });
+ f.put(T.invoices, thirdId, { ...f.invoice.fields });
+ f.payment.fields[P.invoices].push(...links(secondId, thirdId));
+ const evaluate = createCategoryEvaluator(f.client);
+ const rule = CATEGORIES.find(category => category.code === 'EXP-16');
+ const packet = await evaluate(rule, f.payment);
+ assert.equal(packet.paymentRecordId, PAYMENT);
+ assert.equal(packet.categories.length, 1);
+ assert.equal(packet.categories[0].entryKey, undefined);
+ assert.deepEqual(packet.categories[0].postings.map(item => [pair(item), item.branch, item.invoiceRecordIds]), [
+  [['211.100', '112.100', 50], ['Chicago'], [INVOICE, thirdId]],
+  [['211.100', '112.100', 50.01], ['Milwaukee'], [secondId]],
+ ]);
+ second.fields[I.transactionBranch] = ['Chicago', 'Milwaukee'];
+ const unknown = await evaluate(rule, f.payment);
+ assert.deepEqual(unknown.categories[0].postings.map(item => item.branch), [['Chicago'], []]);
+ second.fields[I.branch] = { name: 'Chicago' };
+ const same = await evaluate(rule, f.payment);
+ assert.deepEqual(same.categories[0].postings.map(pair), [['211.100', '112.100', 100.01]]);
+ assert.deepEqual(same.categories[0].postings[0].branch, ['Chicago']);
+});
+
+test('product branch splits preserve signed allocations and the share of other payment rules', async () => {
+ const f = fixture({ vendor: 'AP - Product', amount: -10.01 });
+ f.invoice.fields[I.paymentProportion] = 0.3;
+ const milwaukee = f.put(T.invoices, 'rec' + 'J'.repeat(14), {
+  ...f.invoice.fields, [I.branch]: { name: 'Milwaukee' }, [I.paymentProportion]: 0.2,
+ });
+ const operating = f.put(T.invoices, 'rec' + 'K'.repeat(14), {
+  ...f.invoice.fields, [I.vendorType]: { name: 'AP - Expenses (Non-Sales Tax)' }, [I.paymentProportion]: 0.5,
+ });
+ f.payment.fields[P.invoices].push(...links(milwaukee.id, operating.id));
+ assert.deepEqual(postings(await f.evaluate('EXP-16', PAYMENT)).map(pair), [
+  ['211.100', '112.100', -3], ['211.100', '112.100', -2],
+ ]);
+ assert.deepEqual(postings(await f.evaluate('EXP-14', PAYMENT)).map(pair), [['211.100', '112.100', -5.01]]);
+ f.invoice.fields[I.paymentProportion] = 1.2;
+ milwaukee.fields[I.paymentProportion] = -0.2;
+ f.payment.fields[P.invoices] = links(INVOICE, milwaukee.id);
+ const opposing = postings(await f.evaluate('EXP-16', PAYMENT));
+ assert.deepEqual(opposing.map(pair), [['211.100', '112.100', -10.01]]);
+ assert.deepEqual(opposing[0].invoiceRecordIds, [INVOICE, milwaukee.id]);
+});
+
 test('unrelated owner-first payments do not require a bank before category qualification',async()=>{
  for(const code of ['EXP-16','EXP-02','EXP-18','EXP-19','EXP-20','EXP-21','EXP-26']){
   const f=fixture({vendor:code==='EXP-26'?'AP - Expenses (Non-Sales Tax)':'AP - Staff'});

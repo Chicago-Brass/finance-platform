@@ -74,3 +74,20 @@ test('candidate pages can sort by the current Airtable field name', async () => 
   assert.equal(params.get('sort[0][direction]'), 'asc');
   assert.equal(params.get('offset'), 'next');
 });
+
+test("snapshot writeback requires Airtable to confirm the exact saved value", async () => {
+  const tables = structuredClone(schema);
+  tables.tables[0].fields.push({id:"snapshot",name:"Ledger Amount Snapshot",type:"currency"});
+  const responses = [{records:[{id:"pay",fields:{"Ledger Amount Snapshot":0}}]},
+    {records:[{id:"pay",fields:{snapshot:12.34}}]},
+    {records:[{id:"pay",fields:{"Ledger Amount Snapshot":12.34}}]}];
+  const client = new AirtableClient("test-only",Date.now()+60000,async (url,options) => {
+    if (url.includes("/meta/")) return json(tables);
+    assert.equal(options.method,"PATCH");
+    return json(responses.shift());
+  });
+  await client.initialize();
+  await client.update("payments",[{id:"pay",fields:{snapshot:0}}]);
+  await client.update("payments",[{id:"pay",fields:{snapshot:12.34}}]);
+  await assert.rejects(()=>client.update("payments",[{id:"pay",fields:{snapshot:13.34}}]),/did not confirm/);
+});

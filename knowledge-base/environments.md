@@ -17,15 +17,27 @@ Production: [Supabase](https://supabase.com/dashboard/project/inzobaubbikyiekcfa
 [finance app](https://finance-platform-iota-bice.vercel.app).
 Develop: [Supabase](https://supabase.com/dashboard/project/vaaykmqshkuunewjrxuy).
 Supabase branches and Git branches are separate; a Git feature branch does not select a database.
-Develop stages separate data, not a different implementation. Apply code, schema and rule-catalog
-changes to both Supabase branches and verify both; keep their journal data, Auth, credentials and
-production scheduling separate.
+Develop uses the same implementation. Apply code, schema and rule-catalog changes to both
+Supabase branches and verify both. A production data refresh is a point-in-time copy. Subsequent
+journal writes, Auth, credentials and production scheduling stay separate.
 
 Both finance databases use Oregon (`us-west-2`). The daily, posting and reversal entrypoints
 forward authenticated requests from other regions to the same project's Oregon runtime before
 opening a transaction. Existing webhook URLs remain valid. `x-region: us-west-2` avoids the
 forwarding hop. Recheck the shared `database-region.ts` constant if the databases move regions.
 An unavailable pinned region returns an error; it must not retry a potentially completed posting.
+
+## Edge Function names
+
+| Supabase dashboard name | Endpoint identifier | Responsibility |
+| --- | --- | --- |
+| Sync Ledger and Post Adjustments | `ledger-daily` | Finds Airtable records to post and runs amount adjustments. |
+| Post Journal Entries | `ledger-payment` | Validates and saves journals and writes their Airtable references. |
+| Manage Accounting Periods | `ledger-periods` | Opens and closes periods and handles posting and reversal approvals. |
+| Reverse Journal Entries | `ledger-reversal` | Handles explicit reversal requests and updates journal references. |
+
+The dashboard shows the descriptive names. Cron, Airtable and the app use the endpoint
+identifiers above. Check the display names when publishing a function update.
 
 ## Local configuration
 
@@ -50,10 +62,10 @@ Keep both hosted Auth configurations aligned; Git merges and database migrations
 
 See [Supabase session limits](https://supabase.com/docs/guides/auth/sessions).
 
-Develop has its own Auth users and sessions. The branch began with no Auth users; production
-passwords and sessions were not copied. Existing five finance app memberships were copied, but
-an Auth account must exist separately before localhost sign-in can work. Its reference account,
-selector and rule catalogs were aligned with production; journals remain empty.
+Develop has its own Auth users, sessions and finance app memberships. The December 4, 2026 refresh
+copied the production finance data, including journals, reconciliations and the account, selector
+and rule catalogs. Develop kept its own memberships and sign-in accounts. An authorized Auth
+account must still exist in develop for localhost sign-in to work.
 
 Do not add production `AIRTABLE_PAT` or `LEDGER_WEBHOOK_SECRET` to develop Edge secrets.
 Develop currently has no custom Edge secrets and rejects sync with 503 before reading/writing FIN.
@@ -62,12 +74,10 @@ before enabling a development writer. Production FIN metadata must contain produ
 
 ## Production scheduling
 
-Production enables 46 fully implemented T-Chart rules: 22 Expense, eight Invoice Entry and sixteen
-Payment, plus MAN-01 for direct manual journals. Partial, blocked, deferred and unrelated Other
-rules stay disabled. Their code is retained for later work.
-`supabase/operations/enable-fully-implemented.sql` captures this operational selection; migration
-or seed defaults are not proof of hosted enablement. Reapply the reviewed selection after a
-catalog seed/migration that changes enablement. Reversal remains available for stored originals.
+Production and develop use the same rule catalog. The December 4, 2026 readback found 64 enabled
+codes, including 57 operational rules and seven OTH guidance codes with no runtime evaluator.
+Query the deployed `ledger_rules` catalog and compare it with the runtime registry when verifying
+enablement. Reversal remains available for stored originals.
 
 The production-only `ledger-daily-dispatch` pg_cron job wakes every minute. Its private dispatcher
 starts one full posting run during the 23:00 hour in America/Chicago, keyed by the Chicago date.

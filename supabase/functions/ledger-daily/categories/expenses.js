@@ -1,8 +1,8 @@
 // Current Expense chart. Each handler owns its filters; the shared writer records supplied account pairs.
 import { combinedInvoiceBranches, invoiceBranches } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields } from "../definitions.ts";
-import { OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
-import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
+import { OFFSHORE_PAYROLL_ACCOUNTS, OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
+import { allocateInvoicePaymentCents, allocateInvoicePaymentGroupsCents } from "./payment-allocation.ts";
 
 export function createCategories(client) {
     const { TABLES: T, INVOICE_FIELDS: I, LINE_FIELDS: L, PAYMENT_FIELDS: P,
@@ -93,8 +93,26 @@ export function createCategories(client) {
     async function handleProductPayment(data, results) {
         if (!sent(data)) return;
         const invoices = data.invoices.filter(invoice => invoiceMatches(invoice, "AP - Product"));
-        if (!invoices.length || CARD_LIABILITY_ACCOUNTS.includes(await paymentAccount(data.payment))) return;
-        await addPayment(results, data, "Every time a product invoice is paid", invoices, "211.100");
+        if (!invoices.length) return;
+        const bank = await paymentAccount(data.payment);
+        if (CARD_LIABILITY_ACCOUNTS.includes(bank)) return;
+        const name = "Every time a product invoice is paid";
+        const byBranch = new Map();
+        for (const invoice of invoices) {
+            const branch = invoiceBranches(invoice)[0] ?? null;
+            if (!byBranch.has(branch)) byBranch.set(branch, []);
+            byBranch.get(branch).push(invoice);
+        }
+        if (byBranch.size === 1) return addPayment(results, data, name, invoices, "211.100", bank);
+        const groups = [...byBranch.values()];
+        const cents = allocateInvoicePaymentGroupsCents(data.payment.value(P.amount), data.invoices, groups, I.paymentProportion);
+        // shortcut: opposing shares stay aggregated until bank reconciliation can group both directions.
+        if (cents.some(amount => amount < 0) && cents.some(amount => amount > 0))
+            return addPayment(results, data, name, invoices, "211.100", bank);
+        const splits = [];
+        for (const [index, group] of groups.entries())
+            await addResult(splits, data, name, "211.100", bank, cents[index], group);
+        if (splits.length) results.push({ category: name, postings: splits.flatMap(split => split.postings) });
     }
 
     async function handleRefundInvoice(data, results) {
@@ -199,13 +217,15 @@ export function createCategories(client) {
     }
 
     async function handleOffshorePayroll(data, results) {
-        if (!invoiceMatches(data.invoice, "AP - Staff") || await lineAccount(data.record) !== "005.101") return;
-        await addLine(results, data, "Payroll - offshore - unpaid", "005.101", offshoreBranch);
+        if (!invoiceMatches(data.invoice, "AP - Staff")) return;
+        const account = await lineAccount(data.record);
+        if (!OFFSHORE_PAYROLL_ACCOUNTS.includes(account)) return;
+        await addLine(results, data, "Payroll - offshore - unpaid", account, offshoreBranch);
     }
 
     async function handleOffshorePayment(data, results) {
         if (!sent(data)) return;
-        await addLinePayments(results, data, "Payroll - offshore - paid", "AP - Staff", ["005.101"], "211.100", { resolveBranch: offshoreBranch });
+        await addLinePayments(results, data, "Payroll - offshore - paid", "AP - Staff", OFFSHORE_PAYROLL_ACCOUNTS, "211.100", { resolveBranch: offshoreBranch });
     }
 
     async function handleBonusInvoice(data, results) {

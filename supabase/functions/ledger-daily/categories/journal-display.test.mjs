@@ -11,7 +11,7 @@ test("display labels follow the journal's posted links and tolerate unavailable 
   const field = (id, tableId) => ({ id, type: "singleLineText", ...(tableId && { options: { linkedTableId: tableId } }) });
   const table = (id, ...fields) => ({ id, primaryFieldId: "name", fields: [field("name"), ...fields] });
   const schema = { tables: [table(TABLES.invoices, field(short), field(INVOICE_FIELDS.clients, "clients"),
-    field(INVOICE_FIELDS.vendors, "vendors")), table("clients"), table("vendors")] };
+    field(INVOICE_FIELDS.vendors, "vendors")), table("clients"), table("vendors"), table(TABLES.payments)] };
   const client = new AirtableClient("test-only", Date.now() + 70_000, async url => {
     if (url.includes("/meta/")) return Response.json(schema);
     if (url.includes("/vendors?")) return new Response("", { status: 403 });
