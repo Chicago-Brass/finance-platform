@@ -131,6 +131,12 @@ An unfinished run blocks a competing run with HTTP 409. A three-minute renewable
 concurrent execution; a paused run must be resumed with `requestForResume` unchanged until
 `done:true`. Reusing a run key for different options is rejected. Completed keys remain completed.
 
+Journal display names use the party IDs carried by each posting. If the posting identifies
+exactly one invoice, missing party IDs can come from that invoice's direct links. A single
+distinct name in the invoice's Client from Transaction lookup can fill a missing client.
+Invoice references use Invoice ID (Short). Payments use their own Reference Number or, when
+blank, Check / Reference Number. These labels do not change posting identity or allocation.
+
 The application budget is 90 seconds and 80 Airtable requests per invocation. Discovery snapshots
 candidate IDs before writeback changes their filters. Sources are loaded in small batches and the
 database checks existing source journals in bulk. One source's linked graph must fit an invocation.
