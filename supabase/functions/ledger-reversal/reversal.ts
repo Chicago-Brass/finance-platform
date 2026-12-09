@@ -14,6 +14,7 @@ export interface ReversalRequest {
 
 interface OriginalJournal {
   id: string;
+  adjusts_entry_id: string | null;
   status: string;
   rule_code: string | null;
   reversible: boolean | null;
@@ -50,7 +51,7 @@ export async function reverseJournals(sql: Sql, request: ReversalRequest, option
   const execute = async (tx: TransactionSql): Promise<ReversalResult> => {
     await tx`set local role service_role`;
     await lockLedgerSource(tx,source);
-    const currentJournals = await tx<OriginalJournal[]>`select e.id::text, e.status, e.rule_code, e.posting_cycle::text, r.reversible,
+    const currentJournals = await tx<OriginalJournal[]>`select e.id::text, e.adjusts_entry_id::text, e.status, e.rule_code, e.posting_cycle::text, r.reversible,
       rev.id::text as reversal_id, rev.status as reversal_status, rev.reversal_reason, coalesce(review.accounting_date,rev.entry_date)::text as reversal_date
       from public.journal_entries e
       left join public.ledger_rules r on r.rule_code=e.rule_code
@@ -71,6 +72,12 @@ export async function reverseJournals(sql: Sql, request: ReversalRequest, option
       throw new PostingError("A supplied journal does not belong to this source record.");
     }
     const current = currentJournals.filter(entry => entry.status === "posted");
+    if (targetId && currentJournals.some(entry =>
+      (entry.id === targetId && entry.adjusts_entry_id) ||
+      (entry.adjusts_entry_id === targetId && entry.reversal_status !== "posted")
+    )) {
+      throw new PostingError("This journal is part of an amount adjustment. Reverse the entire Airtable source to keep its original and adjustments together.", "23505");
+    }
     const active = current.filter(entry => entry.reversal_status !== "posted");
     const reposted = current.some(entry => entry.posting_cycle);
     if (!targetId && reposted && (

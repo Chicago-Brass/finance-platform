@@ -4,7 +4,7 @@ import type { FormulaBuilder, SyncDateRange, SyncSource } from "./types.ts";
 
 interface Field { id: string; name: string; type: string; options?: { linkedTableId?: string } }
 interface Table { id: string; name?: string; primaryFieldId: string; fields: Field[] }
-interface RawRecord { id: string; fields: Record<string, any> }
+interface RawRecord { id: string; createdTime?: string; fields: Record<string, any> }
 interface CachedRecord { row: RawRecord; selected: Set<string> }
 
 // A small record API keeps category calculations independent of REST response formatting.
@@ -13,11 +13,12 @@ export class AirtableRecord {
   readonly id: string;
   private client: AirtableClient;
   constructor(tableId: string, id: string, client: AirtableClient) { this.tableId = tableId; this.id = id; this.client = client; }
+  get createdTime(): string { return this.client.cached(this.tableId, this.id)?.row.createdTime ?? ""; }
   get name(): string { return this.text(this.client.table(this.tableId).primaryFieldId) || this.id; }
   value(fieldId: string): any {
     const cached = this.client.cached(this.tableId, this.id);
     if (!cached?.selected.has(fieldId)) throw new Error(`Field ${fieldId} was not selected on ${this.id}.`);
-    const field = this.client.getField(this.tableId, fieldId), value = cached.row.fields[fieldId] ?? null;
+    const field = this.client.getField(this.tableId, fieldId), value = this.client.fieldValue(this.tableId, this.id, fieldId, cached.row.fields[fieldId] ?? null);
     if (field.type === "singleSelect" && value !== null) return { name: value };
     if (field.type === "multipleSelects") return (value || []).map((name: string) => ({ name }));
     if (field.type === "multipleRecordLinks") return (value || []).map((id: string) => ({ id, name: this.client.linkName(field.options!.linkedTableId!, id) }));
@@ -32,6 +33,17 @@ export class AirtableRecord {
 }
 
 export class AirtableClient implements FormulaBuilder {
+  private amountOverride?: { tableId: string; recordId: string; fieldId: string; amount: number };
+  fieldValue(tableId: string, recordId: string, fieldId: string, value: unknown): any {
+    const override = this.amountOverride;
+    return override?.tableId === tableId && override.recordId === recordId && override.fieldId === fieldId ? override.amount : value;
+  }
+  async withAmount<T>(source: SyncSource, fieldId: string, amount: number, evaluate: () => Promise<T>): Promise<T> {
+    if (this.amountOverride) throw new Error("An Airtable amount replay is already active.");
+    this.amountOverride = { ...source, fieldId, amount };
+    try { return await evaluate(); }
+    finally { this.amountOverride = undefined; }
+  }
   private tables = new Map<string, Table>();
   private cache = new Map<string, CachedRecord>();
   private lastRequest = 0;
@@ -68,7 +80,7 @@ export class AirtableClient implements FormulaBuilder {
       const key = `${t}/${row.id}`, old = this.cache.get(key);
       const values = { ...old?.row.fields };
       for (const field of fields) delete values[field]; // Airtable omits empty fields, including unchecked boxes.
-      this.cache.set(key, { row: { id: row.id, fields: { ...values, ...row.fields } }, selected: new Set([...(old?.selected || []), ...fields]) });
+      this.cache.set(key, { row: { ...row, fields: { ...values, ...row.fields } }, selected: new Set([...(old?.selected || []), ...fields]) });
       return new AirtableRecord(t, row.id, this);
     });
   }
@@ -134,10 +146,18 @@ export class AirtableClient implements FormulaBuilder {
     for (const [tableId, ids] of grouped) await this.readRecords(tableId, [...ids], [], mode);
   }
   async update(tableId: string, records: { id: string; fields: Record<string, unknown> }[]): Promise<void> {
+    const names = new Map(this.tables.get(tableId)?.fields.map(field => [field.id, field.name]));
     for (let start = 0; start < records.length; start += 10) {
       const part = records.slice(start, start + 10);
-      await this.request("PATCH", `${FIN_BASE}/${tableId}`, { records: part });
-      part.forEach(r => this.cache.delete(`${tableId}/${r.id}`));
+      const saved = await this.request("PATCH", `${FIN_BASE}/${tableId}`, { records: part });
+      for (const record of part) {
+        this.cache.delete(`${tableId}/${record.id}`);
+        const fields = Array.isArray(saved?.records)
+          ? saved.records.find((row: { id?: string }) => row?.id === record.id)?.fields : null;
+        if (!fields || Object.entries(record.fields).some(([field, value]) =>
+          (Object.hasOwn(fields, field) ? fields[field] : fields[names.get(field) ?? field]) !== value))
+          throw new Error("Airtable did not confirm the saved ledger amount snapshot.");
+      }
     }
   }
   clearRecordCache(source?: SyncSource): void {

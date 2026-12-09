@@ -1,4 +1,4 @@
-// Shipments sharing a deposit invoice serialize against the same release budget.
+// Compatibility for deposit-capped shipment requests saved before the Airtable-history calculation.
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import { postPayment, type LedgerPaymentEvent, type PostingResult, PostingError } from "../ledger-payment/ledger.ts";
 import { lockLedgerSource } from "./period-review.ts";
@@ -11,15 +11,6 @@ async function remainingDeposit(tx: TransactionSql, invoiceId: string, depositCe
   const cents = depositCents - Number(row.cents);
   if (!Number.isSafeInteger(cents)) throw new PostingError("Deposit balance exceeds safe money precision.");
   return Math.max(0, cents);
-}
-
-export async function readRemainingDeposit(sql: Sql, invoiceId: string, depositCents: number): Promise<number> {
-  return sql.begin(async tx => {
-    await tx`set transaction read only`;
-    await tx`set local role service_role`;
-    await tx`set local statement_timeout='10s'`;
-    return remainingDeposit(tx, invoiceId, depositCents);
-  }) as Promise<number>;
 }
 
 export async function postCappedShipment(sql: Sql, event: LedgerPaymentEvent,

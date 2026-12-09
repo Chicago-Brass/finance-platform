@@ -44,6 +44,7 @@ export const paymentSentFields = {
   },
   "LINE_FIELDS": {
     "amount": "fldkhhHCD2qKD71rI",
+    "manualAmount": "fldDQEYI5WrVMmmMU",
     "accounts": "fldwr0Pfp8OHsNj5N",
     "invoices": "fldZpOBUbuVJbuaOG",
     "type": "fldchdpL3w2aXfm4P",
@@ -139,8 +140,10 @@ export const paymentEventsFields = {
 
 
 export const INVOICE_BRANCH_FIELDS = {
+  employeeBranch: "fldSHm0sXlVswhqs4",
   branch: "fldt5PjqGDrINUYT5",
   transactionBranch: "fld6GLWMhIBoHt6OL",
+  securingBranch: "fld77J1UXfKXyeJgo",
 } as const;
 
 export const expenseFields = {
@@ -155,7 +158,6 @@ export const expenseFields = {
     "vendorType": "fldXwodwAuXLJt5rP",
     "createEntry": "fldFrvGncUen39hBY",
     "prepaid": "fldckuYNfSzBXq0AX",
-    "employeeBranch": "fldSHm0sXlVswhqs4",
     "amount": "fldm5nXoW7MrwjkhW",
     "date": "fldSungTQU5nIEIvi",
     "lines": "fldF0uqCMkPgwuIes",
@@ -216,6 +218,7 @@ export const depreciationFields = {
     "name": "fld9isGL0VoPVdkeU",
     "date": "fldQ299tE4wJB4SmH",
     "assets": "fldLXqVZ4TUaxq8kF",
+    "reportingAccount": "fld4nFRSDfa69ARie",
     "amount": "fld58fd0YHB0YRxC1"
   }
 } as const;
@@ -266,6 +269,7 @@ export const invoiceWorkerFields = {
     type: "fld9e6yDIv0PtBDV0", vendorTypeAP: "fldXwodwAuXLJt5rP", vendorTypeAR: "fldbMLaxgnu81a0O0",
     kind: "fld11boAS4dCyyuZW", cancelled: "fldbovm1ab4HOZDBe", prepaid: "fldckuYNfSzBXq0AX",
     amount: "fldm5nXoW7MrwjkhW", paymentProportion: "fld9UHq6aOrCVzmwL", date: "fldSungTQU5nIEIvi", accounts: "fldT5u0prSS8G1H4x",
+    freight: "fld7NZi8HXnSEfZyN",
     payments: "fldeNFOgl9OBHPlNm", originalCreditPayment: "fldaM48U1oEQRnI4Z", ...INVOICE_BRANCH_FIELDS, vendors: "fld77UN3hpnMagzkj",
     clients: "fld9aY5ze2BbaoWG5", staff: "fldJXrFmx3Y6Szxa5", transactions: "fldxUmaAhUJjAGnrw",
     purchaseOrders: "fldcIaoLYHgegP17m", states: "fld3kO1XElo5S3Hhy",
@@ -274,7 +278,7 @@ export const invoiceWorkerFields = {
   SHIPPING_FIELDS: { shipped: "fldT5SpQIhqNKSpsq", date: "fldGfOdjTKM2AqznR",
     mtas: "fldkAdTo7X05U5HuJ", transactions: "fldOG66uC3CWkKSAO" },
   TRANSACTION_FIELDS: { invoices: "fldm8qyxxm7LQMvuB" },
-  MTA_FIELDS: { amount: "fldfkUx44zs8bTvB2", branch: "fldio1eQK3rm26DJW", states: "fldUDSoJo5Iu3Yx1G" },
+  MTA_FIELDS: { amount: "fldElYiiX73vjQxDC", legacyAmount: "fldfkUx44zs8bTvB2", transactions: "fld6RupcJ9OHRhYIz", branch: "fldio1eQK3rm26DJW", states: "fldUDSoJo5Iu3Yx1G" },
   ACCOUNT_FIELDS: paymentSentFields.ACCOUNT_FIELDS,
 } as const;
 
@@ -292,8 +296,9 @@ export const LOAN_SOURCE_FIELDS = [LOAN_RECORDS.active, LOAN_RECORDS.setup, LOAN
 
 // Payment categories use their actual owning invoice, line or payment as the source.
 export const paymentWorkerFields = {
-  TABLES: paymentSentFields.TABLES,
-  INVOICE_FIELDS: { ...invoiceWorkerFields.INVOICE_FIELDS,
+  TABLES: { ...paymentSentFields.TABLES, projects: "tbl6Urjf7xGOwJ18c" },
+  PROJECT_FIELDS: { branch: "fldpNyR3WOka0n44P" },
+  INVOICE_FIELDS: { ...invoiceWorkerFields.INVOICE_FIELDS, project: "fldpCSEZNsP9ZXqlj",
     lines: paymentSentFields.INVOICE_FIELDS.lines, status: paymentSentFields.INVOICE_FIELDS.paymentStatus, application: paymentSentFields.INVOICE_FIELDS.application,
     creditsApplied: paymentSentFields.INVOICE_FIELDS.creditsApplied, sourceCredits: paymentSentFields.INVOICE_FIELDS.sourceCredits,
     creditAvailable: "fldREWnrJBr5DqkBB" },

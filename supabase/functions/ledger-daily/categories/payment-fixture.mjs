@@ -18,6 +18,6 @@ export function fixture(){
  const line=put(T.lines,'line',{[L.invoices]:links(invoice.id),[L.accounts]:links(account('004.011')),[L.type]:{name:'Expense'},[L.amount]:-10.005});
  const client={dateRange:{from:'2026-11-01',to:'2026-11-30'},async readRecord(t,id){return rows.get(t+'/'+id)??null;},async readRecords(t,ids){return [...new Set(ids)].map(id=>{const r=rows.get(t+'/'+id);assert(r,'Missing fixture '+t+'/'+id);return r;});}};
  const customerBalance={receivable:async()=>100000,credit:async()=>100000};
- const evaluate=async code=>{const c=PAYMENT_CATEGORIES.find(c=>c.code===code);return createCategoryEvaluator(client,undefined,customerBalance)(c,c.tableId===T.invoices?invoice:c.tableId===T.lines?line:c.tableId===LOAN_RECORDS.table?rows.get(LOAN_RECORDS.table+"/loan"):payment);};
+ const evaluate=async code=>{const c=PAYMENT_CATEGORIES.find(c=>c.code===code);return createCategoryEvaluator(client,customerBalance)(c,c.tableId===T.invoices?invoice:c.tableId===T.lines?line:c.tableId===LOAN_RECORDS.table?rows.get(LOAN_RECORDS.table+"/loan"):payment);};
  return {invoice,payment,line,put,account,client,evaluate,customerBalance};
 }

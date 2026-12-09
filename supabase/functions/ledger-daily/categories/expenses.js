@@ -1,8 +1,8 @@
 // Current Expense chart. Each handler owns its filters; the shared writer records supplied account pairs.
-import { combinedInvoiceBranches, invoiceBranches } from "./invoice-branch.ts";
-import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields } from "../definitions.ts";
-import { OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
-import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
+import { combinedInvoiceBranches, invoiceBranches, salesTaxBranch, SALES_TAX_ACCOUNT_BRANCHES } from "./invoice-branch.ts";
+import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields, paymentSentFields } from "../definitions.ts";
+import { OFFSHORE_PAYROLL_ACCOUNTS, OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
+import { allocateInvoicePaymentCents, allocateInvoicePaymentGroupsCents } from "./payment-allocation.ts";
 
 export function createCategories(client) {
     const { TABLES: T, INVOICE_FIELDS: I, LINE_FIELDS: L, PAYMENT_FIELDS: P,
@@ -18,16 +18,30 @@ export function createCategories(client) {
         if (!invoiceMatches(invoice, "AP - Expenses (Non-Sales Tax)") || invoice.value(I.noVendorBill) || isPaychex(invoice)) return;
         const account = await invoiceAccount(invoice);
         if (!OPERATING_EXPENSE_ACCOUNTS.includes(account)) return;
-        await addInvoice(results, data, "Enter an operating expense invoice (ex: Utilities)", OPERATING_EXPENSE_ACCOUNT_MAPPING[account] ?? account, "211.100");
+        const expenseAccount = OPERATING_EXPENSE_ACCOUNT_MAPPING[account] ?? account;
+        const branch = expenseAccount === "004.013" ? [freightOutBranch(invoice)] : undefined;
+        await addInvoice(results, data, "Enter an operating expense invoice (ex: Utilities)", expenseAccount, "211.100", { branch });
     }
 
     async function handleOperatingPayment(data, results) {
         if (!sent(data)) return;
         const invoices = [];
+        const freightBills = new Set();
         for (const invoice of data.invoices) {
-            if (invoiceMatches(invoice, "AP - Expenses (Non-Sales Tax)") && !invoice.value(I.noVendorBill) && !isPaychex(invoice) && OPERATING_EXPENSE_ACCOUNTS.includes(await invoiceAccount(invoice))) invoices.push(invoice);
+            if (!invoiceMatches(invoice, "AP - Expenses (Non-Sales Tax)") || invoice.value(I.noVendorBill) || isPaychex(invoice)) continue;
+            const account = await invoiceAccount(invoice);
+            if (!OPERATING_EXPENSE_ACCOUNTS.includes(account)) continue;
+            invoices.push(invoice);
+            if ((OPERATING_EXPENSE_ACCOUNT_MAPPING[account] ?? account) === "004.013") freightBills.add(invoice.id);
         }
-        await addPayment(results, data, "When operating expenses are paid", invoices, "211.100");
+        const name = "When operating expenses are paid";
+        if (!freightBills.size) return addPayment(results, data, name, invoices, "211.100");
+        await addBranchAllocatedPayment(results, data, name, invoices,
+            invoice => freightBills.has(invoice.id) ? freightOutBranch(invoice) : invoiceBranches(invoice)[0]);
+    }
+
+    function freightOutBranch(invoice) {
+        return invoiceBranches(invoice)[0] ?? "Overhead";
     }
 
     async function handleProductInvoice(data, results) {
@@ -61,9 +75,14 @@ export function createCategories(client) {
         return charges;
     }
 
+    function paychexBranch(invoice) {
+        return invoiceBranches(invoice)[0] ?? "Overhead";
+    }
+
     async function handlePaychexInvoice(data, results) {
         for (const { line, account, cents } of await paychexLines(data.invoice)) {
-            await addResult(results, data, "Paychex vendor bill", account, "211.100", cents, [data.invoice], { entryKey: line.id, lines: [line] });
+            await addResult(results, data, "Paychex vendor bill", account, "211.100", cents, [data.invoice],
+                { entryKey: line.id, lines: [line], branch: [paychexBranch(data.invoice)] });
         }
     }
 
@@ -73,7 +92,27 @@ export function createCategories(client) {
         for (const invoice of data.invoices) {
             if ((await paychexLines(invoice)).length) invoices.push(invoice);
         }
-        await addPayment(results, data, "Paychex vendor payment", invoices, "211.100");
+        await addBranchAllocatedPayment(results, data, "Paychex vendor payment", invoices, paychexBranch);
+    }
+
+    async function addBranchAllocatedPayment(results, data, name, invoices, resolveBranch) {
+        if (!invoices.length) return;
+        const groups = Map.groupBy(invoices, resolveBranch);
+        if (groups.size === 1) {
+            const [branch] = groups.keys();
+            return addPayment(results, data, name, invoices, "211.100", undefined, { branch: branch ? [branch] : [] });
+        }
+        const allocations = [...groups].map(([branch, group]) => ({
+            branch, group, cents: allocateInvoicePaymentCents(data.payment.value(P.amount), data.invoices, group, I.paymentProportion),
+        }));
+        // Keep opposing shares in one bank movement until reconciliation can group both directions.
+        if (allocations.some(({ cents }) => cents < 0) && allocations.some(({ cents }) => cents > 0))
+            return addPayment(results, data, name, invoices, "211.100", undefined, { branch: [] });
+        const bank = await paymentAccount(data.payment);
+        const splits = [];
+        for (const { branch, group, cents } of allocations)
+            await addResult(splits, data, name, "211.100", bank, cents, group, { branch: branch ? [branch] : [] });
+        if (splits.length) results.push({ category: name, postings: splits.flatMap(split => split.postings) });
     }
 
     async function billedFreight(invoice, grossCents) {
@@ -93,8 +132,26 @@ export function createCategories(client) {
     async function handleProductPayment(data, results) {
         if (!sent(data)) return;
         const invoices = data.invoices.filter(invoice => invoiceMatches(invoice, "AP - Product"));
-        if (!invoices.length || CARD_LIABILITY_ACCOUNTS.includes(await paymentAccount(data.payment))) return;
-        await addPayment(results, data, "Every time a product invoice is paid", invoices, "211.100");
+        if (!invoices.length) return;
+        const bank = await paymentAccount(data.payment);
+        if (CARD_LIABILITY_ACCOUNTS.includes(bank)) return;
+        const name = "Every time a product invoice is paid";
+        const byBranch = new Map();
+        for (const invoice of invoices) {
+            const branch = invoiceBranches(invoice)[0] ?? null;
+            if (!byBranch.has(branch)) byBranch.set(branch, []);
+            byBranch.get(branch).push(invoice);
+        }
+        if (byBranch.size === 1) return addPayment(results, data, name, invoices, "211.100", bank);
+        const groups = [...byBranch.values()];
+        const cents = allocateInvoicePaymentGroupsCents(data.payment.value(P.amount), data.invoices, groups, I.paymentProportion);
+        // shortcut: opposing shares stay aggregated until bank reconciliation can group both directions.
+        if (cents.some(amount => amount < 0) && cents.some(amount => amount > 0))
+            return addPayment(results, data, name, invoices, "211.100", bank);
+        const splits = [];
+        for (const [index, group] of groups.entries())
+            await addResult(splits, data, name, "211.100", bank, cents[index], group);
+        if (splits.length) results.push({ category: name, postings: splits.flatMap(split => split.postings) });
     }
 
     async function handleRefundInvoice(data, results) {
@@ -105,9 +162,35 @@ export function createCategories(client) {
 
     async function salesTaxAccount(invoice) {
         const account = singleAccount(await accountNumbers(ids(invoice, I.accounts)), "Sales-tax invoice account");
-        if (!["212.100", "212.200", "212.300"].includes(account))
+        if (!SALES_TAX_ACCOUNT_BRANCHES.has(account))
             throw new Error("Sales-tax invoice must link an Illinois, Wisconsin or Minnesota Sales Tax Payable account.");
         return account;
+    }
+
+    async function vendorRebateCents(invoice) {
+        if (!invoiceMatches(invoice, "AP - Expenses (Non-Sales Tax)") || !(invoice.value(I.amount) < 0)) return null;
+        const accounts = ids(invoice, I.accounts);
+        if (accounts.length !== 1 || (await accountNumbers(accounts))[0] !== "004.011") return null;
+        return -moneyUnits(invoice.value(I.amount), 2, "Vendor rebate invoice amount");
+    }
+
+    async function handleVendorRebateInvoice(data, results) {
+        const cents = await vendorRebateCents(data.invoice);
+        if (cents) await addResult(results, data, "Vendor purchase rebate invoice", "211.100", "004.011", cents, [data.invoice]);
+    }
+
+    async function handleVendorRebateReceipt(data, results) {
+        if (!sent(data) || !(data.payment.value(P.amount) < 0)) return;
+        for (const invoice of data.invoices) {
+            const cents = await vendorRebateCents(invoice);
+            if (!cents) continue;
+            if (data.invoices.length !== 1 || cents !== -moneyUnits(data.payment.value(P.amount), 2, "Vendor rebate payment amount"))
+                throw new Error("A vendor rebate receipt must match one linked rebate invoice in full.");
+            const bank = await paymentAccount(data.payment);
+            if (![...paymentSentFields.BANK_ACCOUNT_NUMBERS, "112.300"].includes(bank))
+                throw new Error("A vendor rebate receipt must link a supported bank account.");
+            await addResult(results, data, "Vendor purchase rebate receipt", bank, "211.100", cents, [invoice]);
+        }
     }
 
     async function handleSalesTaxInvoice(data, results) {
@@ -117,14 +200,17 @@ export function createCategories(client) {
         const grossUnits = moneyUnits(invoice.value(I.amount), 4, "Invoice Amount")
             - moneyUnits(invoice.value(I.discountTotal) ?? 0, 4, "Discount Lines Total");
         const grossCents = moneyUnits(grossUnits / 10000, 2, "Gross Sales Tax Invoice Amount");
-        await addResult(results, data, "AP Sales Tax Invoice", await salesTaxAccount(invoice), "211.100", grossCents, [invoice]);
+        const account = await salesTaxAccount(invoice);
+        await addResult(results, data, "AP Sales Tax Invoice", account, "211.100", grossCents, [invoice],
+            { branch: [salesTaxBranch(invoice, account)] });
     }
 
     async function handleSalesTaxPayment(data, results) {
         if (!sent(data)) return;
         const invoices = data.invoices.filter(invoice => invoiceMatches(invoice, "AP - Expenses (Sales Tax)"));
-        await Promise.all(invoices.map(salesTaxAccount));
-        await addPayment(results, data, "AP Sales Tax Payment", invoices, "211.100");
+        const accounts = await Promise.all(invoices.map(salesTaxAccount));
+        const branches = [...new Set(invoices.map((invoice, i) => salesTaxBranch(invoice, accounts[i])))];
+        await addPayment(results, data, "AP Sales Tax Payment", invoices, "211.100", undefined, { branch: branches });
     }
 
     async function handleCardPurchase(data, results) {
@@ -172,12 +258,12 @@ export function createCategories(client) {
 
     async function handleTechAllowance(data, results) {
         if (!invoiceMatches(data.invoice, "AP - Staff") || await lineAccount(data.record) !== "005.102") return;
-        await addLine(results, data, "Employee Tech Allowance - Not Paid", "005.102", employeeBranches);
+        await addLine(results, data, "Employee Tech Allowance - Not Paid", "005.102");
     }
 
     async function handleTechAllowancePayment(data, results) {
         if (!sent(data)) return;
-        await addLinePayments(results, data, "Employee Tech Allowance - Paid", "AP - Staff", ["005.102"], "211.100", { resolveBranch: employeeBranches });
+        await addLinePayments(results, data, "Employee Tech Allowance - Paid", "AP - Staff", ["005.102"], "211.100");
     }
 
     async function handleW2Payroll(data, results) {
@@ -199,13 +285,15 @@ export function createCategories(client) {
     }
 
     async function handleOffshorePayroll(data, results) {
-        if (!invoiceMatches(data.invoice, "AP - Staff") || await lineAccount(data.record) !== "005.101") return;
-        await addLine(results, data, "Payroll - offshore - unpaid", "005.101", offshoreBranch);
+        if (!invoiceMatches(data.invoice, "AP - Staff")) return;
+        const account = await lineAccount(data.record);
+        if (!OFFSHORE_PAYROLL_ACCOUNTS.includes(account)) return;
+        await addLine(results, data, "Payroll - offshore - unpaid", account);
     }
 
     async function handleOffshorePayment(data, results) {
         if (!sent(data)) return;
-        await addLinePayments(results, data, "Payroll - offshore - paid", "AP - Staff", ["005.101"], "211.100", { resolveBranch: offshoreBranch });
+        await addLinePayments(results, data, "Payroll - offshore - paid", "AP - Staff", OFFSHORE_PAYROLL_ACCOUNTS, "211.100");
     }
 
     async function handleBonusInvoice(data, results) {
@@ -224,11 +312,16 @@ export function createCategories(client) {
     }
 
     async function handleDepreciation(data, results) {
+        const amount = moneyUnits(data.record.value(D.amount), 2, "Amount Depreciated");
+        if (!amount) return;
+        const accountId = singleAccount(ids(data.record, D.reportingAccount), "Depreciation Account (For Reporting)");
+        const [credit] = await accountNumbers([accountId]);
+        if (!/^161\.[1-9]\d{2}$/.test(credit)) throw new Error("Depreciation Account (For Reporting) must be an accumulated depreciation account for an asset class.");
         await client.loadLinkNames([data.record], [D.assets]);
         const assets = data.record.value(D.assets) || [];
-        await addResult(results, data, "Monthly depreciation of equipment, vehicles, fixtures", "009.101", "161.000",
-            moneyUnits(data.record.value(D.amount), 2, "Amount Depreciated"), [], {
+        await addResult(results, data, "Monthly depreciation of equipment, vehicles, fixtures", "009.101", credit, amount, [], {
                 branch: ["Overhead"],
+                creditRecordId: accountId,
                 notes: assets.length ? "Associated asset: " + assets.map(asset => `${asset.name} (${asset.id})`).join("; ") : undefined,
             });
     }
@@ -310,16 +403,7 @@ export function createCategories(client) {
         if (!Number.isSafeInteger(units)) throw new Error(`${label} exceeds safe money precision.`);
         return units === 0 ? 0 : units;
     }
-    function employeeBranches(invoice) {
-        return invoice.value(I.employeeBranch) ?? [];
-    }
-    function offshoreBranch(invoice) {
-        const explicit = invoice.value(I.branch)?.name;
-        if (explicit) return [explicit];
-        const branches = employeeBranches(invoice);
-        return branches.length ? branches.map(name => name === "Corporate" ? "Overhead" : name) : invoiceBranches(invoice);
-    }
-    function context(data, invoices, resolveBranch, sourceLines = []) {
+    function context(data, invoices, sourceLines = []) {
         const invoiceIds = invoices.map(invoice => invoice.id);
         const posting = { sourceRecordId: data.record.id, invoiceRecordIds: invoiceIds, branch: [] };
         if (invoiceIds.length === 1) posting.invoiceRecordId = invoiceIds[0];
@@ -328,34 +412,34 @@ export function createCategories(client) {
             posting[`${name}RecordIds`] = [...new Set(invoices.flatMap(invoice => ids(invoice, field)))].sort();
         }
         posting.stateRecordIds = [...new Set(invoices.flatMap(invoice => ids(invoice, I.states)))].sort();
-        posting.branch = combinedInvoiceBranches(invoices, resolveBranch);
+        posting.branch = combinedInvoiceBranches(invoices);
         return posting;
     }
     async function addResult(results, data, category, debit, credit, cents, invoices, options = {}) {
         if (!cents) return;
         const freight = options.freightCents ?? 0;
         const debits = [[debit, cents - freight], ["922.000", freight]];
-        const postingContext = { ...context(data, invoices, options.resolveBranch, options.lines), ...(options.branch ? { branch: options.branch } : {}) };
+        const postingContext = { ...context(data, invoices, options.lines), ...(options.branch ? { branch: options.branch } : {}) };
         results.push({ category, ...(options.entryKey ? { entryKey: options.entryKey } : {}),
             ...(options.notes ? { notes: options.notes } : {}),
             postings: debits.filter(([, amount]) => amount).map(([account, amount]) => ({
                 debitAccount: { number: OPERATING_EXPENSE_ACCOUNT_MAPPING[account] ?? account },
-                creditAccount: { number: OPERATING_EXPENSE_ACCOUNT_MAPPING[credit] ?? credit },
+                creditAccount: options.creditRecordId ? { recordId: options.creditRecordId } : { number: OPERATING_EXPENSE_ACCOUNT_MAPPING[credit] ?? credit },
                 amount: (amount / 100).toFixed(2), ...postingContext,
             })) });
     }
-    async function addInvoice(results, data, name, debit, credit) {
-        await addResult(results, data, name, debit, credit, moneyUnits(data.invoice.value(I.amount), 2, "Invoice Amount"), [data.invoice]);
+    async function addInvoice(results, data, name, debit, credit, options) {
+        await addResult(results, data, name, debit, credit, moneyUnits(data.invoice.value(I.amount), 2, "Invoice Amount"), [data.invoice], options);
     }
-    async function addLine(results, data, name, debit, resolveBranch) {
-        await addResult(results, data, name, debit, "211.100", moneyUnits(data.record.value(L.amount), 2, "Line Amount"), [data.invoice], { resolveBranch });
+    async function addLine(results, data, name, debit) {
+        await addResult(results, data, name, debit, "211.100", moneyUnits(data.record.value(L.amount), 2, "Line Amount"), [data.invoice]);
     }
-    async function addPayment(results, data, name, invoices, debit, credit) {
+    async function addPayment(results, data, name, invoices, debit, credit, options) {
         if (!invoices.length) return;
         await addResult(results, data, name, debit, credit || await paymentAccount(data.payment),
-            allocateInvoicePaymentCents(data.payment.value(P.amount), data.invoices, invoices, I.paymentProportion), invoices);
+            allocateInvoicePaymentCents(data.payment.value(P.amount), data.invoices, invoices, I.paymentProportion), invoices, options);
     }
-    async function addLinePayments(results, data, name, vendorType, accounts, debit, { resolveBranch, withholdingAccount } = {}) {
+    async function addLinePayments(results, data, name, vendorType, accounts, debit, { withholdingAccount } = {}) {
         // shortcut: these invoices receive one full payment; revisit selection if partial payments are introduced.
         const invoices = data.invoices.filter(invoice => invoiceMatches(invoice, vendorType) && invoice.text(I.status) === "Fully Paid");
         if (!invoices.length) return;
@@ -393,10 +477,10 @@ export function createCategories(client) {
                 if (!groups.size || net < 0) throw new Error("Insurance withholding must be covered by the matching payroll lines.");
                 hasWithholding = true;
                 // The insurance deduction reduces payroll AP on the invoice line. Only net payroll moves cash.
-                await addResult(results, data, name, debit, credit, net, [invoice], { entryKey: invoice.id + ":net-payroll", resolveBranch, lines: [...payroll.flatMap(group => group.lines), ...deductions] });
+                await addResult(results, data, name, debit, credit, net, [invoice], { entryKey: invoice.id + ":net-payroll", lines: [...payroll.flatMap(group => group.lines), ...deductions] });
             } else {
                 for (const [account, group] of groups) {
-                    await addResult(results, data, name, debit, credit, group.cents, [invoice], { entryKey: invoice.id + ":" + account, resolveBranch, lines: group.lines });
+                    await addResult(results, data, name, debit, credit, group.cents, [invoice], { entryKey: invoice.id + ":" + account, lines: group.lines });
                 }
             }
         }
@@ -441,6 +525,7 @@ export function createCategories(client) {
         "EXP-25": handleBadDebtRecovery, "EXP-26": handleTaxPayment, "EXP-27": handleBankFeePayment,
         "EXP-32": handleRefundInvoice, "EXP-33": handleSalesTaxInvoice, "EXP-34": handleSalesTaxPayment,
         "EXP-35": handlePaychexInvoice, "EXP-36": handlePaychexPayment,
+        "EXP-37": handleVendorRebateInvoice, "EXP-38": handleVendorRebateReceipt,
     };
     return { fields, async evaluate(rule, recordId, tableId) {
         const handler = handlers[rule];

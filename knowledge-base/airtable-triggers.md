@@ -51,6 +51,27 @@ approval/retry proof. Authorized live verification covered 62 Expense sources ac
 reconciliation. See the [Expense review](../docs/expense-audit.md) for coverage gaps. The daily
 schedule remains disabled; restoration is deferred.
 
+## Ledger amount changes
+
+FIN compares the current signed amount with `Ledger Amount Snapshot` in cents. The
+`Needs Ledger Amount Adjustment` formula flags a difference once there is a snapshot.
+A blank snapshot has no baseline. A change to or from zero can be flagged.
+
+The scheduled production worker and dashboard Sync Ledger handle these flags before ordinary
+posting. The worker reruns the normal posting rules and compares the result with the original
+journals plus their posted adjustments. Verified differences post on the Chicago processing date.
+The originals stay in place, and adjustment journals link to them through `adjusts_entry_id`.
+A linked payment or other settlement must meet its rule's checks before an adjustment can post.
+
+The worker saves the journal and pending Airtable writeback together. It confirms the Airtable
+journal references and snapshot before clearing the writeback. A retry can finish the writeback
+without repeating the journal. On an explicit reversal, the original and its adjustments must
+stay together.
+
+Finance corrects amounts in the owning FIN records. Unresolved edits appear in Periods >
+Amount adjustments. Correct the source and use Sync Ledger to reevaluate it. A change to a linked
+allocation that leaves the watched total unchanged may need separate review.
+
 ## Ownership and specification
 
 [T-Chart.xlsx](https://chicagobrass.sharepoint.com/:x:/r/Intranet/_layouts/15/Doc.aspx?sourcedoc=%7BF609079B-B392-421C-A170-878D5E60CD60%7D&file=T-Chart.xlsx&action=default&mobileredirect=true)

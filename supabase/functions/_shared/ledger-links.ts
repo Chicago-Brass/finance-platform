@@ -1,5 +1,6 @@
 // Airtable posting cache shared by current webhooks and the future daily worker.
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
+import { AMOUNT_SNAPSHOT_FIELDS, provenPostedAmount } from "./posted-amount-snapshot.ts";
 import { lockLedgerSource } from "./period-review.ts";
 import { LOAN_TABLE, LOAN_LINK_FIELDS } from "./loan-record.ts";
 import { MANUAL_TABLE, MANUAL_FIELDS } from "./manual-journal.ts";
@@ -97,10 +98,10 @@ export function validateLinkSource(source: LedgerSource) {
 }
 
 async function ledgerLinkRows(tx: TransactionSql, source: LedgerSource) {
-  const rows = await tx<(LedgerReference & { reversal_id: string | null; reversal_date: string | null; entry_date: string; posting_cycle: string | null })[]>`
+  const rows = await tx<(LedgerReference & { reversal_id: string | null; reversal_date: string | null; entry_date: string; posting_cycle: string | null; status: string })[]>`
     select o.rule_code as rule, o.source_entry_key as key, o.id::text,
       to_char(coalesce(o.posted_at,o.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as datetime,
-      o.entry_date::text, r.id::text as reversal_id, r.entry_date::text as reversal_date, o.posting_cycle::text
+      o.entry_date::text, o.status::text, r.id::text as reversal_id, r.entry_date::text as reversal_date, o.posting_cycle::text
     from ledger_private.current_airtable_journals(${source.tableId},${source.recordId}) o
     left join public.journal_entries r on r.reverses_entry_id=o.id and r.status in ('posted','pending')
     where o.source_system='airtable' and o.source_table=${source.tableId} and o.source_record_id=${source.recordId}
@@ -122,7 +123,7 @@ export async function readLedgerLinks(tx: TransactionSql, source: LedgerSource):
 }
 
 // Verification and any compensating delete share the writer's source lock.
-export async function syncLedgerLinks(sql: Sql, source: LedgerSource, token: string, fetcher: typeof fetch = fetch, deadline = Date.now() + 90_000, newJournalIds: string[] = [], repostId?: string, clearEmpty = false): Promise<LedgerLinks> {
+export async function syncLedgerLinks(sql: Sql, source: LedgerSource, token: string, fetcher: typeof fetch = fetch, deadline = Date.now() + 90_000, newJournalIds: string[] = [], repostId?: string, clearEmpty = false, captureAmount: boolean | number = false): Promise<LedgerLinks> {
   validateLinkSource(source);
   const fields = LINK_FIELDS[source.tableId as keyof typeof LINK_FIELDS];
   if (!token) throw new LedgerWritebackError();
@@ -145,9 +146,17 @@ export async function syncLedgerLinks(sql: Sql, source: LedgerSource, token: str
     const { reference } = fields;
     const reverse = REVERSE_FIELDS[source.tableId];
     if (!links.journalEntryIds.length && !clearEmpty) return { links, rolledBack: false };
-    const priorReference = await readLinkFields(source, [reference], token, fetcher, deadline);
+    const amountFields = captureAmount !== false && rows.length && rows.every(row => row.status === "posted" && !row.reversal_id)
+      ? AMOUNT_SNAPSHOT_FIELDS[source.tableId] : undefined;
+    const priorReference = await readLinkFields(source,
+      amountFields ? [reference, amountFields.amount, amountFields.snapshot] : [reference], token, fetcher, deadline);
     if (!priorReference) throw new LedgerWritebackError("unconfirmed", { operation: "GET", status: 200, attempt: 1, reason: "invalid_response" });
+    const snapshot = amountFields && (priorReference[amountFields.snapshot] == null || repostId)
+      ? await provenPostedAmount(tx, source.tableId, links.journalEntryIds,
+        typeof captureAmount === "number" ? captureAmount : priorReference[amountFields.amount])
+      : undefined;
     const values = {
+      ...(amountFields && snapshot !== undefined ? { [amountFields.snapshot]: snapshot } : {}),
       [reference]: serializeLedgerReferences(rows, priorReference[reference]),
       ...("posted" in fields ? { [fields.posted]: links.journalEntryIds.length > 0 } : {}),
       ...(resetReversal ? { [reverse.reverse]: false, [reverse.reverseDate]: null } : {}),
@@ -183,7 +192,7 @@ export async function syncLedgerLinks(sql: Sql, source: LedgerSource, token: str
   return result.links;
 }
 
-function fieldsMatch(values: Record<string, string | boolean | null>, actual: Record<string, unknown>) {
+function fieldsMatch(values: Record<string, string | number | boolean | null>, actual: Record<string, unknown>) {
   return Object.entries(values).every(([id, value]) =>
     value === null || value === false ? (actual[id] ?? value) === value : actual[id] === value);
 }
@@ -200,7 +209,7 @@ async function readLinkFields(source: LedgerSource, fields: string[], token: str
   return record?.fields as Record<string, unknown> | undefined;
 }
 
-async function writeAndRead(source: LedgerSource, values: Record<string, string | boolean | null>, token: string, fetcher: typeof fetch, deadline: number): Promise<{ fields: Record<string, unknown>; failure?: WritebackFailure }> {
+async function writeAndRead(source: LedgerSource, values: Record<string, string | number | boolean | null>, token: string, fetcher: typeof fetch, deadline: number): Promise<{ fields: Record<string, unknown>; failure?: WritebackFailure }> {
   const url = `https://api.airtable.com/v0/${FIN_BASE}/${source.tableId}`;
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   let snapshot: { fields: Record<string, unknown>; failure?: WritebackFailure } = { fields: {} };

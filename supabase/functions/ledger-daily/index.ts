@@ -1,8 +1,8 @@
 import { readCustomerBalance } from "../_shared/customer-credit.ts";
+import { readLoanOpening } from "../_shared/loan-record.ts";
 // Scheduler-neutral webhook. Airtable or Make owns when to invoke it.
 import { createCategoryEvaluator } from "./categories/index.ts";
 import { addJournalDisplay } from "./categories/journal-display.ts";
-import { readRemainingDeposit } from "../_shared/shipping-deposit.ts";
 import postgres from "npm:postgres@3.4.9";
 import { handleDailyRequest } from "./handler.ts";
 import { AirtableClient } from "./airtable.ts";
@@ -36,7 +36,7 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, request 
     try { return await client.fetch(url, options); }
     finally { writebackMs += performance.now() - start; }
   };
-  const evaluate = createCategoryEvaluator(client, (id, depositCents) => readRemainingDeposit(sql!, id, depositCents), readCustomerBalance(sql!));
+  const evaluate = createCategoryEvaluator(client, readCustomerBalance(sql!), readLoanOpening(sql!));
   const result = await runLedgerSync(runKey, state, {
     client,
     runs: new DatabaseRunStore(sql!),
@@ -55,8 +55,6 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, request 
   return result;
 }, options => {
   const client = new AirtableClient(environment.airtableToken, Date.now()+90_000, fetch, {readOnly:true,dateRange:options.dateRange,ignorePostingMarkers});
-  return testLedgerSync(client, options, createCategoryEvaluator(client, (id, depositCents) => {
-    if (!environment.databaseUrl) throw new Error("A database connection is required to preview shipment releases.");
-    return readRemainingDeposit(database(), id, depositCents);
-  }, readCustomerBalance(database())));
+  const db = database();
+  return testLedgerSync(client, options, createCategoryEvaluator(client, readCustomerBalance(db), readLoanOpening(db)));
 }, codes => resolveDisplayRules(database(),codes), source => enqueueSourceReposts(database(), source))));

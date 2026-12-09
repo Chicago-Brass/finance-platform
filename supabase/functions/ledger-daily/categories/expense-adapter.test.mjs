@@ -36,6 +36,7 @@ function fixture(){
   });
   const depreciation=put(T.depreciation,ID.depreciation,{
     fld58fd0YHB0YRxC1:15.75,fldQ299tE4wJB4SmH:'2026-11-08',fldLXqVZ4TUaxq8kF:[],
+    [F.DEPRECIATION_FIELDS.reportingAccount]:links(account('161.100')),
   });
   const client={async readRecord(t,id){return rows.get(t+'/'+id)??null;},async readRecords(t,ids){return ids.map(id=>{const row=rows.get(t+'/'+id);assert(row,'Missing synthetic record '+t+'/'+id);return row;});},async loadLinkNames(){}};
   const definition=(code,table,eventType='entry_requested')=>({id:code,code,name:code,module:'expenses',tableId:table,eventType,input:'record',status:'implemented',filter:()=> 'TRUE()'});
