@@ -64,6 +64,9 @@ The originals stay in place, and adjustment journals link to them through `adjus
 A linked payment or other settlement must meet its rule's checks before an adjustment can post.
 A future-dated payment with no ledger journal does not hold a bill adjustment. The payment
 continues to use its own posting date.
+An AR deposit, full, or balance invoice with one linked receipt can adjust when the ordinary
+receipt calculation against the revised invoice matches its posted journal. A changed receipt,
+credit application, or shipment dependency requires review.
 
 The worker saves the journal and pending Airtable writeback together. It confirms the Airtable
 journal references and snapshot before clearing the writeback. A retry can finish the writeback

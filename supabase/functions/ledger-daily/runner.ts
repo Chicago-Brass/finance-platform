@@ -8,7 +8,7 @@ import { writeBack } from "./writeback.ts";
 import { BudgetExceeded, retry } from "./retry.ts";
 import type { LedgerStore, RunState, RunStore, CategoryDefinition, SyncSource, SyncDateRange, RunJob, RuleAttempt } from "./types.ts";
 import type { LedgerPaymentEvent } from "../ledger-payment/ledger.ts";
-import { amountWatches, INVOICE_LINES, recordAmountReview, runAmountAdjustments, SETTLED_LINE_RULES } from "./amount-adjustments.ts";
+import { amountWatches, AR_RECEIPT_RULES, INVOICE_LINES, INVOICES, recordAmountReview, runAmountAdjustments, SETTLED_LINE_RULES } from "./amount-adjustments.ts";
 
 export function initialState(categoryCodes: string[], dryRun: boolean, source?: SyncSource, dateRange?: SyncDateRange, createdFrom?: string): RunState {
   const unknown = categoryCodes.filter(code => !CATEGORIES.some(c => c.code === code));
@@ -52,10 +52,11 @@ export async function runLedgerSync(runKey: string, requested: RunState, deps: D
   try {
     if (!state.done) await measure("discoveryMs", () => client.initialize());
     const canWrite = !state.dryRun && !client.ignorePostingMarkers;
-    const amountRules = CATEGORIES.filter(category => state.categoryIds.includes(category.id) &&
+    const linkedReceiptRules = state.source?.tableId === INVOICES ? [...AR_RECEIPT_RULES.values()] : [];
+    const amountRules = CATEGORIES.filter(category => (state.categoryIds.includes(category.id) || linkedReceiptRules.includes(category.code)) &&
       (!deps.enabledRuleCodes || deps.enabledRuleCodes.has(category.code)));
     const watches = amountWatches(client, ledger, state, amountRules, canWrite);
-    if (!state.done && scheduled && !state.source && !state.repostId)
+    if (!state.done && (scheduled || state.source?.tableId === INVOICES) && !state.repostId)
       processed = await runAmountAdjustments({ client, runs, ledger, job, amountRules, watches, evaluate, maxRecords, deadline, recordAttempt, recordError, safeAttemptError, log, runKey });
     async function discoveryWindow() {
       const day = state.dateRange!.to;

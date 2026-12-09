@@ -1,5 +1,5 @@
 import type { AirtableClient, AirtableRecord } from "./airtable.ts";
-import { sourceFields } from "./categories/index.ts";
+import { createCategoryEvaluator, sourceFields } from "./categories/index.ts";
 import { POSTING_FIELDS, paymentSentFields, paymentEventsFields, invoiceWorkerFields, depreciationFields, prepayFields, LOAN_RECORDS } from "./definitions.ts";
 import { BudgetExceeded } from "./retry.ts";
 import type { LedgerStore, RunState, RunStore, CategoryDefinition, RunJob, RuleAttempt } from "./types.ts";
@@ -22,6 +22,7 @@ const CREDIT_BASED_PAYMENTS = new Set(["PAY-03", "PAY-11"]);
 export const REVIEW_ONLY_INVOICE_AMOUNT_RULES = new Set(["PAY-28"]);
 const INVOICE_CREDIT_FIELDS = [paymentSentFields.INVOICE_FIELDS.sourceCredits, paymentSentFields.INVOICE_FIELDS.creditsApplied];
 const INVOICE_SETTLEMENT_FIELDS = [INVOICE_PAYMENT_FIELD, ...INVOICE_CREDIT_FIELDS];
+export const AR_RECEIPT_RULES = new Map([["INV-12", "INV-13"], ["INV-15", "INV-16"]]);
 
 function hasValue(value: unknown) {
   return Array.isArray(value) ? value.length > 0 : Boolean(value);
@@ -118,20 +119,23 @@ export async function runAmountAdjustments({ client, runs, ledger, job, amountRu
   let processed = 0;
   const cashPaymentRules = amountRules.filter(category => category.tableId === PAYMENTS && CASH_PAYMENT_AMOUNT_RULES.has(category.code));
   for (const watch of watches) {
-    if (!watch.rules.length || (!watch.post && !ledger.adjustPostedAmount && !ledger.adjustEvaluatedAmount) || processed >= maxRecords) continue;
+    if (!watch.rules.length || (!watch.post && !ledger.adjustPostedAmount && !ledger.adjustEvaluatedAmount) || processed >= maxRecords ||
+        (state.source && state.source.tableId !== watch.tableId)) continue;
     const { tableId, amountField, snapshotField, flag, checkpoint, rules } = watch;
     const ownerRules = amountRules.filter(rule => rule.tableId === tableId);
     let ids = checkpoint ? state[checkpoint] : state.otherAmountAdjustmentIds?.[tableId];
     if (!ids) {
       const discovered = await ledger.listAmountWritebacks?.(tableId) ?? [];
+      const flagFilter = client.eq(tableId, flag, 1);
+      const filter = state.source ? `AND(RECORD_ID()=${JSON.stringify(state.source.recordId)},${flagFilter})` : flagFilter;
       let offset: string | null = null;
       do {
-        const page = await client.queryIds(tableId, client.eq(tableId, flag, 1), offset);
+        const page = await client.queryIds(tableId, filter, offset);
         discovered.push(...page.ids);
         offset = page.offset;
       } while (offset);
       discovered.push(...await ledger.listAmountReviews?.(tableId, ownerRules.map(rule => rule.code)) ?? []);
-      ids = [...new Set(discovered)];
+      ids = [...new Set(discovered)].filter(id => !state.source || id === state.source.recordId);
       if (checkpoint) state[checkpoint] = ids;
       else (state.otherAmountAdjustmentIds ??= {})[tableId] = ids;
       await runs.save(job);
@@ -233,17 +237,41 @@ export async function runAmountAdjustments({ client, runs, ledger, job, amountRu
             INVOICE_SETTLEMENT_FIELDS.some(field => hasValue(source.value(field))) ? source : null);
           if (settlementInvoice) {
             const links = settlementInvoice.value(INVOICE_PAYMENT_FIELD);
-            if (!Array.isArray(links) || !links.length || !cashPaymentRules.length || links.some(link => typeof link?.id !== "string") ||
+            const invoiceType = discountInvoice ? null : source.text(invoiceWorkerFields.INVOICE_FIELDS.type);
+            const receiptRule = !discountInvoice && invoiceType === "AR"
+              ? cashPaymentRules.find(rule => rule.code === AR_RECEIPT_RULES.get(category.code))
+              : undefined;
+            const paymentRules = receiptRule ? [receiptRule] : cashPaymentRules;
+            if (!Array.isArray(links) || !links.length || !paymentRules.length || links.some(link => typeof link?.id !== "string") ||
                 (discountInvoice ? links.length !== 1 : ["EXP-32", "INV-08"].includes(category.code) ||
-                  source.text(invoiceWorkerFields.INVOICE_FIELDS.type) !== "AP" ||
+                  (invoiceType !== "AP" && (!receiptRule || links.length !== 1)) ||
                   INVOICE_CREDIT_FIELDS.some(field => hasValue(source.value(field)))))
               throw new Error("Invoice has linked payments or credits and needs allocation review.");
             const linkedIds = [...new Set<string>(links.map(link => link.id))].sort();
             for (const linkedId of linkedIds) client.clearRecordCache({ tableId: PAYMENTS, recordId: linkedId });
             const linked = await client.readRecords(PAYMENTS, linkedIds,
-              [PAYMENT_AMOUNT, paymentSentFields.PAYMENT_FIELDS.date, paymentSentFields.PAYMENT_FIELDS.invoices, ...cashPaymentRules.flatMap(sourceFields)]);
+              [PAYMENT_AMOUNT, paymentSentFields.PAYMENT_FIELDS.date, paymentSentFields.PAYMENT_FIELDS.invoices, ...paymentRules.flatMap(sourceFields)]);
             for (const payment of linked) {
               const paymentAmount = signedCents(payment.value(PAYMENT_AMOUNT));
+              if (receiptRule) {
+                const invoices = payment.value(paymentSentFields.PAYMENT_FIELDS.invoices);
+                if (!paymentAmount || Number(paymentAmount) <= 0 || Number(paymentAmount) > Number(target) ||
+                    !Array.isArray(invoices) || invoices.length !== 1 || invoices[0]?.id !== recordId ||
+                    hasValue(payment.value(invoiceWorkerFields.PAYMENT_FIELDS.generatedCredits)) ||
+                    payment.value(POSTING_FIELDS[PAYMENTS].reverse) || payment.value(POSTING_FIELDS[PAYMENTS].reverseDate))
+                  throw new Error("Customer receipt requires allocation review before adjusting the invoice.");
+                // The one receipt is replayed against the revised face amount before any settlement.
+                const replayReceipt = createCategoryEvaluator(client, {
+                  receivable: async id => id === recordId ? Number(target.replace(".", "")) : null,
+                  credit: async () => 0,
+                });
+                const event = await replayReceipt(receiptRule, payment);
+                if (!event || event.categories.length !== 1 || event.categories[0].ruleCode !== receiptRule.code ||
+                    event.categories[0].notes)
+                  throw new Error("Customer receipt requires allocation review before adjusting the invoice.");
+                paymentChecks.push({ source: { tableId: PAYMENTS, recordId: payment.id }, events: [event], amount: paymentAmount });
+                continue;
+              }
               if (discountInvoice) {
                 if (!paymentAmount || paymentAmount === "0.00") throw new Error("A linked payment has no complete posting calculation.");
                 const invoices = payment.value(paymentSentFields.PAYMENT_FIELDS.invoices);
