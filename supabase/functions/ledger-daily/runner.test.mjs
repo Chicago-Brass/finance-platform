@@ -821,10 +821,11 @@ test('an AP invoice adjustment verifies linked cash at its current amount', asyn
       [invoice.amount]: value, [invoice.payments]: [{id: linkedId}],
     })[field] ?? null,
   });
-  deps.client.readRecords = async (table, ids) => {
+  deps.client.readRecords = async (table, ids, fields) => {
     assert.equal(table, P);
     assert.deepEqual(ids, [linkedId]);
-    return [{id: linkedId, value: field => field === PF.amount ? 600 : null}];
+    assert(fields.includes(PF.date));
+    return [{id: linkedId, value: field => ({[PF.amount]: 600, [PF.date]: '2026-12-18'})[field] ?? null}];
   };
   deps.client.withAmount = async (_source, _field, prior, replay) => {
     value = prior;
@@ -842,8 +843,8 @@ test('an AP invoice adjustment verifies linked cash at its current amount', asyn
     assert.equal(before.categories[0].postings[0].amount, '1000.00');
     assert.equal(after.categories[0].postings[0].amount, '1200.00');
     assert.equal(target, '1200.00');
-    assert.deepEqual(checks.map(check => [check.source.recordId, check.amount, check.events[0].categories[0].ruleCode]),
-      [[linkedId, '600.00', 'EXP-16']]);
+    assert.deepEqual(checks.map(check => [check.source.recordId, check.amount, check.date, check.events[0].categories[0].ruleCode]),
+      [[linkedId, '600.00', '2026-12-18', 'EXP-16']]);
     verified = true;
     return 1;
   };

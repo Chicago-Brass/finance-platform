@@ -11,7 +11,7 @@ import { DIRECT_INVOICE_AMOUNT_RULES, INVOICE_AMOUNT_RULES, INVOICE_LINE_AMOUNT_
 
 interface AccountReference { recordId?: string; number?: string }
 interface LedgerSource { tableId: string; recordId: string; recordName?: string }
-export interface LedgerPaymentCheck { source: LedgerSource; events: LedgerPaymentEvent[]; amount: string }
+export interface LedgerPaymentCheck { source: LedgerSource; events: LedgerPaymentEvent[]; amount: string | null; date?: string }
 export interface LedgerPosting {
   debitAccount: AccountReference;
   creditAccount: AccountReference;
@@ -762,7 +762,22 @@ export async function adjustSourceAmount(
       }
     }
     if (invoiceSettlement || (earlyDiscount && changes.length)) for (const payment of paymentChecks) {
-      if (payment.source.tableId !== PAYMENT_TABLE || !payment.events.length)
+      if (payment.source.tableId !== PAYMENT_TABLE)
+        throw new PostingError("A linked payment has no complete posting calculation.");
+      if (invoiceSettlement && payment.date) {
+        validateDate(payment.date);
+        await lockLedgerSource(tx, payment.source);
+        // A future payment without a journal has no ledger allocation for the bill to preserve.
+        const [scheduled] = await tx<{ unposted: boolean }[]>`
+          select ${payment.date}::date > (clock_timestamp() at time zone 'America/Chicago')::date
+            and not exists (select 1 from public.journal_entries
+              where source_table=${PAYMENT_TABLE} and source_record_id=${payment.source.recordId})
+            and not exists (select 1 from ledger_private.ledger_source_cancellations
+              where source_table=${PAYMENT_TABLE} and source_record_id=${payment.source.recordId})
+            as unposted`;
+        if (scheduled?.unposted) continue;
+      }
+      if (!payment.amount || payment.amount === "0.00" || !payment.events.length)
         throw new PostingError("A linked payment has no complete posting calculation.");
       await adjustSourceAmount(sql, payment.source, payment.events, payment.events, {
         transaction: tx, verifyOnly: true, previousCashAmount: payment.amount, writebackAmount: payment.amount,

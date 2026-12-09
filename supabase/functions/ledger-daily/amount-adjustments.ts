@@ -241,23 +241,26 @@ export async function runAmountAdjustments({ client, runs, ledger, job, amountRu
             const linkedIds = [...new Set<string>(links.map(link => link.id))].sort();
             for (const linkedId of linkedIds) client.clearRecordCache({ tableId: PAYMENTS, recordId: linkedId });
             const linked = await client.readRecords(PAYMENTS, linkedIds,
-              [PAYMENT_AMOUNT, paymentSentFields.PAYMENT_FIELDS.invoices, ...cashPaymentRules.flatMap(sourceFields)]);
+              [PAYMENT_AMOUNT, paymentSentFields.PAYMENT_FIELDS.date, paymentSentFields.PAYMENT_FIELDS.invoices, ...cashPaymentRules.flatMap(sourceFields)]);
             for (const payment of linked) {
               const paymentAmount = signedCents(payment.value(PAYMENT_AMOUNT));
-              if (!paymentAmount || Number(paymentAmount) === 0) throw new Error("A linked payment has no complete posting calculation.");
               if (discountInvoice) {
+                if (!paymentAmount || paymentAmount === "0.00") throw new Error("A linked payment has no complete posting calculation.");
                 const invoices = payment.value(paymentSentFields.PAYMENT_FIELDS.invoices);
                 if (!Array.isArray(invoices) || invoices.length !== 1 || invoices[0]?.id !== discountInvoice.id ||
                     signedCents(discountInvoice.value(AMOUNT)) !== paymentAmount)
                   throw new Error("Early-payment discount amount changed. Review the discount with its linked bill and payment.");
               }
               const events: LedgerPaymentEvent[] = [];
-              for (const rule of cashPaymentRules) {
+              for (const rule of paymentAmount && paymentAmount !== "0.00" ? cashPaymentRules : []) {
                 const event = await evaluate(rule, payment);
                 if (event && !event.customerSettlement) events.push(event);
               }
-              if (!events.length) throw new Error("A linked payment has no complete posting calculation.");
-              paymentChecks.push({ source: { tableId: PAYMENTS, recordId: payment.id }, events, amount: paymentAmount });
+              const date = payment.value(paymentSentFields.PAYMENT_FIELDS.date);
+              if (!events.length && (discountInvoice || typeof date !== "string"))
+                throw new Error("A linked payment has no complete posting calculation.");
+              paymentChecks.push({ source: { tableId: PAYMENTS, recordId: payment.id }, events, amount: paymentAmount,
+                ...(typeof date === "string" ? { date } : {}) });
             }
           }
           const usePosted = ledger.adjustPostedAmount && !matches.some(match =>
