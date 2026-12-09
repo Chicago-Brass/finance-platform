@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runLedgerSync, initialState } from './runner.ts';
 import { candidateFormula, CATEGORIES } from './queries.ts';
+import { createCategoryEvaluator } from './categories/index.ts';
 import { POSTING_FIELDS, paymentSentFields, expenseWorkerFields, depreciationFields, LOAN_RECORDS, invoiceWorkerFields, MANUAL_TABLE, MANUAL_FIELDS, MANUAL_LINE_TABLE, MANUAL_LINE_FIELDS } from './definitions.ts';
 import { BudgetExceeded, RetryableError, retry } from './retry.ts';
 import { serializeLedgerReferences } from '../_shared/ledger-links.ts';
@@ -873,6 +874,60 @@ test('regular posting passes the evaluated source amount to the shared journal w
   assert.equal(result.stats.errors, 0);
   assert.equal(calls.posts, 1);
   assert.equal(calls.updates.length, 0);
+});
+
+test('targeted AR adjustments replay the linked receipt and hold an overpayment', async () => {
+  const {TABLES: T, INVOICE_FIELDS: I, PAYMENT_FIELDS: R, ACCOUNT_FIELDS: A} = invoiceWorkerFields;
+  const invoiceId = 'rec00000000000201', paymentId = 'rec00000000000202', bankId = 'rec00000000000203';
+  const otherId = 'rec00000000000204';
+  const amountFlag = 'fldO3NIp5kPjP9kyy', snapshot = 'fldIQUSA3CtINvcs1';
+  const day = '2026-12-07';
+  const record = (id, fields) => ({id, name: id, value: field => fields[field] ?? null, text: field => String(fields[field] ?? '')});
+
+  for (const [kind, rule, receiptRule, amount] of [
+    ['Deposit Invoice', 'INV-12', 'INV-13', 80],
+    ['Full Invoice', 'INV-15', 'INV-16', 80],
+    ['Full Invoice', 'INV-15', 'INV-16', 70],
+  ]) {
+    const {deps, calls} = setup({records: []});
+    const records = new Map([
+      [invoiceId, record(invoiceId, {[I.type]: 'AR', [I.kind]: kind, [I.vendorTypeAR]: 'AR - Product',
+        [I.date]: day, [I.amount]: amount, [I.paymentProportion]: 1, [I.payments]: [{id: paymentId}],
+        [amountFlag]: 1, [snapshot]: 100})],
+      [paymentId, record(paymentId, {[R.date]: day, [R.amount]: 80, [R.sent]: true, [R.recordType]: 'Regular Payment',
+        [R.invoices]: [{id: invoiceId}], [R.accounts]: [{id: bankId}]})],
+      [bankId, record(bankId, {[A.number]: '112.300'})],
+    ]);
+    deps.client.queryIds = async (table, formula) => ({
+      ids: table === T.invoices && formula.includes('{'+amountFlag+'}=1') ? [invoiceId, otherId] : [],
+      offset: null,
+    });
+    deps.client.readRecord = async (_table, id) => {
+      assert.notEqual(id, otherId);
+      return records.get(id);
+    };
+    deps.client.readRecords = async (table, ids) => Promise.all(ids.map(id => deps.client.readRecord(table, id)));
+    deps.evaluate = createCategoryEvaluator(deps.client);
+    deps.ledger.adjustEvaluatedAmount = async () => assert.fail('Expected the posted journal comparison');
+    let writerCalls = 0;
+    deps.ledger.adjustPostedAmount = async (owner, _events, rules, baseline, target, checks) => {
+      assert.deepEqual([owner.recordId, rules, baseline, target], [invoiceId, [rule], '100.00', '80.00']);
+      const [check] = checks;
+      const [credit] = check.events[0].categories;
+      assert.deepEqual([check.source.recordId, check.amount, credit.ruleCode], [paymentId, '80.00', receiptRule]);
+      assert.deepEqual(credit.postings.map(posting => [posting.debitAccount.number, posting.creditAccount.number, posting.amount]),
+        [['112.300', '121.100', '80.00']]);
+      assert.equal(receiptRule !== 'INV-16' || check.events[0].customerSettlement.receivables[0].openCents === 8000, true);
+      writerCalls++;
+      return 1;
+    };
+    const result = await runLedgerSync('target-ar-change-'+rule+'-'+amount, initialState([rule], false,
+      {tableId: T.invoices, recordId: invoiceId}, {from: day, to: day}), deps);
+    assert.equal(result.done, true);
+    assert.equal(writerCalls, amount === 80 ? 1 : 0);
+    assert.equal(result.stats.errors, amount === 80 ? 0 : 1);
+    assert.deepEqual(calls.updates.map(row => [row.id, row.fields[snapshot]]), amount === 80 ? [[invoiceId, 80]] : []);
+  }
 });
 
 test('a dirty invoice outside replay coverage is reviewed under its actual posted rule', async () => {
