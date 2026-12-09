@@ -245,7 +245,7 @@ export const expenseWorkerFields = {
   TABLES: { ...expenseFields.TABLES, payments: paymentSentFields.TABLES.payments, prepay: prepayFields.TABLE, depreciation: depreciationFields.TABLE, purchaseOrders: "tblKYrjzqdjVydWwf" },
   INVOICE_FIELDS: { ...expenseFields.INVOICE_FIELDS, ...LOAN_INVOICE_LINKS, paymentProportion: "fld9UHq6aOrCVzmwL", manualJournals: INVOICE_MANUAL_FIELD, discountTotal: "fldsPglrh1E185nU4", status: "fld2YNpvvqweloE6S", cancelled: "fldbovm1ab4HOZDBe", prepayLogs: "fldINdIcixfdPbgw0", noVendorBill: "fldYZBfXWpNCWd0sg",
     lineFreight: "fldkYIjJT4WPz46eR", poFreight: "fldYDH7AJbrrPZpt9", poTotal: "fldGhQCySbyUOXQIG" },
-  PURCHASE_ORDER_FIELDS: { invoices: "fldMH4h278hsKVkLB" },
+  PURCHASE_ORDER_FIELDS: { invoices: "fldMH4h278hsKVkLB", type: "fldU7VrLhERezq4UY", transactions: "fldLKPkMDlN5hT8T5" },
   LINE_FIELDS: { ...expenseFields.LINE_FIELDS, status: "fldmIVFZRPfKf0QoX", vendorType: "fldflW5cKyjNYB0SJ" },
   PAYMENT_FIELDS: {
     name: paymentSentFields.PAYMENT_FIELDS.name, amount: paymentSentFields.PAYMENT_FIELDS.amount,
@@ -277,7 +277,7 @@ export const invoiceWorkerFields = {
   PAYMENT_FIELDS: { ...expenseWorkerFields.PAYMENT_FIELDS, generatedCredits: "fldTFJk0nOKA1Us6O" },
   SHIPPING_FIELDS: { shipped: "fldT5SpQIhqNKSpsq", date: "fldGfOdjTKM2AqznR",
     mtas: "fldkAdTo7X05U5HuJ", transactions: "fldOG66uC3CWkKSAO" },
-  TRANSACTION_FIELDS: { invoices: "fldm8qyxxm7LQMvuB" },
+  TRANSACTION_FIELDS: { invoices: "fldm8qyxxm7LQMvuB", number: "fldF3GSkEg033ncMH", type: "fldCRUjUEAJbxVgVf", branch: "fldAJSuXdZEY64gqN" },
   MTA_FIELDS: { amount: "fldElYiiX73vjQxDC", legacyAmount: "fldfkUx44zs8bTvB2", transactions: "fld6RupcJ9OHRhYIz", branch: "fldio1eQK3rm26DJW", states: "fldUDSoJo5Iu3Yx1G" },
   ACCOUNT_FIELDS: paymentSentFields.ACCOUNT_FIELDS,
 } as const;

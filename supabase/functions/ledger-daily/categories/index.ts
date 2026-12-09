@@ -125,6 +125,11 @@ export async function prefetchInvoiceContext(client: AirtableClient, category: C
     : tableId === tables.prepay ? prepay.invoices : null;
   const invoices = tableId === tables.invoices ? sources
     : parentField ? await prefetch(tables.invoices, linked(sources, parentField), Object.values(invoiceFields)) : [];
+  if (["EXP-15", "EXP-16", "PAY-08", "PAY-10"].includes(category.code)) {
+    await prefetch(tables.purchaseOrders,
+      linked(invoices.filter(row => row.text(expenseWorkerFields.INVOICE_FIELDS.vendorType) === "AP - Product"), invoice.purchaseOrders),
+      [expenseWorkerFields.PURCHASE_ORDER_FIELDS.type, expenseWorkerFields.PURCHASE_ORDER_FIELDS.transactions]);
+  }
   await prefetch(tables.accounts, [
     ...linked(invoices, invoice.accounts),
     ...(tableId === tables.payments ? linked(sources, payment.accounts)

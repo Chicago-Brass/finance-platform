@@ -46,6 +46,16 @@ Operating Expense invoice and payment rules share the 37-account allowlist in
 `rules/expense-accounts.ts`. The FIN Operating Expense Account Triggers checkbox is a review aid,
 not a runtime dependency. Dedicated Expense categories stay outside this allowlist.
 
+For an AP Product bill or deposit linked only to **Display PO** records, EXP-04 debits Display
+Fixtures & Equipment (143.300) for the gross bill and credits Accounts Payable (211.100).
+Display and other POs use separate vendor bills. Standard and return purchases follow their
+existing rules. PO Type owns classification. Display postings use the invoice branch, then one
+verified linked transaction branch. If neither is populated, use the Display PO's transaction
+branch when all referenced transactions agree. Leave conflicting or incomplete branches blank.
+EXP-05 labels bank payments covering only Display bills and debits Accounts Payable (211.100)
+against the linked bank account. Mixed payments use the existing allocation. Card payments
+use their existing rule. Both T-Chart rows retain their stored posting IDs, EXP-15 and EXP-16.
+
 Payment routing uses FIN `Payment Record Type`: `Regular Payment` for ordinary postings,
 `CC Batch Payment` for PAY-09, `Return Payment` for PAY-12 and `Repayment` for PAY-30.
 Blank or unknown types do not post. The old return and repayment checkboxes are not used by this

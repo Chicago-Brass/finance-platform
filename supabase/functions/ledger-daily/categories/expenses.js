@@ -1,3 +1,4 @@
+import { readProductPurchases } from "./product-purchase.ts";
 // Current Expense chart. Each handler owns its filters; the shared writer records supplied account pairs.
 import { combinedInvoiceBranches, invoiceBranches, salesTaxBranch, SALES_TAX_ACCOUNT_BRANCHES } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields, paymentSentFields } from "../definitions.ts";
@@ -51,6 +52,11 @@ export function createCategories(client) {
         if (!Number.isSafeInteger(grossUnits)) throw new Error("Gross Invoice Amount exceeds safe money precision.");
         const grossCents = moneyUnits(grossUnits / 10000, 2, "Gross Invoice Amount");
         if (!grossCents) return;
+        const purchases = await readProductPurchases(client, [data.invoice]);
+        const kind = purchases.kind(data.invoice);
+        if (kind === "mixed") throw new Error("Invoice must use separate bills for Display and other purchase orders.");
+        if (kind === "display")
+            return addResult(results, data, "Display vendor bill", "143.300", "211.100", grossCents, [data.invoice], { branch: purchases.branch(data.invoice) });
         const freightCents = await billedFreight(data.invoice, grossCents);
         if (freightCents && (Math.sign(freightCents) !== Math.sign(grossCents) || Math.abs(freightCents) > Math.abs(grossCents)))
             throw new Error("Billed freight must have the same sign as the invoice and fit within its gross amount.");
@@ -135,14 +141,19 @@ export function createCategories(client) {
         if (!invoices.length) return;
         const bank = await paymentAccount(data.payment);
         if (CARD_LIABILITY_ACCOUNTS.includes(bank)) return;
-        const name = "Every time a product invoice is paid";
+        const purchases = await readProductPurchases(client, invoices);
+        const displayPayment = invoices.length === data.invoices.length && invoices.every(invoice => purchases.kind(invoice) === "display");
+        const name = displayPayment ? "Display vendor bank payment" : "Every time a product invoice is paid";
         const byBranch = new Map();
         for (const invoice of invoices) {
-            const branch = invoiceBranches(invoice)[0] ?? null;
+            const branch = purchases.branch(invoice)[0] ?? null;
             if (!byBranch.has(branch)) byBranch.set(branch, []);
             byBranch.get(branch).push(invoice);
         }
-        if (byBranch.size === 1) return addPayment(results, data, name, invoices, "211.100", bank);
+        if (byBranch.size === 1) {
+            const [branch] = byBranch.keys();
+            return addPayment(results, data, name, invoices, "211.100", bank, { branch: branch ? [branch] : [] });
+        }
         const groups = [...byBranch.values()];
         const cents = allocateInvoicePaymentGroupsCents(data.payment.value(P.amount), data.invoices, groups, I.paymentProportion);
         // shortcut: opposing shares stay aggregated until bank reconciliation can group both directions.
@@ -150,7 +161,7 @@ export function createCategories(client) {
             return addPayment(results, data, name, invoices, "211.100", bank);
         const splits = [];
         for (const [index, group] of groups.entries())
-            await addResult(splits, data, name, "211.100", bank, cents[index], group);
+            await addResult(splits, data, name, "211.100", bank, cents[index], group, { branch: purchases.branch(group[0]) });
         if (splits.length) results.push({ category: name, postings: splits.flatMap(split => split.postings) });
     }
 

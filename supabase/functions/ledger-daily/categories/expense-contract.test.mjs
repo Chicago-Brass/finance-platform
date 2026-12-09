@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {expenseWorkerFields as F,paymentWorkerFields as PF} from '../definitions.ts';
+import {expenseWorkerFields as F,invoiceWorkerFields as IF,paymentWorkerFields as PF} from '../definitions.ts';
 import {createCategories} from './expenses.js';
 import {OPERATING_EXPENSE_ACCOUNTS,OPERATING_EXPENSE_ACCOUNT_MAPPING} from '../rules/expense-accounts.ts';
 import {createCategoryEvaluator,sourceFields} from './index.ts';
@@ -20,6 +20,7 @@ function fixture({vendor='AP - Expenses (Non-Sales Tax)',account='006.002',bank=
  const db=new Map(),reads=[];
  const put=(table,id,fields,name)=>{const record=new Record(id,fields,name);db.set(table+'/'+id,record);return record;};
  const accountId=code=>{const id='account-'+code;put(T.accounts,id,{[A.number]:code});return id;};
+ const po=put(T.purchaseOrders,'po',{});
  const invoice=put(T.invoices,INVOICE,{
   [I.type]:{name:'AP'},[I.vendorType]:{name:vendor},[I.amount]:-1000,[I.paymentProportion]:1,[I.date]:'2026-05-01',
   [I.accounts]:links(accountId(account)),[I.lines]:[],[I.payments]:links(PAYMENT),[I.branch]:{name:'Chicago'},
@@ -41,10 +42,86 @@ function fixture({vendor='AP - Expenses (Non-Sales Tax)',account='006.002',bank=
   async loadLinkNames(){},
  };
  const evaluate=async(code,id)=>{const rule=CATEGORIES.find(c=>c.code===code);assert(rule,'Missing category '+code);return await createCategories(client).evaluate(code,id,rule.tableId);};
- return{db,reads,put,accountId,invoice,payment,line,client,evaluate};
+ return{db,reads,put,accountId,invoice,payment,line,client,evaluate,po};
 }
 const postings=result=>result.results.flatMap(r=>r.postings);
 const pair=posting=>[posting.debitAccount.number,posting.creditAccount.number,Number(posting.amount)];
+test('Display PO drives a vendor bill and bank payment with no linked transaction',async()=>{
+ const f=fixture({vendor:'AP - Product',amount:50});
+ f.invoice.fields[I.amount]=50;
+ f.invoice.fields[I.transactions]=[];
+ f.po.fields[F.PURCHASE_ORDER_FIELDS.type]={name:'Display PO'};
+ assert.deepEqual(postings(await f.evaluate('EXP-15',INVOICE)).map(pair),[['143.300','211.100',50]]);
+ const payment=await f.evaluate('EXP-16',PAYMENT);
+ assert.equal(payment.results[0].category,'Display vendor bank payment');
+ assert.deepEqual(postings(payment).map(pair),[['211.100','112.100',50]]);
+ f.po.fields[F.PURCHASE_ORDER_FIELDS.type]={name:'Standard PO'};
+ assert.deepEqual(postings(await f.evaluate('EXP-15',INVOICE)).map(pair),[['004.010','211.100',50]]);
+});
+
+test('a Display PO supplies a verified showroom branch when the invoice branch is empty',async()=>{
+ const f=fixture({vendor:'AP - Product',amount:50});
+ f.invoice.fields[I.amount]=50;
+ f.invoice.fields[I.branch]=null;
+ f.po.fields[F.PURCHASE_ORDER_FIELDS.type]={name:'Display PO'};
+ f.po.fields[F.PURCHASE_ORDER_FIELDS.transactions]='24, 28';
+ const TX=IF.TRANSACTION_FIELDS;
+ let records=[24,28].map(n=>new Record('transaction-'+n,{[TX.number]:n,
+  [TX.type]:{name:'Display Transaction'},[TX.branch]:[{name:'Milwaukee'}]}));
+ f.client.eq=(_table,field,value)=>field+'='+value;
+ f.client.queryRecords=async(table,formula)=>{
+  assert.equal(table,IF.TABLES.transactions);
+  assert.equal(formula,`OR(${TX.number}=24,${TX.number}=28)`);
+  return {records,offset:null};
+ };
+ assert.deepEqual(postings(await f.evaluate('EXP-15',INVOICE))[0].branch,['Milwaukee']);
+ assert.deepEqual(postings(await f.evaluate('EXP-16',PAYMENT))[0].branch,['Milwaukee']);
+ records[1].fields[TX.branch]=[{name:'Chicago'}];
+ assert.deepEqual(postings(await f.evaluate('EXP-15',INVOICE))[0].branch,[]);
+ records=records.slice(0,1);
+ assert.deepEqual(postings(await f.evaluate('EXP-15',INVOICE))[0].branch,[]);
+});
+
+test('Display PO bills retain gross payable and stable journal identity',async()=>{
+ const f=fixture({vendor:'AP - Product',amount:45.67});
+ f.invoice.fields[I.amount]=95;
+ f.invoice.fields[I.discountTotal]=-5;
+ f.invoice.fields[I.lineFreight]=10;
+ f.po.fields[F.PURCHASE_ORDER_FIELDS.type]={name:'Display PO'};
+
+ const evaluate=createCategoryEvaluator(f.client);
+ const bill=await evaluate(CATEGORIES.find(r=>r.code==='EXP-15'),f.invoice);
+ assert.equal(bill.categories[0].ruleCode,'EXP-15');
+ assert.equal(bill.categories[0].transactionType,'Display vendor bill');
+ assert.deepEqual(bill.categories[0].postings.map(pair),[['143.300','211.100',100]]);
+ assert.deepEqual(bill.categories[0].postings[0].transactionRecordIds,['transaction']);
+
+ const payment=await evaluate(CATEGORIES.find(r=>r.code==='EXP-16'),f.payment);
+ assert.equal(payment.categories[0].ruleCode,'EXP-16');
+ assert.deepEqual(payment.categories[0].postings.map(pair),[['211.100','112.100',45.67]]);
+ f.payment.fields[P.accounts]=links(f.accountId('231.101'));
+ assert.equal(await evaluate(CATEGORIES.find(r=>r.code==='EXP-16'),f.payment),null);
+});
+
+test('mixed PO types require separate bills while mixed bank payments retain one journal',async()=>{
+ const f=fixture({vendor:'AP - Product',amount:100});
+ f.invoice.fields[I.amount]=40;
+ f.invoice.fields[I.paymentProportion]=0.4;
+ f.po.fields[F.PURCHASE_ORDER_FIELDS.type]={name:'Display PO'};
+ const standardPO=f.put(T.purchaseOrders,'standard-po',{[F.PURCHASE_ORDER_FIELDS.type]:{name:'Standard PO'}});
+ f.invoice.fields[I.purchaseOrders]=links(f.po.id,standardPO.id);
+ await assert.rejects(f.evaluate('EXP-15',INVOICE),/separate bills/);
+
+ f.invoice.fields[I.purchaseOrders]=links(f.po.id);
+ const standard=f.put(T.invoices,'standard',{[I.type]:{name:'AP'},[I.vendorType]:{name:'AP - Product'},
+  [I.amount]:60,[I.paymentProportion]:0.6,[I.purchaseOrders]:links(standardPO.id),[I.branch]:{name:'Chicago'}});
+ f.payment.fields[P.invoices]=links(INVOICE,standard.id);
+ const result=await f.evaluate('EXP-16',PAYMENT);
+ assert.equal(result.results[0].category,'Every time a product invoice is paid');
+ assert.deepEqual(postings(result).map(pair),[['211.100','112.100',100]]);
+ assert.deepEqual(postings(result)[0].invoiceRecordIds,[INVOICE,standard.id]);
+});
+
 test('AP Refund invoices recognize the credit once on the invoice source',async()=>{
  const f=fixture({vendor:'AP - Refund'});
  assert.deepEqual(postings(await f.evaluate('EXP-32',INVOICE)).map(pair),[['211.100','004.010',1000]]);

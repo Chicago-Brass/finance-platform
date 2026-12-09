@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createCategoryEvaluator} from './index.ts';
-import {paymentWorkerFields as F, LOAN_RECORDS} from '../definitions.ts';
+import {expenseWorkerFields as EF, paymentWorkerFields as F, LOAN_RECORDS} from '../definitions.ts';
 import {PAYMENT_CATEGORIES} from '../rules/payments.ts';
 const {TABLES:T,INVOICE_FIELDS:I,PAYMENT_FIELDS:P,LINE_FIELDS:L,ACCOUNT_FIELDS:A}=F;
 const links=(...ids)=>ids.map(id=>({id,name:id}));
@@ -12,6 +12,7 @@ class Record {
 export function fixture(){
  const rows=new Map();const put=(t,id,f)=>{const r=new Record(t,id,f);rows.set(t+'/'+id,r);return r;};
  const account=code=>{put(T.accounts,code,{[A.number]:code});return code;};
+ put(EF.TABLES.purchaseOrders,'po',{[EF.PURCHASE_ORDER_FIELDS.type]:{name:'Standard PO'}});
  const invoice=put(T.invoices,'invoice',{[I.type]:{name:'AP'},[I.vendorTypeAP]:{name:'AP - Assets'},[I.vendorTypeAR]:{name:'AR - Non-Product'},[I.amount]:-10.005,[I.paymentProportion]:1,[I.date]:'2026-11-01',[I.status]:{name:'Fully Paid'},[I.accounts]:links(account('143.200')),[I.branch]:{name:'Chicago'},[I.payments]:links('payment'),[I.lines]:links('line')});
  for(const [f,id]of [[I.vendors,'vendor'],[I.clients,'client'],[I.staff,'staff'],[I.transactions,'transaction'],[I.purchaseOrders,'po'],[I.states,'state']])invoice.fields[f]=links(id);
  const payment=put(T.payments,'payment',{[P.type]:'AP',[P.sent]:true,[P.method]:{name:"Credit Card"},[P.recordType]:{name:'Regular Payment'},[P.amount]:-12.30,[P.date]:'2026-11-02',[P.accounts]:links(account('0747')),[P.invoices]:links(invoice.id),[P.reference]:'TEST'});

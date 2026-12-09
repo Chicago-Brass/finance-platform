@@ -1,3 +1,4 @@
+import { readProductPurchases } from "./product-purchase.ts";
 // Current Payment T-Charts. Each source owns its journals and reversal; the shared writer only records final pairs.
 import { combinedInvoiceBranches, operatingBranch, salesTaxBranch } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, CARD_REBATE_INCOME, paymentWorkerFields as fields, POSTING_FIELDS, LINKED_SETTLEMENT_FIELDS, LOAN_RECORDS, LOAN_SOURCE_FIELDS } from "../definitions.ts";
@@ -72,7 +73,11 @@ export function createCategories(client, customerBalance, loanOpening) {
         if (!invoices.length) return;
         const card=await selectedAccount(data.payment,P.accounts,"Payment");
         if (!CARD_LIABILITY_ACCOUNTS.includes(card)) return;
-        addPayment(results,data,"Pay a Vendor with the Company Credit Card",invoices,"211.100",card);
+        const purchases = await readProductPurchases(client, invoices);
+        const branches = invoices.map(purchases.branch);
+        const refs = context(data,invoices);
+        refs.branch = branches.every(branch => branch.length) ? [...new Set(branches.flat())] : [];
+        addResult(results,"Pay a Vendor with the Company Credit Card","211.100",card,paymentShare(data,invoices),refs);
     }
     async function handleCardStatementPayment(data,results) {
         if (!sent(data,"CC Batch Payment")) return;
@@ -94,6 +99,9 @@ export function createCategories(client, customerBalance, loanOpening) {
         const vendor=data.invoice?.text(I.vendorTypeAP);
         if (!["AP - Product","AP - Expenses (Sales Tax)"].includes(vendor) || !await paidInvoice(data,"AP",vendor)) return;
         const refs = context(data,[data.invoice]);
+        if (vendor === "AP - Product") {
+            refs.branch = (await readProductPurchases(client, [data.invoice])).branch(data.invoice);
+        }
         if (vendor === "AP - Expenses (Sales Tax)") {
             let branch = salesTaxBranch(data.invoice);
             const accountIds = ids(data.invoice,I.accounts);
