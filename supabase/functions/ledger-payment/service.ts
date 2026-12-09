@@ -6,7 +6,7 @@ import { LOAN_TABLE } from "../_shared/loan-record.ts";
 import { MANUAL_TABLE } from "../_shared/manual-journal.ts";
 
 // Every supported source writes its journals back to its owning Airtable record.
-export async function postAndSync(sql: Sql, event: LedgerPaymentEvent, token: string, fetcher: typeof fetch = fetch, options: { allowAdditionalCategories?: boolean; deadline?: number; writeback?: boolean } = {}) {
+export async function postAndSync(sql: Sql, event: LedgerPaymentEvent, token: string, fetcher: typeof fetch = fetch, options: { allowAdditionalCategories?: boolean; deadline?: number; writeback?: boolean; sourceCalculatedShipments?: boolean; sourceAmount?: number } = {}) {
   const source: LedgerSource | undefined = event.source ?? (
     event.loanRecordId ? { tableId: LOAN_TABLE, recordId: event.loanRecordId } :
     event.manualJournalRecordId ? { tableId: MANUAL_TABLE, recordId: event.manualJournalRecordId } :
@@ -19,10 +19,11 @@ export async function postAndSync(sql: Sql, event: LedgerPaymentEvent, token: st
   const sync = source && Object.hasOwn(LINK_FIELDS, source.tableId);
   if (sync) validateLinkSource(source);
   if (sync && options.writeback !== false && !token) throw new LedgerWritebackError();
-  const result = await (event.shippingRecordId ? postCappedShipment : postPayment)(sql, event.shippingRecordId ? {...event,source:source!} : event, { allowAdditionalCategories: options.allowAdditionalCategories });
+  const legacyShipment = event.shippingRecordId && (!options.sourceCalculatedShipments || event.depositInvoiceAmountCents !== undefined);
+  const result = await (legacyShipment ? postCappedShipment : postPayment)(sql, event.shippingRecordId ? {...event,source:source!} : event, { allowAdditionalCategories: options.allowAdditionalCategories });
   if (!sync || result.status === "rejected" || options.writeback === false) return result;
   const newJournalIds = result.results.flatMap(row => row.status === "posted" && row.journalEntryId ? [row.journalEntryId] : []);
-  const links = await syncLedgerLinks(sql, source, token, fetcher, options.deadline, newJournalIds, result.status === "pending_review" ? undefined : event.repostId);
+  const links = await syncLedgerLinks(sql, source, token, fetcher, options.deadline, newJournalIds, result.status === "pending_review" ? undefined : event.repostId, false, result.status ? false : options.sourceAmount ?? true);
   if (result.journalEntryIds.some(id => !links.journalEntryIds.includes(id))) throw new LedgerWritebackError();
   return { ...result, ledgerPostings: links.postings };
 }

@@ -13,7 +13,7 @@ export async function openReceivable(tx: TransactionSql, invoiceId: string, sour
       select exists(select from public.journal_entries e join public.journal_lines l on e.id=l.entry_id
         where e.rule_code='INV-16' and e.status in ('posted','pending') and e.source_record_id<>${sourceId}
           and l.account_code='121.100' and l.invoice_ref @> ${[invoiceId]}::text[]
-          and (e.source_date>${order.day}::date or (e.source_date=${order.day}::date and e.source_record_id>${sourceId}))) as later,
+          and (e.source_date>${order.day}::date or (e.source_date=${order.day}::date and e.source_record_id collate "C">${sourceId}))) as later,
         exists(select from unnest(${order.earlierIds}::text[]) prior(id) where not exists(
           select from public.journal_entries e join public.journal_lines l on e.id=l.entry_id
           where e.rule_code in ('INV-16','PAY-03') and e.status in ('posted','pending')

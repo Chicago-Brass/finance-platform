@@ -1,3 +1,5 @@
+export const OFFSHORE_PAYROLL_ACCOUNTS = ["005.101", "005.302"];
+
 export const PAYCHEX_VENDOR_ID = "recwfao4PfalXpwuK";
 export const PAYCHEX_LINE_ACCOUNTS = ["005.301", "005.006", "525300"];
 

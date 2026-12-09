@@ -180,6 +180,57 @@ test('one Payment Amount is emitted once when several matching invoices are link
  assert.deepEqual([...actual[0].invoiceRecordIds].sort(),[INVOICE,second].sort());
 });
 
+test('product bank batches keep branch shares in one journal and leave only unknown shares unassigned', async () => {
+ const f = fixture({ vendor: 'AP - Product', amount: 100.01 });
+ f.invoice.fields[I.paymentProportion] = 0.25;
+ const secondId = 'rec' + 'J'.repeat(14);
+ const thirdId = 'rec' + 'K'.repeat(14);
+ const second = f.put(T.invoices, secondId, {
+  ...f.invoice.fields, [I.branch]: null, [I.transactionBranch]: ['Milwaukee'], [I.paymentProportion]: 0.5,
+ });
+ f.put(T.invoices, thirdId, { ...f.invoice.fields });
+ f.payment.fields[P.invoices].push(...links(secondId, thirdId));
+ const evaluate = createCategoryEvaluator(f.client);
+ const rule = CATEGORIES.find(category => category.code === 'EXP-16');
+ const packet = await evaluate(rule, f.payment);
+ assert.equal(packet.paymentRecordId, PAYMENT);
+ assert.equal(packet.categories.length, 1);
+ assert.equal(packet.categories[0].entryKey, undefined);
+ assert.deepEqual(packet.categories[0].postings.map(item => [pair(item), item.branch, item.invoiceRecordIds]), [
+  [['211.100', '112.100', 50], ['Chicago'], [INVOICE, thirdId]],
+  [['211.100', '112.100', 50.01], ['Milwaukee'], [secondId]],
+ ]);
+ second.fields[I.transactionBranch] = ['Chicago', 'Milwaukee'];
+ const unknown = await evaluate(rule, f.payment);
+ assert.deepEqual(unknown.categories[0].postings.map(item => item.branch), [['Chicago'], []]);
+ second.fields[I.branch] = { name: 'Chicago' };
+ const same = await evaluate(rule, f.payment);
+ assert.deepEqual(same.categories[0].postings.map(pair), [['211.100', '112.100', 100.01]]);
+ assert.deepEqual(same.categories[0].postings[0].branch, ['Chicago']);
+});
+
+test('product branch splits preserve signed allocations and the share of other payment rules', async () => {
+ const f = fixture({ vendor: 'AP - Product', amount: -10.01 });
+ f.invoice.fields[I.paymentProportion] = 0.3;
+ const milwaukee = f.put(T.invoices, 'rec' + 'J'.repeat(14), {
+  ...f.invoice.fields, [I.branch]: { name: 'Milwaukee' }, [I.paymentProportion]: 0.2,
+ });
+ const operating = f.put(T.invoices, 'rec' + 'K'.repeat(14), {
+  ...f.invoice.fields, [I.vendorType]: { name: 'AP - Expenses (Non-Sales Tax)' }, [I.paymentProportion]: 0.5,
+ });
+ f.payment.fields[P.invoices].push(...links(milwaukee.id, operating.id));
+ assert.deepEqual(postings(await f.evaluate('EXP-16', PAYMENT)).map(pair), [
+  ['211.100', '112.100', -3], ['211.100', '112.100', -2],
+ ]);
+ assert.deepEqual(postings(await f.evaluate('EXP-14', PAYMENT)).map(pair), [['211.100', '112.100', -5.01]]);
+ f.invoice.fields[I.paymentProportion] = 1.2;
+ milwaukee.fields[I.paymentProportion] = -0.2;
+ f.payment.fields[P.invoices] = links(INVOICE, milwaukee.id);
+ const opposing = postings(await f.evaluate('EXP-16', PAYMENT));
+ assert.deepEqual(opposing.map(pair), [['211.100', '112.100', -10.01]]);
+ assert.deepEqual(opposing[0].invoiceRecordIds, [INVOICE, milwaukee.id]);
+});
+
 test('unrelated owner-first payments do not require a bank before category qualification',async()=>{
  for(const code of ['EXP-16','EXP-02','EXP-18','EXP-19','EXP-20','EXP-21','EXP-26']){
   const f=fixture({vendor:code==='EXP-26'?'AP - Expenses (Non-Sales Tax)':'AP - Staff'});
@@ -215,7 +266,7 @@ test('aggregate Expense payments preserve unknown branch attribution',async()=>{
  f.payment.fields[P.invoices].push(...links(second));
  const branches=async()=>postings(await f.evaluate('EXP-14',PAYMENT))[0].branch;
  assert.deepEqual(await branches(),[]);
- invoice.fields[I.transactionBranch]=['Chicago','Chicago'];assert.deepEqual(await branches(),['Chicago']);
+ invoice.fields[I.transactionBranch]=['Chicago','Chicago'];assert.deepEqual(await branches(),[]);
  invoice.fields[I.branch]={name:'Chicago'};assert.deepEqual(await branches(),['Chicago']);
  invoice.fields[I.branch]={name:'Milwaukee'};assert.deepEqual((await branches()).sort(),['Chicago','Milwaukee']);
  f.payment.fields[P.invoices]=links(INVOICE);f.invoice.fields[I.paymentProportion]=1;f.invoice.fields[I.branch]=null;
@@ -244,7 +295,7 @@ for(const[rule,account,vendor,debit=account]of lineCases)test('Expense invoice-l
  assert.equal(actual[0].debitAccount.number,debit);assert.equal(actual[0].creditAccount.number,'211.100');
  assert.equal(Number(actual[0].amount),-12.35);assert.equal(actual[0].sourceRecordId,id);assert.equal(actual[0].invoiceRecordId,INVOICE);
  assert.equal(result.data.entryDate,'2026-05-01');
- if(rule==='EXP-05')assert.deepEqual(actual[0].branch,['Milwaukee']);
+ if(rule==='EXP-05')assert.deepEqual(actual[0].branch,['Chicago']);
 });
 
 test('line roots retain source identity, parent invoice refs and parent accounting date in writer payloads',async()=>{
@@ -365,9 +416,11 @@ test('prepaid use-up reads its recorded amount and the linked invoice expense ac
 });
 
 test('depreciation preserves the signed recorded amount and existing destination accounts',async()=>{
- const f=fixture();f.put(T.depreciation,DEPRECIATION,{[F.DEPRECIATION_FIELDS.amount]:-20.25,[F.DEPRECIATION_FIELDS.date]:'2026-05-10',[F.DEPRECIATION_FIELDS.assets]:[{id:'asset',name:'Synthetic Asset'}]});
- const result=await f.evaluate('EXP-10',DEPRECIATION);assert.deepEqual(postings(result).map(pair),[['009.101','161.000',-20.25]]);
- assert.deepEqual(postings(result)[0].branch,['Overhead']);assert.equal(result.data.entryDate,'2026-05-10');assert(result.results.some(r=>String(r.notes).includes('Synthetic Asset')));
+ const f=fixture();f.put(T.depreciation,DEPRECIATION,{[F.DEPRECIATION_FIELDS.amount]:-20.25,[F.DEPRECIATION_FIELDS.date]:'2026-05-10',[F.DEPRECIATION_FIELDS.assets]:[{id:'asset',name:'Synthetic Asset'}],[F.DEPRECIATION_FIELDS.reportingAccount]:links(f.accountId('161.100'))});
+ const result=await f.evaluate('EXP-10',DEPRECIATION);
+ const [posting]=postings(result);
+ assert.equal(posting.debitAccount.number,'009.101');assert.equal(posting.creditAccount.recordId,f.accountId('161.100'));assert.equal(Number(posting.amount),-20.25);
+ assert.deepEqual(posting.branch,['Overhead']);assert.equal(result.data.entryDate,'2026-05-10');assert(result.results.some(r=>String(r.notes).includes('Synthetic Asset')));
 });
 
 

@@ -2,13 +2,16 @@ import { verifyCustomerSettlement, type CustomerSettlement } from "../_shared/cu
 // FIN journal service: Airtable supplies final debit/credit pairs; this service validates and writes them atomically.
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import { PostingError } from "./errors.ts";
+import { keepsProductPaymentBranches } from "./payment-branches.ts";
 export { PostingError } from "./errors.ts";
 import { holdForReview, lockLedgerSource, recordPendingJournals } from "../_shared/period-review.ts";
-import { LOAN_TABLE } from "../_shared/loan-record.ts";
+import { LOAN_TABLE, postedLoanOpeningLines } from "../_shared/loan-record.ts";
 import { MANUAL_TABLE } from "../_shared/manual-journal.ts";
+import { DIRECT_INVOICE_AMOUNT_RULES, INVOICE_AMOUNT_RULES, INVOICE_LINE_AMOUNT_RULES, INVOICE_LINE_PAYMENT_AMOUNT_RULES } from "../_shared/invoice-amount-rules.ts";
 
 interface AccountReference { recordId?: string; number?: string }
 interface LedgerSource { tableId: string; recordId: string; recordName?: string }
+export interface LedgerPaymentCheck { source: LedgerSource; events: LedgerPaymentEvent[]; amount: string | null; date?: string }
 export interface LedgerPosting {
   debitAccount: AccountReference;
   creditAccount: AccountReference;
@@ -35,6 +38,7 @@ export interface LedgerPosting {
   stateCode?: string;
   notes?: string;
   branch?: string | string[];
+  creditBranch?: string | string[];
   [key: string]: unknown;
 }
 interface JournalDisplayFields {
@@ -85,13 +89,14 @@ export interface PostingResult {
 }
 
 
-interface Account { code: string; airtable_record_id: string | null; is_postable: boolean }
+interface Account { code: string; airtable_record_id: string | null; is_postable: boolean; is_bank?: boolean; subtype?: string | null }
 interface Rule { rule_code: string; enabled: boolean }
 interface Catalog { accounts: Map<string, Account>; sourceAccounts: Map<string, Account>; rules: Map<string, Rule> }
 interface JournalHeader {
   id?: string;
   entry_date: string;
   requested_entry_date?: string;
+  adjusts_entry_id?: string | null;
   source_date?: string;
   posting_request_id?: string | null;
   rule_code: string | null;
@@ -107,8 +112,8 @@ interface JournalHeader {
   posting_cycle?: string | null;
   external_ref: string | null;
   source_record_name?: string | null;
-  vendor_type?: string | null;
   reconciliation_payment_record_id?: string;
+  vendor_type?: string | null;
   client_names?: string[] | null;
   vendor_names?: string[] | null;
   reference_number?: string | null;
@@ -137,6 +142,8 @@ interface JournalLine {
 
 const PAYMENT_TABLE = "tblR61NG9i0giid28";
 const INVOICE_TABLE = "tbldQXuqNEp8G5pfs";
+const LEGACY_AMOUNT_ADJUSTMENT_PREFIX = "invoice-amount-adjustment:";
+const AMOUNT_ADJUSTMENT_PREFIX = "amount-adjustment:";
 const INVOICE_LINE_TABLE = "tblV26TC0f6CKDneL";
 const DEPRECIATION_TABLE = "tblC0dbO5UMXzHma9";
 const PREPAY_TABLE = "tbl1LgiUYt7Gc492d";
@@ -184,6 +191,28 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
   if (event.sourceDate) validateDate(event.sourceDate);
   if (!["sent", "cancelled", "returned", "reconciled", "created", "entry_requested", "paid"].includes(event.eventType)) throw new PostingError("Unsupported ledger event type.");
   if (!Array.isArray(event.categories)) throw new PostingError("categories must be an array.");
+  let sourceCalculatedDeposit: string | undefined;
+  if (shippingId && event.depositInvoiceAmountCents === undefined) {
+    const category = event.categories[0];
+    let key: unknown;
+    try { key = JSON.parse(category?.entryKey ?? ""); }
+    catch { throw new PostingError("Shipment requires a deposit invoice and source value."); }
+    if (event.categories.length !== 1 || category?.ruleCode !== "INV-14" ||
+        !Array.isArray(key) || key.length !== 3 || !/^rec[A-Za-z0-9]{14}$/.test(key[0]) || key[2] !== "airtable-history" ||
+        !Number.isSafeInteger(key[1]) || key[1] <= 0 || !Array.isArray(category.postings) ||
+        category.postings.length < 1 || category.postings.length > 2 ||
+        new Set(category.postings.map(posting => posting?.creditAccount?.number)).size !== category.postings.length ||
+        category.postings.some(posting => posting?.debitAccount?.number !== "221.100" ||
+          !["004.001", "004.003"].includes(posting.creditAccount?.number ?? "") ||
+          posting.debitAccount.recordId || posting.creditAccount?.recordId ||
+          posting.invoiceRecordId !== key[0] || !posting.invoiceRecordIds?.every(id => id === key[0]) ||
+          posting.debitInvoiceRecordId || posting.creditInvoiceRecordId ||
+          posting.debitInvoiceRecordIds?.length || posting.creditInvoiceRecordIds?.length ||
+          parseCents(posting.amount) <= 0n) ||
+        category.postings.reduce((sum, posting) => sum + parseCents(posting.amount), 0n) > BigInt(key[1]))
+      throw new PostingError("Shipment must supply one deposit-linked release split within the shipment value.");
+    sourceCalculatedDeposit = key[0];
+  }
   if (!manualId && event.categories.some(category => category?.ruleCode === "MAN-01")) throw new PostingError("MAN-01 requires a manual journal source.");
   const loanFunding = (code: string) => code === "PAY-31" || code === "PAY-33";
   if (loanId && (event.categories.length !== 1 || !loanFunding(event.categories[0]?.ruleCode)))
@@ -198,6 +227,19 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     await tx`set local role service_role`;
     if (options.allowAdditionalCategories) await tx`set local statement_timeout='15s'`;
     await lockLedgerSource(tx,source);
+    if (loanId && (await postedLoanOpeningLines(tx, loanId)).length)
+      throw new PostingError("This loan has a posted opening balance. Review that journal before posting new funding.", "23505");
+    if (sourceCalculatedDeposit) {
+      await lockLedgerSource(tx, { tableId: INVOICE_TABLE, recordId: sourceCalculatedDeposit });
+      const prefix = JSON.stringify([sourceCalculatedDeposit]).slice(0, -1) + ",";
+      const [legacy] = await tx`select exists (
+        select 1 from public.journal_entries
+        where rule_code='INV-14' and source_table=${SHIPPING_TABLE} and status in ('posted','pending')
+          and reverses_entry_id is null and starts_with(source_entry_key, ${prefix})
+          and right(source_entry_key, length(',"airtable-history"]')) <> ',"airtable-history"]'
+      ) as found`;
+      if (legacy.found) throw new PostingError("This deposit has legacy shipment releases. Reconcile its existing shipment history before applying the new freight split.", "23505");
+    }
     const accounts = await tx<Account[]>`select code, airtable_record_id, is_postable from public.accounts`;
     const rules = await tx<Rule[]>`select rule_code, enabled from public.ledger_rules`;
     const catalog: Catalog = {
@@ -207,7 +249,7 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     };
     // Historical reversal links remain read-only replay guards; new events only insert supplied pairs.
     const headers = await tx<JournalHeader[]>`select e.id::text, e.entry_date::text, r.accounting_date::text as requested_entry_date, e.source_date::text, e.rule_code, e.transaction_type, e.source_event_type,
-      e.description, e.notes, e.audit_link, e.status, e.reverses_entry_id::text,
+      e.description, e.notes, e.audit_link, e.status, e.reverses_entry_id::text, e.adjusts_entry_id::text,
       e.source_system, e.source_table, e.source_record_id, e.source_entry_key, e.posting_cycle::text, e.external_ref
       from public.journal_entries e left join public.ledger_posting_requests r on r.id=e.posting_request_id where
       (e.source_system='airtable' and e.source_table=${source.tableId} and e.source_record_id=${source.recordId})
@@ -231,6 +273,13 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     if (loanId && !event.repostId && history.some(entry => entry.rule_code !== event.categories[0].ruleCode))
       throw new PostingError("This loan already has a funding journal under a different setup.", "23505");
     const postedReversal = (entry: JournalHeader) => headers.some(reversal => reversal.reverses_entry_id === entry.id && reversal.status === "posted");
+    if (sourceCalculatedDeposit && headers.some(header =>
+      header.rule_code === "INV-14" && !header.reverses_entry_id &&
+      (header.status === "posted" || header.status === "pending") && !postedReversal(header) &&
+      (!event.repostId || header.posting_cycle === event.repostId) &&
+      header.source_entry_key !== event.categories[0].entryKey)) {
+      throw new PostingError("This shipping record already has a release. Review it before changing its valuation.", "23505");
+    }
     const cycles = new Map<string | null, string | null>();
     for (const header of history) if (!cycles.has(header.rule_code)) cycles.set(header.rule_code, header.posting_cycle ?? null);
     const current = history.filter(header => (header.posting_cycle ?? null) === cycles.get(header.rule_code));
@@ -241,7 +290,7 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
           history.some(header => header.posting_cycle === event.repostId)))
         throw new PostingError("Repost requires the current journals for this rule to be fully reversed.", "23505");
     }
-    const originals = event.repostId ? current.filter(header => header.posting_cycle === event.repostId) : current;
+    const originals = current.filter(header => !isAmountAdjustment(header) && (!event.repostId || header.posting_cycle === event.repostId));
     if (originals.some((header) => !header.source_event_type)) throw new PostingError("Existing source journals lack lifecycle metadata; review them before replaying this event.", "23505");
     const priorRules = originals.filter((header) => header.source_event_type === event.eventType).map((header) => JSON.stringify([header.rule_code, header.source_entry_key])).sort();
     const plans: { header: JournalHeader; lines: JournalLine[] }[] = [];
@@ -249,6 +298,8 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     for (const category of event.categories) {
       const ruleCode = category.ruleCode;
       const entryKey = optionalText(category.entryKey) ?? "";
+      if ([AMOUNT_ADJUSTMENT_PREFIX, LEGACY_AMOUNT_ADJUSTMENT_PREFIX].some(prefix => entryKey.startsWith(prefix)))
+        throw new PostingError("This entry key is reserved for ledger amount adjustments.");
       const reconciliationPayment = category.reconciliationPaymentId;
       if (reconciliationPayment !== undefined && (ruleCode !== "PAY-16" || source.tableId !== INVOICE_LINE_TABLE ||
         typeof reconciliationPayment !== "string" || !/^rec[A-Za-z0-9]{14}$/.test(reconciliationPayment))) {
@@ -264,24 +315,21 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
         continue;
       }
       currentRules.push(JSON.stringify([ruleCode, entryKey]));
-      const header: JournalHeader = {
-        entry_date: options.approvalEntryDate ?? event.entryDate, source_date: event.sourceDate ?? event.entryDate, posting_request_id: options.approvalRequestId ?? null, rule_code: ruleCode, transaction_type: category.transactionType, source_event_type: event.eventType,
-        description: category.transactionType + (source.recordName ? " - " + source.recordName : "") + (source.tableId === INVOICE_TABLE && paymentId ? ` - Trigger payment ${paymentId}` : ""),
-        notes: optionalText(category.notes), audit_link: auditLink,
-        source_system: "airtable", source_table: source.tableId, source_record_id: source.recordId, source_entry_key: entryKey, posting_cycle: event.repostId ?? existing?.posting_cycle ?? null,
-        external_ref: source.tableId === INVOICE_TABLE ? source.recordId : optionalText(event.referenceNumber),
-        source_record_name: source.recordName === source.recordId ? null : displayText(source.recordName),
-        reconciliation_payment_record_id: reconciliationPayment,
-        client_names: displayNames(category.display?.clientNames),
-        vendor_names: displayNames(category.display?.vendorNames),
-        vendor_type: source.tableId === PAYMENT_TABLE ? displayText(event.vendorType) : null,
-        reference_number: displayText(category.display?.referenceNumber ?? (source.tableId === PAYMENT_TABLE ? event.referenceNumber : null)),
-      };
+      const header = { ...postingHeader(source, event, category, auditLink),
+        entry_date: options.approvalEntryDate ?? event.entryDate, posting_request_id: options.approvalRequestId ?? null,
+        posting_cycle: event.repostId ?? existing?.posting_cycle ?? null };
       if (existing) {
         if (existing.status !== "posted" || headers.some((reversal) => reversal.reverses_entry_id === existing.id && reversal.status === "posted")) {
           throw new PostingError("Source journal is draft or historically reversed; review the source before posting a correction.", "23505");
         }
-        assertReplay(existing, header, await readLines(tx, existing.id!), lines);
+        const actual = await readLines(tx, existing.id!);
+        const adjustments = current.filter(entry => adjustsJournal(entry, existing));
+        if (adjustments.length) {
+          const rows = (await Promise.all(adjustments.map(entry => readLines(tx, entry.id!)))).flat();
+          assertReplay(existing, header, netLines([...actual, ...rows]), netLines(lines), true);
+        } else {
+          assertReplay(existing, header, actual, lines);
+        }
         result.results.push({ ...resultIdentity, status: "duplicate", journalEntryId: existing.id! });
         result.journalEntryIds.push(existing.id!);
         result.duplicateCount++;
@@ -332,6 +380,483 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
   return options.transaction ? execute(options.transaction) : sql.begin(execute);
 }
 
+function isAmountAdjustment(header: JournalHeader): boolean {
+  return header.source_entry_key.startsWith(AMOUNT_ADJUSTMENT_PREFIX) ||
+    (header.source_table === INVOICE_TABLE && header.source_entry_key.startsWith(LEGACY_AMOUNT_ADJUSTMENT_PREFIX));
+}
+
+function adjustsJournal(adjustment: JournalHeader, original: JournalHeader): boolean {
+  return adjustment.rule_code === original.rule_code &&
+    (adjustment.source_entry_key.startsWith(`${AMOUNT_ADJUSTMENT_PREFIX}${original.id}:`) ||
+      (!original.source_entry_key && adjustment.source_table === INVOICE_TABLE &&
+        adjustment.source_entry_key.startsWith(LEGACY_AMOUNT_ADJUSTMENT_PREFIX)));
+}
+
+function signedLineCents(line: JournalLine): bigint {
+  return parseCents(line.debit) - parseCents(line.credit);
+}
+
+function lineIdentity(line: JournalLine): string {
+  return canonicalLines([{ ...line, debit: "0.00", credit: "0.00" }], false);
+}
+
+function allocationIdentity(line: JournalLine): string {
+  return lineIdentity({ ...line, account_code: "", branch: null, offset_account_code: null });
+}
+
+function netLines(lines: JournalLine[]): JournalLine[] {
+  const byIdentity = new Map<string, JournalLine>();
+  for (const line of lines) {
+    const identity = lineIdentity(line);
+    const previous = byIdentity.get(identity);
+    byIdentity.set(identity, withSignedCents(line, signedLineCents(line) + (previous ? signedLineCents(previous) : 0n)));
+  }
+  return [...byIdentity.values()].filter(line => signedLineCents(line) !== 0n);
+}
+
+function withSignedCents(line: JournalLine, cents: bigint): JournalLine {
+  return { ...line, debit: formatCents(cents > 0n ? cents : 0n), credit: formatCents(cents < 0n ? -cents : 0n) };
+}
+
+function differenceLines(desired: JournalLine[], posted: JournalLine[]): JournalLine[] {
+  return netLines([...desired, ...posted.map(line => withSignedCents(line, -signedLineCents(line)))]);
+}
+
+function cashMovement(lines: JournalLine[], expected: string, catalog: Catalog, netCardRebate = false) {
+  const cash = lines.filter(line => {
+    const account = catalog.accounts.get(line.account_code);
+    return account?.is_bank || account?.subtype === "credit_card";
+  });
+  const account = cash[0]?.account_code;
+  const cents = cash.reduce((sum, line) => sum + signedLineCents(line), 0n);
+  const positive = cents > 0n;
+  const expectedCents = parseCents(expected);
+  if (!account || !cents || (positive ? cents : -cents) !== (expectedCents < 0n ? -expectedCents : expectedCents) ||
+      cash.some(line => line.account_code !== account || (!netCardRebate && (signedLineCents(line) > 0n) !== positive)))
+    throw new PostingError("Payment rules do not account for the entire amount on one cash or card account. Review its allocations.");
+  return { account, positive };
+}
+
+export async function adjustInvoiceAmount(sql: Sql, event: LedgerPaymentEvent, baseline: string, target: string, writeback = false): Promise<number> {
+  const source = event.source, [category] = event.categories;
+  if (!source || source.tableId !== INVOICE_TABLE || source.recordId !== event.invoiceRecordId ||
+      (event.eventType !== "created" && event.eventType !== "entry_requested") ||
+      event.categories.length !== 1 || !INVOICE_AMOUNT_RULES.has(category.ruleCode) || parseCents(target) === 0n ||
+      category.entryKey || category.postings.length !== 1 || category.postings[0].amount !== target)
+    throw new PostingError("The invoice no longer matches a supported whole-invoice amount rule.");
+  return adjustSourceAmount(sql, source, [{
+    ...event,
+    categories: [{ ...category, postings: [{ ...category.postings[0], amount: baseline }] }],
+  }], [event], { writebackAmount: writeback ? target : undefined });
+}
+
+interface AmountAdjustmentOptions {
+  postedRules?: string[];
+  snapshotAmount?: string;
+  writebackAmount?: string;
+  previousCashAmount?: string;
+  paymentChecks?: LedgerPaymentCheck[];
+  transaction?: TransactionSql;
+  verifyOnly?: boolean;
+}
+
+export async function adjustSourceAmount(
+  sql: Sql, source: LedgerSource, previous: LedgerPaymentEvent[], desired: LedgerPaymentEvent[], options: AmountAdjustmentOptions = {},
+): Promise<number> {
+  const { writebackAmount, previousCashAmount, paymentChecks = [], postedRules, snapshotAmount } = options;
+  const toZero = !!postedRules && writebackAmount === "0.00";
+  const fromZero = !!postedRules && snapshotAmount === "0.00";
+  if (postedRules && (!snapshotAmount || !writebackAmount || parseCents(snapshotAmount) * parseCents(writebackAmount) < 0n ||
+      (toZero && (fromZero || !previous.length || desired.length))))
+    throw new PostingError("Blank amounts, an unverified zero amount, or changes in direction require review before an adjustment.");
+  const manualReview = source.tableId === MANUAL_TABLE && options.verifyOnly && writebackAmount === undefined;
+  if ((!manualReview && ![INVOICE_TABLE, PAYMENT_TABLE, PREPAY_TABLE, DEPRECIATION_TABLE, INVOICE_LINE_TABLE].includes(source.tableId)) ||
+      [...previous, ...desired].some(event => event.source?.recordId !== source.recordId || event.source.tableId !== source.tableId || event.repostId))
+    throw new PostingError("An amount adjustment requires events for one supported ledger source.");
+  const group = (events: LedgerPaymentEvent[]) => {
+    const plans = new Map<string, { event: LedgerPaymentEvent; category: LedgerPaymentEvent["categories"][number] }>();
+    for (const event of events) {
+      for (const category of event.categories) {
+        const key = JSON.stringify([category.ruleCode, category.entryKey ?? ""]);
+        if (plans.has(key)) throw new PostingError("Amount evaluation produced duplicate posting keys.");
+        plans.set(key, { event, category });
+      }
+    }
+    return plans;
+  };
+  const before = group(previous);
+  const after = group(desired);
+  const beforeSettlement = previous[0]?.customerSettlement;
+  const afterSettlement = postedRules ? mergeReceiptSettlements(desired) : desired[0]?.customerSettlement;
+  const receiptEvents = [...previous, ...desired];
+  const isCashRefund = previous[0]?.categories[0]?.ruleCode === "PAY-29";
+  const hasCustomerSettlement = receiptEvents.some(event => event.customerSettlement ||
+    event.categories.some(category => ["INV-16", "PAY-29"].includes(category.ruleCode)));
+  if ((toZero || fromZero) && hasCustomerSettlement)
+    throw new PostingError("A zero amount requires review of the linked customer settlement.");
+  if (isCashRefund) {
+    const originalCredit = beforeSettlement?.credit;
+    if (source.tableId !== PAYMENT_TABLE || previousCashAmount === undefined || previous.length !== 1 || desired.length !== 1 ||
+        !originalCredit || originalCredit.originId === source.recordId || !receiptEvents.every(event => {
+          const [category] = event.categories;
+          const [posting] = category?.postings ?? [];
+          const settlement = event.customerSettlement;
+          const credit = settlement?.credit;
+          return event.categories.length === 1 && category.ruleCode === "PAY-29" && category.postings.length === 1 &&
+            posting.debitAccount.number === "221.300" && posting.sourceRecordId === originalCredit.originId &&
+            posting.invoiceRecordId === originalCredit.invoiceId && credit?.originId === originalCredit.originId &&
+            credit.invoiceId === originalCredit.invoiceId && Number.isSafeInteger(credit.cents) && credit.cents > 0 &&
+            parseCents(posting.amount) === BigInt(credit.cents) && !settlement?.receivables?.length && !settlement?.legacyCreditIds?.length;
+        }))
+      throw new PostingError("Customer cash refund must retain the same verified credit and one bank payment. Review its allocation.");
+  } else if (hasCustomerSettlement && !postedRules) {
+    const invoice = beforeSettlement?.receivables?.[0];
+    if (source.tableId !== PAYMENT_TABLE || previousCashAmount === undefined || previous.length !== 1 || desired.length !== 1 || !invoice ||
+        !Number.isSafeInteger(invoice.openCents) || invoice.openCents <= 0 ||
+        !receiptEvents.every(event => {
+          const [category] = event.categories;
+          const settlement = event.customerSettlement;
+          const linked = settlement?.receivables?.[0];
+          const [posting] = category.postings;
+          const cents = posting ? parseCents(posting.amount) : 0n;
+          return event.categories.length === 1 && category.ruleCode === "INV-16" && !category.notes &&
+            category.postings.length === 1 && posting.invoiceRecordId === invoice.invoiceId &&
+            posting.creditAccount.number === "121.100" && cents > 0n && cents <= BigInt(invoice.openCents) &&
+            linked?.invoiceId === invoice.invoiceId && linked.openCents === invoice.openCents &&
+            linked.order?.day === (event.sourceDate ?? event.entryDate) && settlement?.receivables?.length === 1 &&
+            !settlement.credit && !settlement.legacyCreditIds?.length;
+        }))
+      throw new PostingError("Customer receipt has an overpayment, credit or multiple allocations. Review it before adjusting.");
+  }
+  const isCardRebateBatch = (groups: typeof before) => {
+    const rules = new Set([...groups.values()].map(({ category }) => category.ruleCode));
+    return rules.size === 2 && rules.has("EXP-14") && rules.has("PAY-27");
+  };
+  let cardRebateBatch = isCardRebateBatch(after) && isCardRebateBatch(before);
+  const execute = async (tx: TransactionSql) => {
+    await tx`set local role service_role`;
+    await tx`set local statement_timeout='15s'`;
+    await lockLedgerSource(tx, source);
+    const [cancelled] = await tx`select 1 from ledger_private.ledger_source_cancellations
+      where source_table=${source.tableId} and source_record_id=${source.recordId}`;
+    const headers = await tx<(JournalHeader & { has_reversal: boolean })[]>`select e.*, e.id::text, e.entry_date::text, e.source_date::text, r.accounting_date::text as requested_entry_date,
+      exists(select 1 from public.journal_entries r where r.reverses_entry_id=e.id and r.status in ('pending','posted')) as has_reversal
+      from ledger_private.current_airtable_journals(${source.tableId},${source.recordId}) e
+      left join public.ledger_posting_requests r on r.id=e.posting_request_id order by e.entry_number`;
+    const originals = headers.filter(header => !isAmountAdjustment(header));
+    const postedGroups = new Map(originals.map(header => [JSON.stringify([header.rule_code, header.source_entry_key]), header]));
+    if (postedRules && (postedGroups.size !== originals.length ||
+        [...originals.map(header => header.rule_code), ...[...after.values()].map(({ category }) => category.ruleCode)]
+          .some(code => !code || !postedRules.includes(code))))
+      throw new PostingError("Source has another posted journal group outside this amount adjustment.");
+    if (toZero && (before.size !== postedGroups.size || [...before.keys()].some(key => !postedGroups.has(key))))
+      throw new PostingError("A zero amount must match every original posting group before adjusting.");
+    if (postedRules && !toZero && ![...after.keys()].some(key => postedGroups.has(key)))
+      throw new PostingError("The amount changes which journal groups qualify. Review the source before adjusting it.");
+    if (!postedRules && originals.some(header => !before.has(JSON.stringify([header.rule_code, header.source_entry_key]))))
+      throw new PostingError("Source has another posted journal group outside this amount adjustment.");
+    if (cancelled || !originals.length || headers.some(header => header.status !== "posted" || header.has_reversal))
+      throw new PostingError("Source journals changed posting status. Review the record before adjusting it.");
+    const accounts = await tx<Account[]>`select code, airtable_record_id, is_postable, is_bank, subtype from public.accounts`;
+    const catalog: Catalog = {
+      accounts: new Map(accounts.map(account => [account.code, account])),
+      sourceAccounts: new Map(accounts.flatMap(account => account.airtable_record_id ? [[account.airtable_record_id, account]] : [])),
+      rules: new Map(),
+    };
+    const changes: { base: JournalHeader; lines: JournalLine[]; added?: boolean }[] = [];
+    const postedLines = new Map<string, JournalLine[]>();
+    if (postedRules) {
+      const rows = await tx<(JournalLine & { entry_id: string })[]>`select entry_id::text, account_code, offset_account_code, debit::text, credit::text,
+        notes, audit_link, vendor_ref, customer_ref, order_ref, po_ref, invoice_ref, employee_ref, state_ref, state_code,
+        airtable_record_id, airtable_record_ids, branch from public.journal_lines
+        where entry_id=any(${headers.map(header => header.id!)}::uuid[]) order by line_no`;
+      for (const { entry_id, ...line } of rows) {
+        if (!postedLines.has(entry_id)) postedLines.set(entry_id, []);
+        postedLines.get(entry_id)!.push(line);
+      }
+      if (headers.some(header => !postedLines.has(header.id!) ||
+          (isAmountAdjustment(header) && !originals.some(base => adjustsJournal(header, base)))))
+        throw new PostingError("The Airtable snapshot does not match the posted amount history.");
+      const ruleCodes = new Set([...originals.map(header => header.rule_code), ...[...after.values()].map(({ category }) => category.ruleCode)]);
+      cardRebateBatch = ruleCodes.size === 2 && ruleCodes.has("EXP-14") && ruleCodes.has("PAY-27");
+    }
+    const paychex = originals.some(header => header.rule_code === "EXP-35");
+    const earlyDiscount = originals.some(header => header.rule_code === "PAY-10");
+    if (paychex && (originals.some(header => header.rule_code !== "EXP-35") || after.size !== postedGroups.size ||
+        [...after.keys()].some(key => !postedGroups.has(key))))
+      throw new PostingError("Paychex invoice lines changed. Review the bill and its settlement.");
+    const previousLines: JournalLine[] = [], desiredLines: JournalLine[] = [];
+    for (const key of new Set([...(postedRules ? postedGroups.keys() : before.keys()), ...after.keys()])) {
+      const prior = before.get(key), next = after.get(key);
+      const [ruleCode, entryKey] = JSON.parse(key);
+      const base = postedGroups.get(key);
+      const auditLink = base?.audit_link ?? `${FIN_URL}/${source.tableId}/${source.recordId}`;
+      const newLines = expandPostings(source, next?.category.postings ?? [], catalog, auditLink);
+      if (postedRules && !base && next) {
+        if (fromZero) throw new PostingError("The original journal is required to restore an amount from zero.");
+        const { event, category } = next;
+        const anchor = originals.find(original => original.posting_cycle === null && original.source_date === event.entryDate);
+        if (!anchor || (event.sourceDate ?? event.entryDate) !== event.entryDate ||
+            originals.some(header => header.rule_code === ruleCode && Boolean(header.source_entry_key) !== Boolean(entryKey)))
+          throw new PostingError("The amount changes which journal groups qualify. Review the source before adjusting it.");
+        if (!newLines.length) continue;
+        validateLines(newLines, catalog);
+        desiredLines.push(...newLines);
+        changes.push({ base: { ...postingHeader(source, event, category, auditLink), adjusts_entry_id: anchor.id }, lines: newLines, added: true });
+        continue;
+      }
+      if (!base || (!postedRules && (!prior || originals.filter(header =>
+          header.rule_code === ruleCode && header.source_entry_key === entryKey).length !== 1)))
+        throw new PostingError("The amount changes which journal groups qualify. Review the source before adjusting it.");
+      for (const snapshot of [prior, next]) {
+        if (!snapshot) continue;
+        const { event, category } = snapshot;
+        const originalDate = base.requested_entry_date ?? (base.adjusts_entry_id ? base.source_date : base.entry_date);
+        if (base.source_event_type !== event.eventType || base.source_date !== (event.sourceDate ?? event.entryDate) ||
+            originalDate !== event.entryDate || base.transaction_type !== category.transactionType)
+          throw new PostingError("The journal mapping or date changed. Review the record before adjusting it.");
+      }
+      const original = postedRules ? postedLines.get(base.id!)! : await readLines(tx, base.id!);
+      const oldLines = prior ? expandPostings(source, prior.category.postings, catalog, auditLink) : original;
+      let posted = netLines(original);
+      let baselineVerified = !!postedRules || differenceLines(oldLines, posted).length === 0;
+      const priorLines = [...original];
+      if (!postedRules) {
+        const oldKeys = new Set(oldLines.map(lineIdentity));
+        if ([...posted, ...newLines].some(line => !oldKeys.has(lineIdentity(line))))
+          throw new PostingError("Posted accounts, branch, or source allocations changed.");
+      }
+      // A retry may see the committed adjustment before Airtable has saved its snapshot.
+      for (const adjustment of headers.filter(header => adjustsJournal(header, base))) {
+        if (adjustment.posting_cycle !== base.posting_cycle)
+          throw new PostingError("The posting cycle changed during amount adjustment.");
+        const delta = postedRules ? postedLines.get(adjustment.id!)! : await readLines(tx, adjustment.id!);
+        if (postedRules) priorLines.push(...delta);
+        posted = netLines([...posted, ...delta]);
+        baselineVerified ||= differenceLines(oldLines, posted).length === 0;
+      }
+      if (postedRules) {
+        const priorKeys = new Set(priorLines.map(lineIdentity));
+        const allocations = new Set(priorLines.map(allocationIdentity));
+        if ((ruleCode === "EXP-16" && !keepsProductPaymentBranches(priorLines, newLines)) ||
+            newLines.some(line => !priorKeys.has(lineIdentity(line)) &&
+              (paychex || earlyDiscount || allocations.has(allocationIdentity(line)))))
+          throw new PostingError("Posted accounts, branch, or source allocations changed.");
+      }
+      if (previousCashAmount !== undefined) {
+        if (cardRebateBatch) {
+          for (const lines of [postedRules ? posted : oldLines, newLines]) {
+            if (postedRules && !lines.length) continue;
+            const cash = lines.filter(line => {
+              const account = catalog.accounts.get(line.account_code);
+              return account?.is_bank || account?.subtype === "credit_card";
+            });
+            if (!cash.length || cash.some(line => catalog.accounts.get(line.account_code)?.subtype !== "credit_card" ||
+                (signedLineCents(line) > 0n) !== (ruleCode === "PAY-27")))
+              throw new PostingError("Payment cash account or direction changed. Review it before adjusting.");
+          }
+        }
+      }
+      if (previousCashAmount !== undefined || paychex || earlyDiscount) {
+        previousLines.push(...(postedRules ? posted : oldLines));
+        desiredLines.push(...newLines);
+      }
+
+      const lines = differenceLines(newLines, posted);
+      if (!lines.length) continue;
+      if (toZero && differenceLines(oldLines, posted).length)
+        throw new PostingError("The Airtable snapshot does not match the effective posted amount before zeroing it.");
+      if (fromZero && (posted.length || newLines.some(line => !original.some(old =>
+        lineIdentity(old) === lineIdentity(line) && signedLineCents(old) * signedLineCents(line) > 0n))))
+        throw new PostingError("Restoring a zero amount requires the original journal mapping and direction.");
+      if (!baselineVerified) throw new PostingError("The Airtable snapshot does not match the posted amount history.");
+      validateLines(lines, catalog);
+      changes.push({ base, lines });
+    }
+    if (previousCashAmount !== undefined) {
+      if (source.tableId !== PAYMENT_TABLE || !writebackAmount || parseCents(previousCashAmount) * parseCents(writebackAmount) < 0n ||
+          (!toZero && !fromZero && parseCents(previousCashAmount) * parseCents(writebackAmount) === 0n))
+        throw new PostingError("Payment amount changes direction or is incomplete. Review it before adjusting.");
+      const oldAmount = postedRules && !changes.length ? writebackAmount : previousCashAmount;
+      const oldCash = previousLines.length || parseCents(oldAmount) !== 0n
+        ? cashMovement(previousLines, oldAmount, catalog, cardRebateBatch) : null;
+      const newCash = desiredLines.length || parseCents(writebackAmount) !== 0n
+        ? cashMovement(desiredLines, writebackAmount, catalog, cardRebateBatch) : null;
+      if (oldCash && newCash && (oldCash.account !== newCash.account || oldCash.positive !== newCash.positive))
+        throw new PostingError("Payment cash account or direction changed. Review it before adjusting.");
+    }
+    const settlementDate = desired[0]?.sourceDate ?? desired[0]?.entryDate;
+    if (changes.length && afterSettlement && settlementDate)
+      await verifyCustomerSettlement(tx, source.recordId, afterSettlement, settlementDate);
+    const receiptInvoices = afterSettlement?.receivables?.map(item => item.invoiceId) ?? [];
+    if (changes.length && settlementDate && (receiptInvoices.length || (postedRules && originals.some(base => base.rule_code === "PAY-03")))) {
+      const [applied] = await tx`select 1 from public.journal_lines l
+        join public.journal_entries e on e.id=l.entry_id
+        where e.status in ('posted','pending') and e.reverses_entry_id is null and
+          ((e.rule_code='PAY-28' and l.account_code='121.100' and l.invoice_ref && ${receiptInvoices}::text[]
+            and coalesce(e.source_date,e.entry_date)>=${settlementDate}::date)
+            or (e.rule_code in ('PAY-28','PAY-29') and l.account_code='221.300' and l.airtable_record_id=${source.recordId}))
+        limit 1`;
+      if (applied) throw new PostingError("Customer receipt has a later or same-day credit application. Review the receipt and credit together.");
+    }
+    if (options.verifyOnly && changes.length)
+      throw new PostingError("A linked payment allocation would change. Review the invoice and payment together.");
+    if (postedRules && (paychex || earlyDiscount)) {
+      const recorded = previousLines.filter(line => line.account_code === "211.100")
+        .reduce((sum, line) => sum - signedLineCents(line), 0n);
+      const proposed = desiredLines.filter(line => line.account_code === "211.100")
+        .reduce((sum, line) => sum - signedLineCents(line), 0n);
+      if (recorded !== parseCents(changes.length ? snapshotAmount! : writebackAmount!) || proposed !== parseCents(writebackAmount!))
+        throw new PostingError("The Airtable snapshot does not match the posted amount history.");
+    }
+    const invoiceSettlement = source.tableId === INVOICE_TABLE && changes.some(({ base }) =>
+      DIRECT_INVOICE_AMOUNT_RULES.has(base.rule_code ?? "") || INVOICE_AMOUNT_RULES.has(base.rule_code ?? ""));
+    if (invoiceSettlement) {
+      const checkedPayments = changes.some(({ base }) => ["EXP-32", "INV-08"].includes(base.rule_code ?? ""))
+        ? [] : paymentChecks.map(check => check.source.recordId);
+      const [dependent] = await tx`select 1 from public.journal_lines l
+        join public.journal_entries e on e.id=l.entry_id
+        where l.invoice_ref @> ${[source.recordId]}::text[] and e.status in ('posted','pending')
+          and ((e.source_table=${PAYMENT_TABLE} and (e.source_record_id=any(${checkedPayments}::text[])) is not true)
+            or e.source_table in (${SHIPPING_TABLE}, ${PREPAY_TABLE}, ${LOAN_TABLE})
+            or e.rule_code in ('PAY-28', 'PAY-11'))
+        limit 1`;
+      if (dependent) throw new PostingError("Linked settlement or shipment journals require allocation review.");
+    }
+    if (source.tableId === INVOICE_LINE_TABLE && changes.length) {
+      const invoiceIds = sourceRecordIds(changes.flatMap(change => change.lines.flatMap(line => line.invoice_ref)));
+      if (invoiceIds.length !== 1 || changes.some(({ base }) => !INVOICE_LINE_AMOUNT_RULES.has(base.rule_code ?? "")))
+        throw new PostingError("Invoice line amount requires review of its parent invoice and settlement.");
+      await lockLedgerSource(tx, { tableId: INVOICE_TABLE, recordId: invoiceIds[0] });
+      if (earlyDiscount) {
+        const [payment] = paymentChecks;
+        if (!postedRules || paymentChecks.length !== 1 || payment.source.tableId !== PAYMENT_TABLE ||
+            changes.some(({ base }) => base.rule_code !== "PAY-10"))
+          throw new PostingError("Early-payment discount amount changed. Review the discount with its linked bill and payment.");
+        await lockLedgerSource(tx, payment.source);
+        const [settlement] = await tx<{ balance: string | null; allowed: boolean; bills: number; payments: number }[]>`
+          select sum((l.debit-l.credit)*100)::bigint::text as balance,
+            bool_and(e.status='posted' and e.reverses_entry_id is null and l.invoice_ref=${invoiceIds}::text[] and
+              (e.source_table=${INVOICE_TABLE} and e.source_record_id=${invoiceIds[0]} and e.rule_code in ('EXP-15','EXP-33')
+              or e.source_table=${PAYMENT_TABLE} and e.source_record_id=${payment.source.recordId}
+                and e.rule_code in ('EXP-16','EXP-34','PAY-08')
+              or e.source_table=${INVOICE_LINE_TABLE} and e.source_record_id=${source.recordId} and e.rule_code='PAY-10'))
+              is true as allowed,
+            count(*) filter (where e.source_table=${INVOICE_TABLE} and e.adjusts_entry_id is null)::int as bills,
+            count(*) filter (where e.source_table=${PAYMENT_TABLE} and e.adjusts_entry_id is null)::int as payments
+          from public.journal_lines l join public.journal_entries e on e.id=l.entry_id
+          where l.invoice_ref @> ${invoiceIds}::text[] and l.account_code='211.100' and e.status in ('posted','pending')`;
+        const delta = parseCents(snapshotAmount!) - parseCents(writebackAmount!);
+        if (!settlement?.allowed || settlement.bills < 1 || settlement.payments < 1 ||
+            settlement.balance === null || BigInt(settlement.balance) + delta !== 0n)
+          throw new PostingError("Early-payment discount amount changed. Review the discount with its linked bill and payment.");
+      } else {
+        const [dependent] = await tx`select 1 from public.journal_lines l
+          join public.journal_entries e on e.id=l.entry_id
+          where l.invoice_ref @> ${invoiceIds}::text[] and e.status in ('posted','pending')
+            and ((e.source_table=${INVOICE_LINE_TABLE} and e.rule_code=any(${[...INVOICE_LINE_AMOUNT_RULES]}::text[]))
+              or (e.source_table=${PAYMENT_TABLE} and e.status='posted'
+                and e.rule_code=any(${[...INVOICE_LINE_PAYMENT_AMOUNT_RULES]}::text[]))) is not true
+          limit 1`;
+        if (dependent) throw new PostingError("Invoice line amount requires review of its parent invoice and settlement.");
+      }
+    }
+    if (invoiceSettlement || (earlyDiscount && changes.length)) for (const payment of paymentChecks) {
+      if (payment.source.tableId !== PAYMENT_TABLE)
+        throw new PostingError("A linked payment has no complete posting calculation.");
+      if (invoiceSettlement && payment.date) {
+        validateDate(payment.date);
+        await lockLedgerSource(tx, payment.source);
+        // A future payment without a journal has no ledger allocation for the bill to preserve.
+        const [scheduled] = await tx<{ unposted: boolean }[]>`
+          select ${payment.date}::date > (clock_timestamp() at time zone 'America/Chicago')::date
+            and not exists (select 1 from public.journal_entries
+              where source_table=${PAYMENT_TABLE} and source_record_id=${payment.source.recordId})
+            and not exists (select 1 from ledger_private.ledger_source_cancellations
+              where source_table=${PAYMENT_TABLE} and source_record_id=${payment.source.recordId})
+            as unposted`;
+        if (scheduled?.unposted) continue;
+      }
+      if (!payment.amount || payment.amount === "0.00" || !payment.events.length)
+        throw new PostingError("A linked payment has no complete posting calculation.");
+      await adjustSourceAmount(sql, payment.source, payment.events, payment.events, {
+        transaction: tx, verifyOnly: true, previousCashAmount: payment.amount, writebackAmount: payment.amount,
+      });
+    }
+    if (!changes.length) return 0;
+    const [postingDay] = await tx<{ date: string }[]>`
+      select (clock_timestamp() at time zone 'America/Chicago')::date::text as date`;
+    if (source.tableId === PAYMENT_TABLE) {
+      const ids = headers.map(header => header.id!);
+      const changedAccounts = [...new Set(changes.flatMap(change => change.lines.flatMap(line => {
+        const account = catalog.accounts.get(line.account_code);
+        return account?.is_bank || account?.subtype === "credit_card" ? [line.account_code] : [];
+      })))].sort();
+      for (const code of changedAccounts) {
+        await tx`select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(${"bank-reconciliation:" + code},0))`;
+      }
+      // Mark and finish also lock the statement row, so its cleared set cannot change after this check.
+      const drafts = await tx<{ statement_end: string }[]>`select statement_end::text from public.bank_reconciliations
+        where account_code=any(${changedAccounts}::text[]) and finished_at is null order by account_code,id for update`;
+      if (drafts.some(draft => draft.statement_end < postingDay.date &&
+          originals.some(base => base.entry_date <= draft.statement_end)))
+        throw new PostingError("Payment adjustment falls after an open statement cutoff. Review the draft reconciliation.");
+      const [cleared] = await tx`select 1 from public.journal_lines l
+        join public.bank_reconciliations r on r.account_code=l.account_code and r.cleared ? l.id::text
+        where l.entry_id=any(${ids}::uuid[]) and l.account_code=any(${changedAccounts}::text[]) limit 1`;
+      if (cleared) throw new PostingError("A reconciled or cleared payment requires review before its ledger amount can change.");
+    }
+    for (const { base, lines, added } of changes) {
+      await createEntry(tx, {
+        ...base, entry_date: postingDay.date, posting_request_id: null,
+        source_entry_key: added ? base.source_entry_key : `${AMOUNT_ADJUSTMENT_PREFIX}${base.id}:${crypto.randomUUID()}`,
+        description: `Amount adjustment - ${source.recordName ?? source.recordId}`,
+      }, lines, "posted");
+    }
+    if (writebackAmount !== undefined) {
+      await tx`insert into ledger_private.amount_adjustment_writebacks (source_table, source_record_id, amount)
+        values (${source.tableId}, ${source.recordId}, ${writebackAmount}::numeric)`;
+    }
+    return changes.length;
+  };
+  return options.transaction ? execute(options.transaction) : await sql.begin(execute);
+}
+
+function mergeReceiptSettlements(events: LedgerPaymentEvent[]): CustomerSettlement | undefined {
+  const settlements = events.flatMap(event => event.customerSettlement ? [event.customerSettlement] : []);
+  if (!settlements.length) return undefined;
+  const receivables = new Map<string, NonNullable<CustomerSettlement["receivables"]>[number]>();
+  const legacyCreditIds = new Set<string>();
+  for (const settlement of settlements) {
+    if (settlement.credit) throw new PostingError("Customer receipt requires review of the linked credit before adjusting.");
+    for (const item of settlement.receivables ?? []) {
+      if (receivables.has(item.invoiceId) &&
+          JSON.stringify(receivables.get(item.invoiceId)) !== JSON.stringify(item))
+        throw new PostingError("Customer receipt rules disagree on the open invoice balance.");
+      receivables.set(item.invoiceId, item);
+    }
+    for (const id of settlement.legacyCreditIds ?? []) legacyCreditIds.add(id);
+  }
+  return { receivables: [...receivables.values()], legacyCreditIds: [...legacyCreditIds] };
+}
+
+function postingHeader(source: LedgerSource, event: LedgerPaymentEvent, category: LedgerPaymentEvent["categories"][number], auditLink: string): JournalHeader {
+  return {
+    entry_date: event.entryDate, source_date: event.sourceDate ?? event.entryDate, rule_code: category.ruleCode,
+    transaction_type: category.transactionType, source_event_type: event.eventType,
+    description: category.transactionType + (source.recordName ? " - " + source.recordName : "") +
+      (source.tableId === INVOICE_TABLE && event.paymentRecordId ? ` - Trigger payment ${event.paymentRecordId}` : ""),
+    notes: optionalText(category.notes), audit_link: auditLink,
+    source_system: "airtable", source_table: source.tableId, source_record_id: source.recordId,
+    source_entry_key: optionalText(category.entryKey) ?? "", external_ref: source.tableId === INVOICE_TABLE ? source.recordId : optionalText(event.referenceNumber),
+    source_record_name: source.recordName === source.recordId ? null : displayText(source.recordName),
+    reconciliation_payment_record_id: category.reconciliationPaymentId,
+    client_names: displayNames(category.display?.clientNames), vendor_names: displayNames(category.display?.vendorNames),
+    vendor_type: source.tableId === PAYMENT_TABLE ? displayText(event.vendorType) : null,
+    reference_number: displayText(category.display?.referenceNumber ?? (source.tableId === PAYMENT_TABLE ? event.referenceNumber : null)),
+  };
+}
+
 // ==================== ACCOUNT MAPPING ====================
 
 function expandPostings(source: LedgerSource, postings: LedgerPosting[], catalog: Catalog, auditLink: string): JournalLine[] {
@@ -358,7 +883,8 @@ function expandPostings(source: LedgerSource, postings: LedgerPosting[], catalog
     const magnitude = formatCents(amount);
     lines.push(
       { ...context, invoice_ref: debitInvoice, account_code: debit, debit: magnitude, credit: "0.00" },
-      { ...context, invoice_ref: creditInvoice, account_code: credit, debit: "0.00", credit: magnitude },
+      { ...context, branch: posting.creditBranch === undefined ? context.branch : branchName(posting.creditBranch),
+        invoice_ref: creditInvoice, account_code: credit, debit: "0.00", credit: magnitude },
     );
   }
   return lines;
@@ -380,10 +906,10 @@ function resolveAccount(catalog: Catalog, reference: AccountReference | null | u
 
 async function createEntry(tx: TransactionSql, header: JournalHeader, lines: JournalLine[], status: "posted" | "pending"): Promise<string> {
   const [created] = await tx<{ id: string }[]>`insert into public.journal_entries
-    (entry_date, source_date, posting_request_id, rule_code, transaction_type, source_event_type, description, notes, audit_link, source_system, source_table, source_record_id, source_entry_key, posting_cycle, external_ref, source_record_name, client_names, vendor_names, reference_number, vendor_type)
+    (entry_date, source_date, posting_request_id, rule_code, transaction_type, source_event_type, description, notes, audit_link, source_system, source_table, source_record_id, source_entry_key, posting_cycle, external_ref, source_record_name, client_names, vendor_names, reference_number, vendor_type, adjusts_entry_id)
     values (${header.entry_date}::date, ${header.source_date ?? header.entry_date}::date, ${header.posting_request_id ?? null}::uuid, ${header.rule_code}, ${header.transaction_type}, ${header.source_event_type}, ${header.description}, ${header.notes}, ${header.audit_link},
       ${header.source_system}, ${header.source_table}, ${header.source_record_id}, ${header.source_entry_key}, ${header.posting_cycle ?? null}::uuid, ${header.external_ref},
-      ${header.source_record_name ?? null}, ${header.client_names ?? null}::text[], ${header.vendor_names ?? null}::text[], ${header.reference_number ?? null}, ${header.vendor_type ?? null})
+      ${header.source_record_name ?? null}, ${header.client_names ?? null}::text[], ${header.vendor_names ?? null}::text[], ${header.reference_number ?? null}, ${header.vendor_type ?? null}, ${header.adjusts_entry_id ?? null}::uuid)
     returning id::text`;
   if (header.reconciliation_payment_record_id) {
     await tx`insert into reconciliation_private.payment_links (journal_entry_id, payment_record_id)
@@ -416,13 +942,17 @@ function resolveSource(event: LedgerPaymentEvent, triggerId: string, invoiceEven
   return { tableId, recordId, recordName: optionalText(event.source.recordName) ?? (tableId === PAYMENT_TABLE ? event.paymentName : undefined) };
 }
 
-function assertReplay(existing: JournalHeader, expected: JournalHeader, actualLines: JournalLine[], expectedLines: JournalLine[]): void {
+function receiptAmountNotes(ruleCode: string | null, ...notes: (string | null | undefined)[]): boolean {
+  return ruleCode === "INV-16" && notes.every(note => !note || note.startsWith("Overpayment discrepancy of "));
+}
+
+function assertReplay(existing: JournalHeader, expected: JournalHeader, actualLines: JournalLine[], expectedLines: JournalLine[], adjusted = false): void {
   // The source audit URL is metadata; a different payment must not repost an invoice total.
-  if ((existing.source_date && existing.source_date !== expected.source_date) || (existing.requested_entry_date ?? existing.entry_date) !== expected.entry_date || existing.rule_code !== expected.rule_code || existing.transaction_type !== expected.transaction_type ||
+  if ((existing.source_date && existing.source_date !== expected.source_date) || (existing.requested_entry_date ?? (existing.adjusts_entry_id ? existing.source_date : existing.entry_date)) !== expected.entry_date || existing.rule_code !== expected.rule_code || existing.transaction_type !== expected.transaction_type ||
       existing.source_event_type !== expected.source_event_type || existing.source_entry_key !== expected.source_entry_key || existing.external_ref !== expected.external_ref ||
-      existing.notes !== expected.notes ||
+      (!adjusted && existing.notes !== expected.notes && !receiptAmountNotes(existing.rule_code, existing.notes, expected.notes)) ||
       existing.source_system !== expected.source_system || existing.source_table !== expected.source_table || existing.source_record_id !== expected.source_record_id ||
-      canonicalLines(actualLines) !== canonicalLines(expectedLines)) {
+      canonicalLines(actualLines, !adjusted) !== canonicalLines(expectedLines, !adjusted)) {
     throw new PostingError("Source journal already exists with different data; review the changed event.", "23505");
   }
 }
@@ -441,9 +971,9 @@ function validateLines(lines: JournalLine[], catalog: Catalog): void {
   if (balance !== 0n) throw new PostingError("Journal debits and credits must balance exactly.");
 }
 
-function canonicalLines(lines: JournalLine[]): string {
+function canonicalLines(lines: JournalLine[], includeNotes = true): string {
   return JSON.stringify(lines.map((line) => [line.account_code, line.offset_account_code, formatCents(parseCents(line.debit)), formatCents(parseCents(line.credit)),
-    line.notes, sourceRecordIds(line.vendor_ref), sourceRecordIds(line.customer_ref), sourceRecordIds(line.order_ref), sourceRecordIds(line.po_ref), sourceRecordIds(line.invoice_ref), sourceRecordIds(line.employee_ref), sourceRecordIds(line.state_ref), line.state_code, line.airtable_record_id, sourceRecordIds(line.airtable_record_ids), line.branch]).map((line) => JSON.stringify(line)).sort());
+    includeNotes ? line.notes : null, sourceRecordIds(line.vendor_ref), sourceRecordIds(line.customer_ref), sourceRecordIds(line.order_ref), sourceRecordIds(line.po_ref), sourceRecordIds(line.invoice_ref), sourceRecordIds(line.employee_ref), sourceRecordIds(line.state_ref), line.state_code, line.airtable_record_id, sourceRecordIds(line.airtable_record_ids), line.branch]).map((line) => JSON.stringify(line)).sort());
 }
 
 function referenceIds(single: unknown, multiple: unknown): string[] {

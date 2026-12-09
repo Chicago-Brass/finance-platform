@@ -1,8 +1,8 @@
 import { SyncBusyError } from "./run-lock.ts";
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import { postAndSync } from "../ledger-payment/service.ts";
-import type { LedgerPaymentEvent } from "../ledger-payment/ledger.ts";
-import type { LedgerReference, LedgerStore, RunJob, RunState, RunStore, SyncSource } from "./types.ts";
+import { adjustInvoiceAmount, adjustSourceAmount, type LedgerPaymentCheck, type LedgerPaymentEvent } from "../ledger-payment/ledger.ts";
+import type { LedgerReference, LedgerStore, RunJob, RunState, RunStore, ShipmentAmountReview, SyncSource } from "./types.ts";
 import { RetryableError } from "./retry.ts";
 import { syncLedgerLinks } from "../_shared/ledger-links.ts";
 
@@ -51,10 +51,21 @@ export class DatabaseRunStore implements RunStore {
       return { ...row, leaseToken: token };
     });
   }
+  async lastShipmentReviewDay(before: string): Promise<string | undefined> {
+    const [row] = await service(this.sql, tx => tx<{ day: string }[]>`
+      select state->'dateRange'->>'to' as day from public.ledger_daily_runs
+      where run_key like 'scheduled:%' and state->>'done'='true'
+        and state->'shipmentAmountReview'='[]'::jsonb and state->'dateRange'->>'to'<${before}
+      order by run_key desc limit 1`);
+    return row?.day;
+  }
   async save(job: RunJob): Promise<void> { await this.persist(job, false); }
   async release(job: RunJob): Promise<void> { await this.persist(job, true); }
   private async persist(job: RunJob, release: boolean): Promise<void> {
     const attempts = job.attempts?.slice() ?? [];
+    const reviews = [...new Map(job.amountReviews?.map(review => [
+      review.sourceTable + "/" + review.sourceRecordId + "/" + review.ruleCode, review,
+    ])).values()];
     await service(this.sql, async tx => {
       if (attempts.length) await tx`insert into public.ledger_rule_attempts
         (run_id,rule_code,source_table,source_record_id,outcome,error,occurred_at)
@@ -62,6 +73,16 @@ export class DatabaseRunStore implements RunStore {
         from jsonb_to_recordset(${tx.json(attempts)}) as a("ruleCode" text,"sourceTable" text,"sourceRecordId" text,outcome text,error text,"occurredAt" timestamptz)
         on conflict(run_id,rule_code,source_table,source_record_id) do update
         set outcome=excluded.outcome,error=excluded.error,occurred_at=excluded.occurred_at`;
+      if (reviews.length) await tx`with changed as (
+        select * from jsonb_to_recordset(${tx.json(reviews)}) as r("sourceTable" text,"sourceRecordId" text,"ruleCode" text,reason text)
+      ), resolved as (
+        delete from public.ledger_amount_reviews q using changed r
+          where r.reason is null and q.source_table=r."sourceTable" and q.source_record_id=r."sourceRecordId" and q.rule_code=r."ruleCode"
+      )
+      insert into public.ledger_amount_reviews (source_table,source_record_id,rule_code,reason)
+        select "sourceTable","sourceRecordId","ruleCode",reason from changed where reason is not null
+      on conflict(source_table,source_record_id,rule_code) do update
+        set reason=excluded.reason,updated_at=now()`;
       const rows = await tx`update public.ledger_daily_runs set state=${tx.json(job.state)},
         lease_token=case when ${release} then null else lease_token end,
         locked_until=case when ${release} then null else now()+interval '3 minutes' end, updated_at=now()
@@ -69,6 +90,7 @@ export class DatabaseRunStore implements RunStore {
       if (!rows.length) throw new Error("Daily run lease was lost.");
     });
     job.attempts?.splice(0, attempts.length);
+    job.amountReviews?.splice(0);
   }
 }
 
@@ -101,17 +123,128 @@ export class DatabaseLedgerStore implements LedgerStore {
     if (!source) throw new Error("Source was not included in the bulk ledger check.");
     return source.references.filter(reference => reference.rule === rule);
   }
-  async syncLinks(tableId: string, recordId: string): Promise<LedgerReference[]> {
+  async syncLinks(tableId: string, recordId: string, captureAmount = false): Promise<LedgerReference[]> {
     if (!this.writeback) throw new Error("Airtable writeback is disabled.");
-    return (await syncLedgerLinks(this.sql, { tableId, recordId }, this.token, this.fetcher, this.deadline)).postings;
+    return (await syncLedgerLinks(this.sql, { tableId, recordId }, this.token, this.fetcher, this.deadline, [], undefined, false, captureAmount)).postings;
   }
   async hasReversals(tableId: string, recordId: string): Promise<boolean> {
     const source = this.sources.get(`${tableId}/${recordId}`);
     if (!source) throw new Error("Source was not included in the bulk ledger check.");
     return source.reversed;
   }
-  async post(event: LedgerPaymentEvent) {
-    try { return await postAndSync(this.sql, event, this.token, this.fetcher, { allowAdditionalCategories: true, deadline: this.deadline, writeback: this.writeback }); }
+  async manualAmountCandidates(lineIds: string[], parentIds: string[]): Promise<string[]> {
+    if (!lineIds.length && !parentIds.length) return [];
+    const rows = await service(this.sql, tx => tx<{ id: string }[]>`
+      select distinct e.source_record_id as id
+      from public.journal_entries e join public.journal_lines l on l.entry_id=e.id
+      where e.source_system='airtable' and e.source_table='tblCoBk0WB46B662R' and e.rule_code='MAN-01'
+        and e.status='posted' and e.reverses_entry_id is null
+        and (e.source_record_id=any(${parentIds}::text[]) or l.airtable_record_ids && ${lineIds}::text[])
+        and not exists (select 1 from public.journal_entries r where r.reverses_entry_id=e.id and r.status in ('posted','pending'))
+        and not exists (select 1 from ledger_private.ledger_source_cancellations c
+          where c.source_table=e.source_table and c.source_record_id=e.source_record_id)
+      order by 1`);
+    return rows.map(row => row.id);
+  }
+  async verifyPostedAmount(event: LedgerPaymentEvent): Promise<void> {
+    if (!event.source) throw new Error("Posted journal source is missing.");
+    await adjustSourceAmount(this.sql, event.source, [event], [event], { verifyOnly: true });
+  }
+  async shipmentAmountCandidates(itemIds: string[], transactionIds: string[], shipmentIds: string[]): Promise<ShipmentAmountReview[]> {
+    if (!itemIds.length && !transactionIds.length && !shipmentIds.length) return [];
+    return service(this.sql, tx => tx<ShipmentAmountReview[]>`
+      with linked_transactions as (
+        select distinct unnest(l.order_ref) as id
+        from public.journal_entries e join public.journal_lines l on l.entry_id=e.id
+        where e.source_table='tblrnXm1HN9y6HPxY' and e.rule_code='INV-14' and e.status='posted'
+          and (l.airtable_record_ids && ${itemIds}::text[] or e.source_record_id=any(${shipmentIds}::text[]))
+        union select unnest(${transactionIds}::text[])
+      ), affected as (
+        select distinct e.source_record_id as id
+        from public.journal_entries e join public.journal_lines l on l.entry_id=e.id
+        where e.source_table='tblrnXm1HN9y6HPxY' and e.rule_code='INV-14' and e.status='posted'
+          and (e.source_record_id=any(${shipmentIds}::text[]) or l.airtable_record_ids && ${itemIds}::text[]
+            or l.order_ref && array(select id from linked_transactions))
+      ), active as (
+        select e.* from affected a
+        cross join lateral ledger_private.current_airtable_journals('tblrnXm1HN9y6HPxY',a.id) e
+        where e.status='posted' and e.rule_code='INV-14'
+          and not exists (select 1 from public.journal_entries r where r.reverses_entry_id=e.id and r.status in ('posted','pending'))
+          and not exists (select 1 from ledger_private.ledger_source_cancellations c
+            where c.source_table=e.source_table and c.source_record_id=e.source_record_id)
+      )
+      select e.source_record_id as "recordId",array_agg(distinct e.source_entry_key) as "postingKeys",
+        coalesce(sum(l.debit-l.credit) filter(where l.account_code='221.100'),0)::text release,
+        coalesce(sum(l.credit-l.debit) filter(where l.account_code='004.003'),0)::text freight
+      from active e join public.journal_lines l on l.entry_id=e.id group by 1 order by 1`);
+  }
+  async listAmountWritebacks(tableId: string): Promise<string[]> {
+    const rows = await service(this.sql, tx => tx<{ source_record_id: string }[]>`
+      select source_record_id from ledger_private.amount_adjustment_writebacks
+      where source_table=${tableId} order by source_record_id`);
+    return rows.map(row => row.source_record_id);
+  }
+  async listAmountReviews(tableId: string, ruleCodes: string[]): Promise<string[]> {
+    const rows = await service(this.sql, tx => tx<{ source_record_id: string }[]>`
+      select distinct source_record_id from public.ledger_amount_reviews
+      where source_table=${tableId} and rule_code=any(${ruleCodes}::text[]) order by source_record_id`);
+    return rows.map(row => row.source_record_id);
+  }
+  async amountWriteback(tableId: string, recordId: string) {
+    const [row] = await service(this.sql, tx => tx<{ revision: string; amount: string }[]>`
+      select revision::text, amount::text from ledger_private.amount_adjustment_writebacks
+      where source_table=${tableId} and source_record_id=${recordId}`);
+    return row;
+  }
+  async finishAmountWriteback(tableId: string, recordId: string, revision: string): Promise<void> {
+    await service(this.sql, async tx => { await tx`
+      delete from ledger_private.amount_adjustment_writebacks where source_table=${tableId}
+      and source_record_id=${recordId} and revision=${revision}::uuid`; });
+  }
+  async adjustInvoiceAmount(event: LedgerPaymentEvent, baseline: string, target: string): Promise<number> {
+    if (!this.writeback || !event.source) throw new Error("Airtable writeback is disabled.");
+    const posted = await adjustInvoiceAmount(this.sql, event, baseline, target, true);
+    await this.syncLinks(event.source.tableId, event.source.recordId);
+    return posted;
+  }
+  async adjustPostedAmount(source: NonNullable<LedgerPaymentEvent["source"]>, events: LedgerPaymentEvent[], rules: string[],
+    baseline: string, target: string, paymentChecks?: LedgerPaymentCheck[], previous: LedgerPaymentEvent[] = []): Promise<number> {
+    if (!this.writeback) throw new Error("Airtable writeback is disabled.");
+    const posted = await adjustSourceAmount(this.sql, source, previous, events, {
+      postedRules: rules, snapshotAmount: baseline, writebackAmount: target, paymentChecks,
+      ...(source.tableId === "tblR61NG9i0giid28" ? { previousCashAmount: baseline } : {}),
+    });
+    if (posted) await this.syncLinks(source.tableId, source.recordId);
+    return posted;
+  }
+  async adjustEvaluatedAmount(before: LedgerPaymentEvent, after: LedgerPaymentEvent, target: string, paymentChecks?: LedgerPaymentCheck[]): Promise<number> {
+    if (!this.writeback || !after.source || before.customerSettlement || after.customerSettlement)
+      throw new Error("Amount adjustment requires a verified source and journal evaluation.");
+    const posted = await adjustSourceAmount(this.sql, after.source, [before], [after], { writebackAmount: target, paymentChecks });
+    await this.syncLinks(after.source.tableId, after.source.recordId);
+    return posted;
+  }
+  async adjustPaymentAmount(event: LedgerPaymentEvent, baseline: string, target: string): Promise<number> {
+    const [category] = event.categories;
+    if (!this.writeback || !event.source || event.source.recordId !== event.paymentRecordId ||
+        event.categories.length !== 1 || category.ruleCode !== "PAY-09" || category.postings.length !== 1 ||
+        category.postings[0].amount !== target || event.customerSettlement)
+      throw new Error("Payment is outside verified card-statement amount adjustments.");
+    const previous = { ...event, categories: [{ ...category, postings: [{ ...category.postings[0], amount: baseline }] }] };
+    const posted = await adjustSourceAmount(this.sql, event.source, [previous], [event], { writebackAmount: target });
+    await this.syncLinks(event.source.tableId, event.source.recordId);
+    return posted;
+  }
+  async adjustCashPayment(before: LedgerPaymentEvent[], after: LedgerPaymentEvent[], baseline: string, target: string): Promise<number> {
+    const source = after[0]?.source;
+    if (!this.writeback || !source)
+      throw new Error("Payment is outside verified cash amount adjustments.");
+    const posted = await adjustSourceAmount(this.sql, source, before, after, { writebackAmount: target, previousCashAmount: baseline });
+    await this.syncLinks(source.tableId, source.recordId);
+    return posted;
+  }
+  async post(event: LedgerPaymentEvent, sourceAmount?: number) {
+    try { return await postAndSync(this.sql, event, this.token, this.fetcher, { allowAdditionalCategories: true, deadline: this.deadline, writeback: this.writeback, sourceCalculatedShipments: true, sourceAmount }); }
     catch (error) {
       const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
       if (transientCodes.has(code) || code.startsWith("08")) throw new RetryableError("Transient ledger connection/transaction failure.");

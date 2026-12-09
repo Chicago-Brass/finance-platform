@@ -6,6 +6,7 @@ import {PAYMENT_CATEGORIES} from '../rules/payments.ts';
 import {candidateFormula,CATEGORIES} from '../queries.ts';
 import {expectedPaymentRecordType} from '../rules/common.ts';
 import {sourceDateFilter} from '../scope.ts';
+import {postPayment} from '../../ledger-payment/ledger.ts';
 const {TABLES:T,INVOICE_FIELDS:I,PAYMENT_FIELDS:P,LINE_FIELDS:L,ACCOUNT_FIELDS:A}=F;
 import {fixture} from './payment-fixture.mjs';
 const links=(...ids)=>ids.map(id=>({id,name:id}));
@@ -79,7 +80,7 @@ test('return uses the payment bank and date, and resolves the linked invoice bra
  assert.equal(packet.entryDate,'2026-11-02');
  assert.deepEqual(pair(packet,'0747','211.100','12.30').branch,['Chicago']);
  f.invoice.fields[I.branch]=null;f.invoice.fields[I.transactionBranch]=['Milwaukee'];
- assert.deepEqual(pair(await f.evaluate('PAY-12'),'0747','211.100','12.30').branch,['Milwaukee']);
+ assert.deepEqual(pair(await f.evaluate('PAY-12'),'0747','211.100','12.30').branch,[]);
  f.invoice.fields[I.transactionBranch]=['Milwaukee','Chicago'];
  assert.deepEqual(pair(await f.evaluate('PAY-12'),'0747','211.100','12.30').branch,[]);
  f.payment.fields[P.cancelled]=true;assert.equal(await f.evaluate('PAY-12'),null);
@@ -87,7 +88,7 @@ test('return uses the payment bank and date, and resolves the linked invoice bra
 test('customer refunds use a separate sent negative payment and debit funded credit',async()=>{
  const f=fixture();f.invoice.fields[I.type]={name:'AR'};
  f.invoice.fields[I.vendorTypeAR]={name:'AR - Refund/Credit'};f.invoice.fields[I.application]={name:'Cash Refund'};
- f.invoice.fields[I.transactions]=links('transaction');f.invoice.fields[I.transactionBranch]=['Milwaukee'];
+ f.invoice.fields[I.transactions]=links('transaction');f.invoice.fields[I.branch]={name:'Milwaukee'};
  f.invoice.fields[I.originalCreditPayment]=links('origin');
  const packet=await f.evaluate('PAY-29');
  assert.deepEqual(pair(packet,'221.300','0747','12.30').branch,['Milwaukee']);
@@ -211,13 +212,56 @@ test('active loan funding distinguishes bank cash and financed assets and uses t
  packet=await f.evaluate('PAY-33');pair(packet,'151.100','232.100','30000.00');assert.equal(packet.entryDate,'2026-11-12');assert.equal(await f.evaluate('PAY-31'),null);
  source.fields[loan.active]=false;assert.equal(await f.evaluate('PAY-33'),null);
 });
+test('scoped loan discovery skips old dates and does not repeat verified opening balances',async()=>{
+ const f=fixture(),loan=LOAN_RECORDS,rule=PAYMENT_CATEGORIES.find(c=>c.code==='PAY-33');
+ f.put(T.accounts,'liability',{[A.number]:'232.100',[loan.accountType]:{name:'Liability'}});
+ const source=f.put(loan.table,'loan',{[loan.active]:true,[loan.setup]:{name:loan.purchaseSetup},
+  [loan.account]:links('liability'),[loan.amount]:1000,[loan.date]:'2026-01-01'});
+ const ledgerOpening=[{account_code:'232.100',cents:'100000'}];
+ let reads=0;
+ const evaluate=createCategoryEvaluator(f.client,f.customerBalance,async id=>{
+  assert.equal(id,source.id);reads++;return ledgerOpening;
+ });
+ assert.equal(await evaluate(rule,source),null);
+ assert.equal(reads,0);
+ f.client.dateRange={from:'2026-01-01',to:'2026-01-01'};
+ assert.equal(await evaluate(rule,source),null);
+ assert.equal(reads,1);
+ source.fields[loan.amount]=500;
+ await assert.rejects(()=>evaluate(rule,source),/must match its posted opening balance/);
+ ledgerOpening.length=0;
+ await assert.rejects(()=>evaluate(rule,source),/must link exactly one asset/);
+});
+test('the direct journal writer rejects new funding for an already opened loan before writing',async()=>{
+ const recordId='rec00000000000001', queries=[];
+ const tx=async (query,...params)=>{
+  const sql=query.join('?');
+  queries.push(sql);
+  if(sql.includes('opening_balance_batches')){
+   assert.deepEqual(params,[recordId]);
+   return [{account_code:'232.100',cents:'100000'}];
+  }
+  return [];
+ };
+ await assert.rejects(()=>postPayment({begin:fn=>fn(tx)},{
+  loanRecordId:recordId,eventType:'created',entryDate:'2026-11-17',
+  categories:[{ruleCode:'PAY-33',transactionType:'Financed Purchase Recorded',
+   postings:[{debitAccount:{number:'151.100'},creditAccount:{number:'232.100'},amount:'1000.00'}]}],
+ }),/has a posted opening balance/);
+ assert.equal(queries.length,3);
+ assert.match(queries[1],/pg_advisory_xact_lock/);
+ assert.match(queries[2],/opening_balance_batches/);
+});
 test('monthly loan repayment uses each line and exactly one linked settlement',async()=>{
  const f=fixture(),loan=LOAN_RECORDS;
  f.invoice.fields[I.monthlyLoan]=links('loan');f.put(loan.table,'loan',{[loan.account]:links(f.account('232.100'))});
  f.line.fields[L.accounts]=links('232.100');f.line.fields[L.amount]=450;
- const principal=await f.evaluate('PAY-16');pair(principal,'232.100','0747','450.00');assert.equal(principal.invoiceLineRecordId,'line');assert.equal(principal.categories[0].reconciliationPaymentId,f.payment.id);assert.equal(principal.entryDate,'2026-11-02');
+ const principal=await f.evaluate('PAY-16');pair(principal,'232.100','0747','450.00');assert.equal(principal.invoiceLineRecordId,'line');assert.equal(principal.categories[0].reconciliationPaymentId,f.payment.id);assert.equal(principal.entryDate,'2026-11-01');assert.equal(principal.sourceDate,'2026-11-02');
  f.line.fields[L.accounts]=links(f.account('007.003'));f.line.fields[L.amount]=50;
- pair(await f.evaluate('PAY-16'),'007.003','0747','50.00');
+ const interest=await f.evaluate('PAY-16');
+ pair(interest,'007.003','0747','50.00');assert.equal(interest.entryDate,'2026-11-01');
+ f.invoice.fields[I.date]=null;await assert.rejects(()=>f.evaluate('PAY-16'),/Invoice Date is missing/);
+ f.invoice.fields[I.date]='2026-11-01';
  f.payment.fields[P.sent]=false;await assert.rejects(()=>f.evaluate('PAY-16'),/exactly one sent/);
  f.invoice.fields[I.status]={name:'Partially Paid'};assert.equal(await f.evaluate('PAY-16'),null);
 });
@@ -292,6 +336,12 @@ test('early-payment discount owns only the line amount, negates its sign and ret
  f.invoice.fields[I.vendorTypeAP]={name:'AP - Product'};
  f.payment.fields[P.amount]=97;f.invoice.fields[I.amount]=97;
  const packet=await f.evaluate('PAY-10');pair(packet,'211.100','004.011','3.00');
+ const originalRange=f.client.dateRange;
+ f.client.dateRange={from:'2026-11-15',to:'2026-12-01'};
+ const oldDiscount=createCategoryEvaluator(f.client), discountRule=CATEGORIES.find(c=>c.code==='PAY-10');
+ assert.equal(await oldDiscount(discountRule,f.line),null);
+ assert.equal((await oldDiscount(discountRule,f.line,true)).entryDate,'2026-11-02');
+ f.client.dateRange=originalRange;
  f.invoice.fields[I.vendorTypeAP]={name:'AP - Expenses (Sales Tax)'};
  pair(await f.evaluate('PAY-10'),'211.100','004.011','3.00');
  f.invoice.fields[I.vendorTypeAP]={name:'AP - Expenses (Non-Sales Tax)'};

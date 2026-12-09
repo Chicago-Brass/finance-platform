@@ -59,7 +59,11 @@ test('manual journals require one whole manual rule and cannot disguise another 
 
 test('shipping events use their own identity and reject ambiguous or disguised sources',async()=>{
  const sentinel=new Error('Transaction reached');const sql={begin(){throw sentinel;}};
- const event={shippingRecordId:id(7),eventType:'created',entryDate:'2026-11-01',categories:[]};
+ const deposit=id(9);
+ const event={shippingRecordId:id(7),eventType:'created',entryDate:'2026-11-01',categories:[{
+  ruleCode:'INV-14',entryKey:JSON.stringify([deposit,100,'airtable-history']),
+  postings:[{debitAccount:{number:'221.100'},creditAccount:{number:'004.001'},invoiceRecordId:deposit,invoiceRecordIds:[deposit],amount:'1.00'}],
+ }]};
  await assert.rejects(()=>postPayment(sql,event),error=>error===sentinel);
  for(const bad of [{...event,eventType:'sent'},{...event,paymentRecordId:id(1)},{...event,invoiceLineRecordId:id(1)},{...event,source:{tableId:INVOICES,recordId:id(7)}},{paymentRecordId:id(7),eventType:'sent',entryDate:event.entryDate,categories:[],source:{tableId:'tblrnXm1HN9y6HPxY',recordId:id(7)}}])await assert.rejects(()=>postPayment(sql,bad),error=>error.name==='PostingError');
 });

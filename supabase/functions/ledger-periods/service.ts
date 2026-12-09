@@ -200,7 +200,7 @@ export async function reviewRequest(
         const settlement = (request.payload as LedgerPaymentEvent).customerSettlement;
         if (request.kind === "posting" && settlement)
           await verifyCustomerSettlement(tx, lookup.source_record_id, settlement, entryDate);
-        if (request.kind === "posting" && request.payload.shippingRecordId)
+        if (request.kind === "posting" && request.payload.shippingRecordId && request.payload.depositInvoiceAmountCents !== undefined)
           await verifyPendingShipment(tx, request.payload as LedgerPaymentEvent);
         const promoted = await tx`update public.journal_entries set status='posted',entry_date=${entryDate}::date
           where posting_request_id=${requestId}::uuid and id=any(${request.journal_ids}::uuid[])
@@ -210,7 +210,7 @@ export async function reviewRequest(
         ids = request.journal_ids;
       } else {
         const result = request.kind === "posting"
-          ? await ((request.payload as LedgerPaymentEvent).shippingRecordId ? postCappedShipment : postPayment)(sql, request.payload as LedgerPaymentEvent, {
+          ? await ((request.payload as LedgerPaymentEvent).shippingRecordId && (request.payload as LedgerPaymentEvent).depositInvoiceAmountCents !== undefined ? postCappedShipment : postPayment)(sql, request.payload as LedgerPaymentEvent, {
               transaction: tx,
               approvalRequestId: requestId,
               approvalEntryDate: postingDate,
@@ -285,7 +285,7 @@ export async function completeWriteback(
   if (!result.writebackPending) return result;
   try {
     const [request] = await sql<{repost_id: string | null}[]>`select payload->>'repostId' as repost_id from public.ledger_posting_requests where id=${result.requestId}::uuid`;
-    await syncLedgerLinks(sql, result.source, token, fetcher, undefined, [], result.status === "posted" ? request?.repost_id ?? undefined : undefined, result.status === "rejected");
+    await syncLedgerLinks(sql, result.source, token, fetcher, undefined, [], result.status === "posted" ? request?.repost_id ?? undefined : undefined, result.status === "rejected", result.status === "posted");
     await sql`update public.ledger_posting_requests set writeback_pending=false,last_error=null,updated_at=now() where id=${result.requestId}::uuid`;
     return { ...result, writebackPending: false };
   } catch {
