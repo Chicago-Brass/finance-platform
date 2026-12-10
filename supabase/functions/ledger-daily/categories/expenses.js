@@ -1,11 +1,11 @@
-import { readProductPurchases } from "./product-purchase.ts";
 // Current Expense chart. Each handler owns its filters; the shared writer records supplied account pairs.
 import { combinedInvoiceBranches, invoiceBranches, salesTaxBranch, SALES_TAX_ACCOUNT_BRANCHES } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields, paymentSentFields } from "../definitions.ts";
 import { OFFSHORE_PAYROLL_ACCOUNTS, OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
-import { allocateInvoicePaymentCents, allocateInvoicePaymentGroupsCents } from "./payment-allocation.ts";
+import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
+import { productBill, productPayment } from "./product-branches.ts";
 
-export function createCategories(client) {
+export function createCategories(client, readProductHistory) {
     const { TABLES: T, INVOICE_FIELDS: I, LINE_FIELDS: L, PAYMENT_FIELDS: P,
         PREPAY_FIELDS: U, DEPRECIATION_FIELDS: D, ACCOUNT_FIELDS: A } = fields;
     const W2_ACCOUNTS = ["005.001", "005.002", "005.003", "005.005", "005.006"];
@@ -47,21 +47,13 @@ export function createCategories(client) {
 
     async function handleProductInvoice(data, results) {
         if (!invoiceMatches(data.invoice, "AP - Product")) return;
-        const grossUnits = moneyUnits(data.invoice.value(I.amount), 4, "Invoice Amount")
-            - moneyUnits(data.invoice.value(I.discountTotal) ?? 0, 4, "Discount Lines Total");
-        if (!Number.isSafeInteger(grossUnits)) throw new Error("Gross Invoice Amount exceeds safe money precision.");
-        const grossCents = moneyUnits(grossUnits / 10000, 2, "Gross Invoice Amount");
-        if (!grossCents) return;
-        const purchases = await readProductPurchases(client, [data.invoice]);
-        const kind = purchases.kind(data.invoice);
-        if (kind === "mixed") throw new Error("Invoice must use separate bills for Display and other purchase orders.");
-        if (kind === "display")
-            return addResult(results, data, "Display vendor bill", "143.300", "211.100", grossCents, [data.invoice], { branch: purchases.branch(data.invoice) });
-        const freightCents = await billedFreight(data.invoice, grossCents);
-        if (freightCents && (Math.sign(freightCents) !== Math.sign(grossCents) || Math.abs(freightCents) > Math.abs(grossCents)))
-            throw new Error("Billed freight must have the same sign as the invoice and fit within its gross amount.");
-        await addResult(results, data, "Every time a product invoice is created", "004.010", "211.100",
-            grossCents, [data.invoice], { freightCents });
+        const bill = await productBill(client, data.invoice);
+        const name = bill.display ? "Display vendor bill" : "Every time a product invoice is created", splits = [];
+        for (const share of bill.cost)
+            await addResult(splits, data, name, bill.display ? "143.300" : "004.010", "211.100", share.cents, [data.invoice], { branch: share.branch ? [share.branch] : [] });
+        if (bill.freight)
+            await addResult(splits, data, name, "922.000", "211.100", bill.freight, [data.invoice], { branch: ["Overhead"] });
+        if (splits.length) results.push({ category: name, postings: splits.flatMap(split => split.postings) });
     }
 
     async function paychexLines(invoice) {
@@ -121,47 +113,19 @@ export function createCategories(client) {
         if (splits.length) results.push({ category: name, postings: splits.flatMap(split => split.postings) });
     }
 
-    async function billedFreight(invoice, grossCents) {
-        const lineFreight = moneyUnits(invoice.value(I.lineFreight) ?? 0, 2, "Freight from Lines");
-        if (lineFreight) return lineFreight;
-        const poFreight = moneyUnits(invoice.value(I.poFreight) ?? 0, 2, "Purchase Order Freight");
-        const purchaseOrders = ids(invoice, I.purchaseOrders);
-        if (!poFreight || purchaseOrders.length !== 1 ||
-            moneyUnits(invoice.value(I.poTotal) ?? 0, 2, "Purchase Order Total") !== grossCents) return 0;
-        const field = fields.PURCHASE_ORDER_FIELDS.invoices;
-        const purchaseOrder = await client.readRecord(T.purchaseOrders, purchaseOrders[0], [field]);
-        // A PO rollup repeats its full freight on each bill. Use it only for a confirmed one-to-one bill.
-        const invoices = purchaseOrder ? ids(purchaseOrder, field) : [];
-        return invoices.length === 1 && invoices[0] === invoice.id ? poFreight : 0;
-    }
-
     async function handleProductPayment(data, results) {
         if (!sent(data)) return;
         const invoices = data.invoices.filter(invoice => invoiceMatches(invoice, "AP - Product"));
-        if (!invoices.length) return;
+        if (!invoices.length || data.payment.value(P.amount) === 0) return;
         const bank = await paymentAccount(data.payment);
         if (CARD_LIABILITY_ACCOUNTS.includes(bank)) return;
-        const purchases = await readProductPurchases(client, invoices);
-        const displayPayment = invoices.length === data.invoices.length && invoices.every(invoice => purchases.kind(invoice) === "display");
-        const name = displayPayment ? "Display vendor bank payment" : "Every time a product invoice is paid";
-        const byBranch = new Map();
-        for (const invoice of invoices) {
-            const branch = purchases.branch(invoice)[0] ?? null;
-            if (!byBranch.has(branch)) byBranch.set(branch, []);
-            byBranch.get(branch).push(invoice);
-        }
-        if (byBranch.size === 1) {
-            const [branch] = byBranch.keys();
-            return addPayment(results, data, name, invoices, "211.100", bank, { branch: branch ? [branch] : [] });
-        }
-        const groups = [...byBranch.values()];
-        const cents = allocateInvoicePaymentGroupsCents(data.payment.value(P.amount), data.invoices, groups, I.paymentProportion);
-        // shortcut: opposing shares stay aggregated until bank reconciliation can group both directions.
-        if (cents.some(amount => amount < 0) && cents.some(amount => amount > 0))
-            return addPayment(results, data, name, invoices, "211.100", bank);
+        const allocations = await productPayment(client, data.payment, data.invoices, invoices, readProductHistory);
+        const displayOnly = allocations.length > 0 && invoices.length === data.invoices.length && allocations.every(allocation => allocation.display);
+        const name = displayOnly ? "Display vendor bank payment" : "Every time a product invoice is paid";
         const splits = [];
-        for (const [index, group] of groups.entries())
-            await addResult(splits, data, name, "211.100", bank, cents[index], group, { branch: purchases.branch(group[0]) });
+        for (const allocation of allocations)
+            for (const share of allocation.shares)
+                await addResult(splits, data, name, "211.100", bank, share.cents, [allocation.invoice], { branch: share.branch ? [share.branch] : [] });
         if (splits.length) results.push({ category: name, postings: splits.flatMap(split => split.postings) });
     }
 

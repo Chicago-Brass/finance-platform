@@ -298,13 +298,17 @@ export const LOAN_SOURCE_FIELDS = [LOAN_RECORDS.active, LOAN_RECORDS.setup, LOAN
 export const paymentWorkerFields = {
   TABLES: { ...paymentSentFields.TABLES, projects: "tbl6Urjf7xGOwJ18c" },
   PROJECT_FIELDS: { branch: "fldpNyR3WOka0n44P" },
-  INVOICE_FIELDS: { ...invoiceWorkerFields.INVOICE_FIELDS, project: "fldpCSEZNsP9ZXqlj",
+  INVOICE_FIELDS: { ...invoiceWorkerFields.INVOICE_FIELDS,
+    discountTotal: expenseWorkerFields.INVOICE_FIELDS.discountTotal,
+    lineFreight: expenseWorkerFields.INVOICE_FIELDS.lineFreight, poFreight: expenseWorkerFields.INVOICE_FIELDS.poFreight,
+    poTotal: expenseWorkerFields.INVOICE_FIELDS.poTotal,
+    project: "fldpCSEZNsP9ZXqlj",
     lines: paymentSentFields.INVOICE_FIELDS.lines, status: paymentSentFields.INVOICE_FIELDS.paymentStatus, application: paymentSentFields.INVOICE_FIELDS.application,
     creditsApplied: paymentSentFields.INVOICE_FIELDS.creditsApplied, sourceCredits: paymentSentFields.INVOICE_FIELDS.sourceCredits,
     creditAvailable: "fldREWnrJBr5DqkBB" },
   PAYMENT_FIELDS: { ...expenseWorkerFields.PAYMENT_FIELDS, type: paymentSentFields.PAYMENT_FIELDS.type,
     miniPayments: paymentSentFields.PAYMENT_FIELDS.miniPayments },
-  LINE_FIELDS: paymentSentFields.LINE_FIELDS,
+  LINE_FIELDS: { ...paymentSentFields.LINE_FIELDS, appliedDate: "fldsFZDt02KMY4hq1" },
   ACCOUNT_FIELDS: paymentSentFields.ACCOUNT_FIELDS,
 } as const;
 

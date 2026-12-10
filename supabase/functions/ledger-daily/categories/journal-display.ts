@@ -20,9 +20,13 @@ function linkedIds(postings: LedgerPosting[], single: keyof LedgerPosting, plura
   ]).filter((id): id is string => typeof id === "string" && id !== ""))];
 }
 
-export async function prefetchJournalDisplay(client: AirtableClient, invoices: AirtableRecord[], includeReferences: boolean) {
+export async function prefetchJournalDisplay(client: AirtableClient, invoices: AirtableRecord[], includeReferences: boolean, payments: AirtableRecord[] = []) {
   await client.readRecords(TABLES.invoices, invoices.map(invoice => invoice.id), invoiceDisplayFields(client, includeReferences), "optional");
   await client.loadLinkNames(invoices, [INVOICE_FIELDS.clients, INVOICE_FIELDS.vendors], "optional");
+  if (payments.length && client.table(TABLES.payments).fields.some(field => field.id === checkReference)) {
+    const missing = payments.filter(payment => !payment.text(expenseWorkerFields.PAYMENT_FIELDS.reference).trim());
+    await client.readRecords(TABLES.payments, missing.map(payment => payment.id), [checkReference], "optional");
+  }
 }
 
 export async function addJournalDisplay(client: AirtableClient, event: LedgerPaymentEvent): Promise<LedgerPaymentEvent> {
@@ -30,6 +34,7 @@ export async function addJournalDisplay(client: AirtableClient, event: LedgerPay
   if (!source) return event;
 
   const isPayment = source.tableId === TABLES.payments;
+  const lookupMode = event.categories.some(category => ["EXP-15", "EXP-16", "PAY-08", "PAY-10"].includes(category.ruleCode)) ? false : "optional";
   const groups = event.categories.map(category => {
     const postings = category.postings.filter(posting => Number(posting.amount) !== 0);
     const invoices = source.tableId === TABLES.invoices ? [source.recordId]
@@ -45,13 +50,13 @@ export async function addJournalDisplay(client: AirtableClient, event: LedgerPay
   const invoiceFields = client.table(TABLES.invoices).fields;
   const names = async (linkField: string, ids: string[]) => {
     const tableId = invoiceFields.find(field => field.id === linkField)?.options?.linkedTableId;
-    const rows = tableId && ids.length ? await client.readRecords(tableId, ids, [], "optional") : [];
+    const rows = tableId && ids.length ? await client.readRecords(tableId, ids, [], lookupMode) : [];
     return new Map(rows.filter(row => row.name !== row.id).map(row => [row.id, row.name]));
   };
 
   const invoices = groups.flatMap(group => group.invoice ? [group.invoice] : []);
   const displayFields = invoiceDisplayFields(client, !isPayment);
-  const rows = invoices.length ? await client.readRecords(TABLES.invoices, invoices, displayFields, "optional") : [];
+  const rows = invoices.length ? await client.readRecords(TABLES.invoices, invoices, displayFields, lookupMode) : [];
   const invoiceById = new Map(rows.map(row => [row.id, row]));
   const linked = (invoice: AirtableRecord | undefined, field: string): string[] =>
     invoice && displayFields.includes(field) ? (invoice.value(field) ?? []).map((link: { id: string }) => link.id) : [];
@@ -67,7 +72,7 @@ export async function addJournalDisplay(client: AirtableClient, event: LedgerPay
   const vendors = await names(INVOICE_FIELDS.vendors, groupsWithParties.flatMap(group => group.vendors));
   let paymentFallback: string | undefined;
   if (isPayment && !event.referenceNumber?.trim() && client.table(TABLES.payments).fields.some(field => field.id === checkReference)) {
-    const [payment] = await client.readRecords(TABLES.payments, [source.recordId], [checkReference], "optional");
+    const [payment] = await client.readRecords(TABLES.payments, [source.recordId], [checkReference], lookupMode);
     paymentFallback = payment?.text(checkReference) || undefined;
   }
   const labels = (ids: string[], known: Map<string, string>) => ids.flatMap(id => known.get(id) || []);

@@ -20,7 +20,9 @@ function fixture({vendor='AP - Expenses (Non-Sales Tax)',account='006.002',bank=
  const db=new Map(),reads=[];
  const put=(table,id,fields,name)=>{const record=new Record(id,fields,name);db.set(table+'/'+id,record);return record;};
  const accountId=code=>{const id='account-'+code;put(T.accounts,id,{[A.number]:code});return id;};
- const po=put(T.purchaseOrders,'po',{});
+ const po=put(T.purchaseOrders,'po',{fldLKPkMDlN5hT8T5:'101'});
+ const tx=(id,number,...branches)=>put(IF.TABLES.transactions,id,{fldF3GSkEg033ncMH:number,fldOztVSh1VYiNzs7:branches});
+ tx('transaction',101,'Chicago');
  const invoice=put(T.invoices,INVOICE,{
   [I.type]:{name:'AP'},[I.vendorType]:{name:vendor},[I.amount]:-1000,[I.paymentProportion]:1,[I.date]:'2026-05-01',
   [I.accounts]:links(accountId(account)),[I.lines]:[],[I.payments]:links(PAYMENT),[I.branch]:{name:'Chicago'},
@@ -39,10 +41,16 @@ function fixture({vendor='AP - Expenses (Non-Sales Tax)',account='006.002',bank=
  const client={
   async readRecord(table,id){reads.push([table,id]);return db.get(table+'/'+id)??null;},
   async readRecords(table,ids){return await Promise.all([...new Set(ids)].map(async id=>{const record=await this.readRecord(table,id);assert(record,'Missing fixture '+table+'/'+id);return record;}));},
+  async readSourceRecords(){return [];},
+  eq(_table,field,value){return `{${field}}=${JSON.stringify(value)}`;},
+  async queryRecords(table,formula){
+   const numbers=new Set([...formula.matchAll(/=(\d+)/g)].map(match=>Number(match[1])));
+   return {records:[...db.values()].filter(record=>db.has(table+'/'+record.id) && numbers.has(record.value('fldF3GSkEg033ncMH')))};
+  },
   async loadLinkNames(){},
  };
  const evaluate=async(code,id)=>{const rule=CATEGORIES.find(c=>c.code===code);assert(rule,'Missing category '+code);return await createCategories(client).evaluate(code,id,rule.tableId);};
- return{db,reads,put,accountId,invoice,payment,line,client,evaluate,po};
+ return{db,reads,put,tx,accountId,invoice,payment,line,client,evaluate,po};
 }
 const postings=result=>result.results.flatMap(r=>r.postings);
 const pair=posting=>[posting.debitAccount.number,posting.creditAccount.number,Number(posting.amount)];
@@ -118,8 +126,9 @@ test('mixed PO types require separate bills while mixed bank payments retain one
  f.payment.fields[P.invoices]=links(INVOICE,standard.id);
  const result=await f.evaluate('EXP-16',PAYMENT);
  assert.equal(result.results[0].category,'Every time a product invoice is paid');
- assert.deepEqual(postings(result).map(pair),[['211.100','112.100',100]]);
- assert.deepEqual(postings(result)[0].invoiceRecordIds,[INVOICE,standard.id]);
+ assert.equal(result.results.length,1);
+ assert.deepEqual(postings(result).map(pair),[['211.100','112.100',40],['211.100','112.100',60]]);
+ assert.deepEqual(postings(result).map(row=>row.invoiceRecordIds),[[INVOICE],[standard.id]]);
 });
 
 test('AP Refund invoices recognize the credit once on the invoice source',async()=>{
@@ -262,8 +271,9 @@ test('product bank batches keep branch shares in one journal and leave only unkn
  f.invoice.fields[I.paymentProportion] = 0.25;
  const secondId = 'rec' + 'J'.repeat(14);
  const thirdId = 'rec' + 'K'.repeat(14);
- const second = f.put(T.invoices, secondId, {
-  ...f.invoice.fields, [I.branch]: null, [I.transactionBranch]: ['Milwaukee'], [I.paymentProportion]: 0.5,
+ const secondJob = f.tx('second-transaction',102,'Milwaukee');
+ f.put(T.invoices, secondId, {
+  ...f.invoice.fields, [I.branch]: null, [I.transactions]: links(secondJob.id), [I.purchaseOrders]: [], [I.paymentProportion]: 0.5,
  });
  f.put(T.invoices, thirdId, { ...f.invoice.fields });
  f.payment.fields[P.invoices].push(...links(secondId, thirdId));
@@ -274,23 +284,26 @@ test('product bank batches keep branch shares in one journal and leave only unkn
  assert.equal(packet.categories.length, 1);
  assert.equal(packet.categories[0].entryKey, undefined);
  assert.deepEqual(packet.categories[0].postings.map(item => [pair(item), item.branch, item.invoiceRecordIds]), [
-  [['211.100', '112.100', 50], ['Chicago'], [INVOICE, thirdId]],
+  [['211.100', '112.100', 25], ['Chicago'], [INVOICE]],
   [['211.100', '112.100', 50.01], ['Milwaukee'], [secondId]],
+  [['211.100', '112.100', 25], ['Chicago'], [thirdId]],
  ]);
- second.fields[I.transactionBranch] = ['Chicago', 'Milwaukee'];
+ secondJob.fields.fldOztVSh1VYiNzs7 = ['Chicago', 'Milwaukee'];
  const unknown = await evaluate(rule, f.payment);
- assert.deepEqual(unknown.categories[0].postings.map(item => item.branch), [['Chicago'], []]);
- second.fields[I.branch] = { name: 'Chicago' };
+ assert.deepEqual(unknown.categories[0].postings.map(item => item.branch), [['Chicago'], [], ['Chicago']]);
+ secondJob.fields.fldOztVSh1VYiNzs7 = ['Chicago'];
  const same = await evaluate(rule, f.payment);
- assert.deepEqual(same.categories[0].postings.map(pair), [['211.100', '112.100', 100.01]]);
- assert.deepEqual(same.categories[0].postings[0].branch, ['Chicago']);
+ assert.equal(same.categories.length,1);
+ assert.deepEqual(same.categories[0].postings.map(item => item.branch), [['Chicago'], ['Chicago'], ['Chicago']]);
+ assert.equal(same.categories[0].postings.reduce((sum,item)=>sum+Math.round(Number(item.amount)*100),0),10001);
 });
 
 test('product branch splits preserve signed allocations and the share of other payment rules', async () => {
  const f = fixture({ vendor: 'AP - Product', amount: -10.01 });
  f.invoice.fields[I.paymentProportion] = 0.3;
+ const milwaukeeJob = f.tx('milwaukee-transaction',102,'Milwaukee');
  const milwaukee = f.put(T.invoices, 'rec' + 'J'.repeat(14), {
-  ...f.invoice.fields, [I.branch]: { name: 'Milwaukee' }, [I.paymentProportion]: 0.2,
+  ...f.invoice.fields, [I.transactions]: links(milwaukeeJob.id), [I.purchaseOrders]: [], [I.paymentProportion]: 0.2,
  });
  const operating = f.put(T.invoices, 'rec' + 'K'.repeat(14), {
   ...f.invoice.fields, [I.vendorType]: { name: 'AP - Expenses (Non-Sales Tax)' }, [I.paymentProportion]: 0.5,
@@ -304,8 +317,8 @@ test('product branch splits preserve signed allocations and the share of other p
  milwaukee.fields[I.paymentProportion] = -0.2;
  f.payment.fields[P.invoices] = links(INVOICE, milwaukee.id);
  const opposing = postings(await f.evaluate('EXP-16', PAYMENT));
- assert.deepEqual(opposing.map(pair), [['211.100', '112.100', -10.01]]);
- assert.deepEqual(opposing[0].invoiceRecordIds, [INVOICE, milwaukee.id]);
+ assert.deepEqual(opposing.map(pair), [['211.100', '112.100', -12.01], ['211.100', '112.100', 2]]);
+ assert.deepEqual(opposing.map(row=>row.invoiceRecordIds), [[INVOICE], [milwaukee.id]]);
 });
 
 test('unrelated owner-first payments do not require a bank before category qualification',async()=>{
@@ -558,7 +571,7 @@ test('a sales-tax bill records gross tax, net cash, and one separate discount',a
 test('gross product AP is cleared by the separate bank payment and line-owned discount',async()=>{
  const f=fixture({vendor:'AP - Product',amount:97});f.client.dateRange={from:'2026-05-01',to:'2026-06-30'};
  f.invoice.fields[I.amount]=97;f.invoice.fields[I.discountTotal]=-3;f.invoice.fields[PF.INVOICE_FIELDS.status]={name:'Fully Paid'};
- const line=f.line('discount-line','004.011',-3);line.fields[PF.LINE_FIELDS.type]={name:'Discount'};
+ const line=f.line('discount-line','004.011',-3);line.fields[PF.LINE_FIELDS.type]={name:'Discount'};line.fields[PF.LINE_FIELDS.discountStatus]={name:'Applied'};
  const invoice=postings(await f.evaluate('EXP-15',INVOICE))[0];
  const payment=postings(await f.evaluate('EXP-16',PAYMENT))[0];
  const evaluate=createCategoryEvaluator(f.client),discount=await evaluate(CATEGORIES.find(c=>c.code==='PAY-10'),line);
@@ -683,3 +696,37 @@ test('scheduled sync completes three categories for one invoice without repostin
  assert.equal(next.stats.errors,0);
  assert.equal(posted.size,3);
 });
+
+const signedProductBatches = [
+ { entry: '019639', cash: 787669, shares: [-39791, 292590, 89640, 445230],
+   branches: [null, 'Chicago', 'Chicago', 'Chicago'] },
+ { entry: '019637', cash: 132423, shares: [12860, 12940, -48843, 77475, 76245, 1746],
+   branches: ['Chicago', 'Chicago', null, 'Chicago', 'Chicago', 'Milwaukee'] },
+];
+
+for (const {entry, cash, shares, branches} of signedProductBatches) {
+ test(`EXP-16 keeps signed account-side amounts and the exact bank movement from ${entry}`, async () => {
+  const f = fixture({vendor:'AP - Product', bank:'0747', amount: cash/100});
+  f.payment.fields[P.invoices] = shares.map((share,index)=>{
+   const transaction = f.tx(`job-${index}`,200+index,...(branches[index] ? [branches[index]] : []));
+   const invoice = f.put(T.invoices,`bill-${index}`,{
+    ...f.invoice.fields, [I.amount]: share/100, [I.paymentProportion]: share/cash,
+    [I.transactions]: links(transaction.id), [I.purchaseOrders]: [],
+   });
+   return links(invoice.id)[0];
+  });
+  const result = await f.evaluate('EXP-16',PAYMENT);
+  assert.equal(result.results.length,1);
+  const rows = postings(result);
+  assert.deepEqual(rows.map(row=>Math.round(Number(row.amount)*100)), shares);
+  assert.deepEqual(rows.map(row=>row.branch[0]??null), branches);
+  const signedSides = new Map();
+  for (const row of rows) {
+   for (const [account,side] of [[row.debitAccount.number,'debit'],[row.creditAccount.number,'credit']]) {
+    const key = `${account} ${side}`;
+    signedSides.set(key,(signedSides.get(key)??0)+Math.round(Number(row.amount)*100));
+   }
+  }
+  assert.deepEqual(Object.fromEntries(signedSides), {'211.100 debit':cash,'0747 credit':cash});
+ });
+}

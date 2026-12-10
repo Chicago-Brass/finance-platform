@@ -10,6 +10,8 @@ import type { CategoryDefinition } from "../types.ts";
 import type { LedgerPaymentEvent } from "../../ledger-payment/ledger.ts";
 import type { readCustomerBalance } from "../../_shared/customer-credit.ts";
 import type { readLoanOpening } from "../../_shared/loan-record.ts";
+import type { ReadProductHistory } from "./product-history.ts";
+import { prefetchProductContext } from "./product-branches.ts";
 import { expectedPaymentRecordType } from "../rules/common.ts";
 
 const PAYMENT_VENDOR_TYPE = "fldJlmVZzUf5tuz0m";
@@ -23,9 +25,9 @@ export function accountingDate(value: unknown): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-export function createCategoryEvaluator(client: AirtableClient, customerBalance?: ReturnType<typeof readCustomerBalance>, loanOpening?: ReturnType<typeof readLoanOpening>) {
-  const modules = { payments: paymentCategories(client, customerBalance, loanOpening), "invoice-entry": invoiceCategories(client, customerBalance),
-    expenses: currentExpenseCategories(client), manual: manualCategories(client) };
+export function createCategoryEvaluator(client: AirtableClient, customerBalance?: ReturnType<typeof readCustomerBalance>, loanOpening?: ReturnType<typeof readLoanOpening>, readProductHistory?: ReadProductHistory) {
+  const modules = { payments: paymentCategories(client, customerBalance, loanOpening, readProductHistory), "invoice-entry": invoiceCategories(client, customerBalance),
+    expenses: currentExpenseCategories(client, readProductHistory), manual: manualCategories(client) };
   return async (category: CategoryDefinition, source: AirtableRecord, repost = false): Promise<LedgerPaymentEvent | null> => {
     if (category.module !== "manual" && await hasManualInvoice(client, category, source)) return null;
     return evaluateSourceCategory(modules, category, source, repost);
@@ -125,11 +127,6 @@ export async function prefetchInvoiceContext(client: AirtableClient, category: C
     : tableId === tables.prepay ? prepay.invoices : null;
   const invoices = tableId === tables.invoices ? sources
     : parentField ? await prefetch(tables.invoices, linked(sources, parentField), Object.values(invoiceFields)) : [];
-  if (["EXP-15", "EXP-16", "PAY-08", "PAY-10"].includes(category.code)) {
-    await prefetch(tables.purchaseOrders,
-      linked(invoices.filter(row => row.text(expenseWorkerFields.INVOICE_FIELDS.vendorType) === "AP - Product"), invoice.purchaseOrders),
-      [expenseWorkerFields.PURCHASE_ORDER_FIELDS.type, expenseWorkerFields.PURCHASE_ORDER_FIELDS.transactions]);
-  }
   await prefetch(tables.accounts, [
     ...linked(invoices, invoice.accounts),
     ...(tableId === tables.payments ? linked(sources, payment.accounts)
@@ -138,5 +135,9 @@ export async function prefetchInvoiceContext(client: AirtableClient, category: C
   if (category.code === "PAY-10" || category.code === "PAY-16") {
     await prefetch(tables.payments, linked(invoices, invoiceFields.payments), LINKED_SETTLEMENT_FIELDS);
   }
-  if (includeDisplay && invoices.length) await prefetchJournalDisplay(client, invoices, tableId !== tables.payments);
+  if (includeDisplay && invoices.length) await prefetchJournalDisplay(client, invoices, tableId !== tables.payments,
+    tableId === tables.payments && ["EXP-16", "PAY-08"].includes(category.code) ? sources : []);
+  if (["EXP-15", "EXP-16", "PAY-08", "PAY-10"].includes(category.code)) {
+    await prefetchProductContext(client, invoices, category.code !== "EXP-15");
+  }
 }

@@ -8,7 +8,9 @@ Endpoint: `https://inzobaubbikyiekcfarj.supabase.co/functions/v1/ledger-daily`
 
 Send POST JSON with `Content-Type: application/json` and `x-ledger-secret` set to the existing
 Dual Ledger Webhook Secret. Server credentials remain `AIRTABLE_PAT`, `SUPABASE_DB_URL` and
-`LEDGER_WEBHOOK_SECRET`. Invalid secrets return 401. No new secret or scheduler is required.
+`LEDGER_WEBHOOK_SECRET`. Invalid secrets return 401. The optional
+`LEDGER_AP_LINKED_AIRTABLE_READ_PAT` authorizes reads of linked Purchasing, Schedule and
+historical AP sources. FIN reads and writeback still use the primary credential.
 Production now uses a private pg_cron dispatcher at 11 PM America/Chicago, with continuation
 ticks until its checkpoint completes. Manual callers still use this same endpoint. Develop is
 unscheduled and has no FIN writer credentials. See [environments](../../../knowledge-base/environments.md).
@@ -46,15 +48,22 @@ Operating Expense invoice and payment rules share the 37-account allowlist in
 `rules/expense-accounts.ts`. The FIN Operating Expense Account Triggers checkbox is a review aid,
 not a runtime dependency. Dedicated Expense categories stay outside this allowlist.
 
-For an AP Product bill or deposit linked only to **Display PO** records, EXP-04 debits Display
+For an AP Product bill or deposit linked only to **Display PO** records, EXP-15 debits Display
 Fixtures & Equipment (143.300) for the gross bill and credits Accounts Payable (211.100).
 Display and other POs use separate vendor bills. Standard and return purchases follow their
 existing rules. PO Type owns classification. Display postings use the invoice branch, then one
 verified linked transaction branch. If neither is populated, use the Display PO's transaction
 branch when all referenced transactions agree. Leave conflicting or incomplete branches blank.
-EXP-05 labels bank payments covering only Display bills and debits Accounts Payable (211.100)
-against the linked bank account. Mixed payments use the existing allocation. Card payments
-use their existing rule. Both T-Chart rows retain their stored posting IDs, EXP-15 and EXP-16.
+EXP-16 labels bank payments covering only Display bills and debits Accounts Payable (211.100)
+against the linked bank account. EXP-15 retains its stored posting ID for standard and Display bills.
+
+For standard AP Product bills, EXP-15 allocates merchandise using a verified Securing Branch or
+the purchase-order line cost of quantities assigned to MTA transactions. Shares without source
+evidence stay blank. Freight In (922.000) uses Overhead and only posts a billed amount. EXP-16 and
+PAY-08 apply cash or card payments against the remaining payable by branch after prior
+settlements. Each payment keeps one journal and each split retains its invoice reference.
+PAY-10 debits the payable branches for applied AP Product discounts and credits Purchase
+Discounts and Rebates (004.011) to Overhead. Sales Tax discount mapping is unchanged.
 
 Payment routing uses FIN `Payment Record Type`: `Regular Payment` for ordinary postings,
 `CC Batch Payment` for PAY-09, `Return Payment` for PAY-12 and `Repayment` for PAY-30.

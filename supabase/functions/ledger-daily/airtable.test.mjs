@@ -91,3 +91,26 @@ test("snapshot writeback requires Airtable to confirm the exact saved value", as
   await client.update("payments",[{id:"pay",fields:{snapshot:12.34}}]);
   await assert.rejects(()=>client.update("payments",[{id:"pay",fields:{snapshot:13.34}}]),/did not confirm/);
 });
+
+test('the alternate credential is confined to linked-source reads outside FIN', async () => {
+  const calls = [];
+  const fetcher = async (url, options) => {
+    calls.push([options.method, options.headers.Authorization]);
+    if (url.includes('/meta/')) return json(schema);
+    const records = [{ id: 'pay', fields: { name: 'Test payment' } }];
+    return json({ records });
+  };
+  const client = new AirtableClient('primary', Date.now() + 60_000, fetcher, { linkedSourceReadToken: 'linked-read' });
+  await client.initialize();
+  await client.readRecord('payments', 'pay', []);
+  await client.readSourceRecords('other-base', 'purchasing', ['pay'], ['name']);
+  await client.readSourceRecords('other-base', 'purchasing', ['pay'], ['name']);
+  await client.update('payments', [{ id: 'pay', fields: { name: 'Test payment' } }]);
+  assert.deepEqual(calls, [
+    ['GET', 'Bearer primary'], ['GET', 'Bearer primary'],
+    ['GET', 'Bearer linked-read'], ['PATCH', 'Bearer primary'],
+  ]);
+  const defaultClient = new AirtableClient('primary', Date.now() + 60_000, fetcher);
+  await defaultClient.readSourceRecords('other-base', 'purchasing', ['pay'], ['name']);
+  assert.deepEqual(calls.at(-1), ['GET', 'Bearer primary']);
+});

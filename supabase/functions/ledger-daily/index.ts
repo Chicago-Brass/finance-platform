@@ -2,6 +2,7 @@ import { readCustomerBalance } from "../_shared/customer-credit.ts";
 import { readLoanOpening } from "../_shared/loan-record.ts";
 // Scheduler-neutral webhook. Airtable or Make owns when to invoke it.
 import { createCategoryEvaluator } from "./categories/index.ts";
+import { readProductHistory } from "./categories/product-history.ts";
 import { addJournalDisplay } from "./categories/journal-display.ts";
 import postgres from "npm:postgres@3.4.9";
 import { handleDailyRequest } from "./handler.ts";
@@ -13,6 +14,7 @@ import { inDatabaseRegion } from "../_shared/database-region.ts";
 
 // An isolated history import reads FIN but owns only its Supabase journals.
 const readOnlyToken = Deno.env.get("LEDGER_AIRTABLE_READ_PAT");
+const linkedSourceReadToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT");
 const ignorePostingMarkers = Boolean(readOnlyToken);
 const environment = {
   repostEnabled: !ignorePostingMarkers && Deno.env.get("LEDGER_REPOST_ENABLED") === "true",
@@ -28,7 +30,7 @@ const region = { projectUrl: Deno.env.get("SUPABASE_URL") ?? "", executionRegion
 Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, request => handleDailyRequest(request, environment, async ({ runKey, state, maxRecords }) => {
   sql = database();
   const deadline = Date.now() + 90_000;
-  const client = new AirtableClient(environment.airtableToken, deadline, fetch, { dateRange: state.dateRange, ignorePostingMarkers });
+  const client = new AirtableClient(environment.airtableToken, deadline, fetch, { dateRange: state.dateRange, ignorePostingMarkers, linkedSourceReadToken });
   let writebackMs = 0, writebackRequests = 0;
   const writebackFetch: typeof fetch = async (url, options) => {
     const start = performance.now();
@@ -36,7 +38,7 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, request 
     try { return await client.fetch(url, options); }
     finally { writebackMs += performance.now() - start; }
   };
-  const evaluate = createCategoryEvaluator(client, readCustomerBalance(sql!), readLoanOpening(sql!));
+  const evaluate = createCategoryEvaluator(client, readCustomerBalance(sql!), readLoanOpening(sql!), readProductHistory(sql!));
   const result = await runLedgerSync(runKey, state, {
     client,
     runs: new DatabaseRunStore(sql!),
@@ -54,7 +56,7 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, request 
   }
   return result;
 }, options => {
-  const client = new AirtableClient(environment.airtableToken, Date.now()+90_000, fetch, {readOnly:true,dateRange:options.dateRange,ignorePostingMarkers});
+  const client = new AirtableClient(environment.airtableToken, Date.now()+90_000, fetch, {readOnly:true,dateRange:options.dateRange,ignorePostingMarkers,linkedSourceReadToken});
   const db = database();
-  return testLedgerSync(client, options, createCategoryEvaluator(client, readCustomerBalance(db), readLoanOpening(db)));
+  return testLedgerSync(client, options, createCategoryEvaluator(client, readCustomerBalance(db), readLoanOpening(db), readProductHistory(db)));
 }, codes => resolveDisplayRules(database(),codes), source => enqueueSourceReposts(database(), source))));

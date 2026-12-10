@@ -35,7 +35,9 @@ export const PAYMENT_CATEGORIES: CategoryDefinition[] = [
   {...payment("PAY-08","Vendor card payment",q=>invoiceType(q,"AP","AP - Product")),
     filter:(q:FormulaBuilder)=>and(q.eq(T.payments,P.sent,1),q.eq(T.payments,P.method,"Credit Card"),cardAccountFilter(q,T.payments,P.accounts))},
   {...payment("PAY-09","Credit-card statement payment"),filter:(q:FormulaBuilder)=>and(q.eq(T.payments,P.sent,1),q.eq(T.payments,P.recordType,"CC Batch Payment"))},
-  line("PAY-10","Early-payment discount",q=>and(q.eq(T.lines,L.type,"Discount"), or(...["AP - Product","AP - Expenses (Sales Tax)"].map(vendor=>q.includes(T.lines,expenseWorkerFields.LINE_FIELDS.vendorType,vendor))),`${q.field(T.lines,L.discountStatus)}!="Expired"`),"implemented"),
+  line("PAY-10","Early-payment discount",q=>and(q.eq(T.lines,L.type,"Discount"),or(
+    and(q.includes(T.lines,expenseWorkerFields.LINE_FIELDS.vendorType,"AP - Product"),q.eq(T.lines,L.discountStatus,"Applied")),
+    and(q.includes(T.lines,expenseWorkerFields.LINE_FIELDS.vendorType,"AP - Expenses (Sales Tax)"),`${q.field(T.lines,L.discountStatus)}!="Expired"`))),"implemented"),
   payment("PAY-11","Vendor credits applied",q=>and(invoiceType(q,"AP"),q.eq(T.invoices,I.status,"Fully Paid"),creditApplied(q))),
   {...payment("PAY-12","Vendor payment returned"),filter:(q:FormulaBuilder)=>and(q.eq(T.payments,P.sent,1),q.eq(T.payments,P.type,"AP"),q.eq(T.payments,P.recordType,"Return Payment"))},
   {...payment("PAY-30","Vendor return payment repaid"),filter:(q:FormulaBuilder)=>and(q.eq(T.payments,P.sent,1),q.eq(T.payments,P.type,"AP"),q.eq(T.payments,P.recordType,"Repayment"))},

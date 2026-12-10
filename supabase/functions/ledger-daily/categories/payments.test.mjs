@@ -116,7 +116,7 @@ test('AR applications use a funded source credit with the right method and branc
  credit.fields[I.application]={name:'Credit to Another Order'};f.customerBalance.receivable=async()=>7000;
  await assert.rejects(()=>f.evaluate('PAY-28'),/open AR/);
 });
-test('expense-related payment rules use the invoice transaction branch lookup when it has one unique value',async()=>{
+test('historical vendor credit applications retain the invoice transaction branch fallback',async()=>{
  const f=fixture();
  f.invoice.fields[I.vendorTypeAP]={name:'AP - Product'};
  f.payment.fields[P.accounts]=links(f.account('231.101'));
@@ -137,10 +137,8 @@ test('expense-related payment rules use the invoice transaction branch lookup wh
  ]){
   f.invoice.fields[I.branch]=invoiceBranch;
   f.invoice.fields[I.transactionBranch]=lookupBranches;
-  for(const code of ['PAY-08','PAY-10','PAY-11']){
-   const packet=await f.evaluate(code);
-   assert.deepEqual(packet.categories[0].postings[0].branch,expected,code);
-  }
+  const packet=await f.evaluate('PAY-11');
+  assert.deepEqual(packet.categories[0].postings[0].branch,expected);
  }
 });
 
@@ -333,8 +331,9 @@ test('credit creation is absent from the invoice-owned payment rules',()=>{
 
 test('early-payment discount owns only the line amount, negates its sign and retains source references',async()=>{
  const f=fixture();f.line.fields[L.type]={name:'Discount'};f.line.fields[L.amount]=-3;
+ f.line.fields[L.discountStatus]={name:'Applied'};
  f.invoice.fields[I.vendorTypeAP]={name:'AP - Product'};
- f.payment.fields[P.amount]=97;f.invoice.fields[I.amount]=97;
+ f.payment.fields[P.amount]=97;f.invoice.fields[I.amount]=97;f.invoice.fields[I.discountTotal]=-3;
  const packet=await f.evaluate('PAY-10');pair(packet,'211.100','004.011','3.00');
  const originalRange=f.client.dateRange;
  f.client.dateRange={from:'2026-11-15',to:'2026-12-01'};
@@ -350,7 +349,8 @@ test('early-payment discount owns only the line amount, negates its sign and ret
  assert.equal(packet.source.tableId,T.lines);assert.equal(packet.source.recordId,'line');
  assert.equal(packet.invoiceLineRecordId,'line');assert.equal(packet.paymentRecordId,undefined);assert.equal(packet.entryDate,'2026-11-02');
  const refs=packet.categories[0].postings[0];assert.deepEqual(refs.vendorRecordIds,['vendor']);assert.deepEqual(refs.branch,['Chicago']);
- f.line.fields[L.amount]=3;pair(await f.evaluate('PAY-10'),'211.100','004.011','-3.00');
+ assert.deepEqual(refs.creditBranch,['Overhead']);
+ f.line.fields[L.amount]=3;await assert.rejects(()=>f.evaluate('PAY-10'),/discount must reduce the amount payable/);
  f.line.fields[L.amount]=0;assert.equal(await f.evaluate('PAY-10'),null);
  f.line.fields[L.amount]=-3;f.line.fields[L.discountStatus]={name:'Expired'};assert.equal(await f.evaluate('PAY-10'),null);
  f.line.fields[L.discountStatus]={name:'Applied'};f.payment.fields[P.sent]=false;assert.equal(await f.evaluate('PAY-10'),null);

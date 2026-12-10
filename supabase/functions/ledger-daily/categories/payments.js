@@ -1,12 +1,12 @@
-import { readProductPurchases } from "./product-purchase.ts";
 // Current Payment T-Charts. Each source owns its journals and reversal; the shared writer only records final pairs.
 import { combinedInvoiceBranches, operatingBranch, salesTaxBranch } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, CARD_REBATE_INCOME, paymentWorkerFields as fields, POSTING_FIELDS, LINKED_SETTLEMENT_FIELDS, LOAN_RECORDS, LOAN_SOURCE_FIELDS } from "../definitions.ts";
 import { LOAN_PRINCIPAL_ACCOUNTS } from "../rules/payments.ts";
 import { inSyncDateRange } from "../scope.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
+import { productBillForSettlement, productDiscounts, productPayment } from "./product-branches.ts";
 
-export function createCategories(client, customerBalance, loanOpening) {
+export function createCategories(client, customerBalance, loanOpening, readProductHistory) {
     const { TABLES: T, INVOICE_FIELDS: I, PAYMENT_FIELDS: P, LINE_FIELDS: L, ACCOUNT_FIELDS: A, PROJECT_FIELDS: J } = fields;
 
     async function verifiedCredit(credit, method) {
@@ -70,14 +70,14 @@ export function createCategories(client, customerBalance, loanOpening) {
     async function handleVendorCardPayment(data,results) {
         if (!sent(data) || data.payment.text(P.method)!=="Credit Card") return;
         const invoices=data.invoices.filter(invoice=>invoiceMatches(invoice,"AP","AP - Product"));
-        if (!invoices.length) return;
+        if (!invoices.length || data.payment.value(P.amount) === 0) return;
         const card=await selectedAccount(data.payment,P.accounts,"Payment");
         if (!CARD_LIABILITY_ACCOUNTS.includes(card)) return;
-        const purchases = await readProductPurchases(client, invoices);
-        const branches = invoices.map(purchases.branch);
-        const refs = context(data,invoices);
-        refs.branch = branches.every(branch => branch.length) ? [...new Set(branches.flat())] : [];
-        addResult(results,"Pay a Vendor with the Company Credit Card","211.100",card,paymentShare(data,invoices),refs);
+        const name="Pay a Vendor with the Company Credit Card", splits=[];
+        for (const allocation of await productPayment(client,data.payment,data.invoices,invoices,readProductHistory))
+            for (const share of allocation.shares)
+                addResult(splits,name,"211.100",card,share.cents,{...context(data,[allocation.invoice]),branch:share.branch ? [share.branch] : []});
+        if (splits.length) results.push({category:name,postings:splits.flatMap(split=>split.postings)});
     }
     async function handleCardStatementPayment(data,results) {
         if (!sent(data,"CC Batch Payment")) return;
@@ -98,10 +98,18 @@ export function createCategories(client, customerBalance, loanOpening) {
         if (data.record.text(L.type)!=="Discount" || data.record.text(L.discountStatus)==="Expired") return;
         const vendor=data.invoice?.text(I.vendorTypeAP);
         if (!["AP - Product","AP - Expenses (Sales Tax)"].includes(vendor) || !await paidInvoice(data,"AP",vendor)) return;
-        const refs = context(data,[data.invoice]);
         if (vendor === "AP - Product") {
-            refs.branch = (await readProductPurchases(client, [data.invoice])).branch(data.invoice);
+            if (data.record.text(L.discountStatus) !== "Applied" || !money(data.record.value(L.amount),"Line Amount")) return;
+            const bill = await productBillForSettlement(client,data.invoice,await readProductHistory?.(data.invoice.id) ?? []);
+            const line = (await productDiscounts(client,data.invoice,bill)).find(line => line.id === data.record.id);
+            if (!line) throw new Error("Applied discount is missing from the product bill.");
+            const name = "Early-payment Discount Taken", splits = [];
+            for (const share of line.shares)
+                addResult(splits,name,"211.100","004.011",share.cents,{...context(data,[data.invoice]),branch:share.branch ? [share.branch] : [],creditBranch:["Overhead"]});
+            if (splits.length) results.push({category:name,postings:splits.flatMap(split=>split.postings)});
+            return;
         }
+        const refs = context(data,[data.invoice]);
         if (vendor === "AP - Expenses (Sales Tax)") {
             let branch = salesTaxBranch(data.invoice);
             const accountIds = ids(data.invoice,I.accounts);

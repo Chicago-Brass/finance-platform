@@ -49,14 +49,16 @@ export class AirtableClient implements FormulaBuilder {
   private lastRequest = 0;
   requests = 0;
   private token: string;
+  private linkedSourceReadToken: string;
   readonly deadline: number;
   readonly dateRange?: SyncDateRange;
   readonly ignorePostingMarkers: boolean;
   private fetcher: typeof fetch;
   private readOnly: boolean;
   private maxRequests: number;
-  constructor(token: string, deadline: number, fetcher: typeof fetch = fetch, options: { readOnly?: boolean; ignorePostingMarkers?: boolean; maxRequests?: number; dateRange?: SyncDateRange } = {}) {
+  constructor(token: string, deadline: number, fetcher: typeof fetch = fetch, options: { readOnly?: boolean; ignorePostingMarkers?: boolean; linkedSourceReadToken?: string; maxRequests?: number; dateRange?: SyncDateRange } = {}) {
     this.token = token; this.deadline = deadline; this.fetcher = fetcher; this.dateRange = options.dateRange;
+    this.linkedSourceReadToken = options.linkedSourceReadToken || token;
     this.ignorePostingMarkers = options.ignorePostingMarkers ?? false;
     this.readOnly = this.ignorePostingMarkers || (options.readOnly ?? false); this.maxRequests=options.maxRequests??80;
   }
@@ -135,6 +137,24 @@ export class AirtableClient implements FormulaBuilder {
     if (requireAll === true && found.length !== unique.length) throw new Error(`Missing linked records in ${t}: ${unique.filter(id => !found.includes(id)).join(", ")}`);
     return found.map(id => new AirtableRecord(t, id, this));
   }
+  private linkedSourceCache = new Map<string, RawRecord>();
+  async readSourceRecords(base: string, table: string, ids: string[], fields: string[], requireAll = true): Promise<RawRecord[]> {
+    const key = (id: string) => `${base}/${table}/${id}/${fields.join(",")}`;
+    const unique = [...new Set(ids)];
+    const missing = unique.filter(id => !this.linkedSourceCache.has(key(id)));
+    for (let start = 0; start < missing.length; start += 40) {
+      const part = missing.slice(start, start + 40);
+      const params = new URLSearchParams({ returnFieldsByFieldId: "true", filterByFormula: `OR(${part.map(id => `RECORD_ID()=${JSON.stringify(id)}`).join(",")})` });
+      fields.forEach(field => params.append("fields[]", field));
+      const result = await this.request("GET", `${base}/${table}`, undefined, params, false, base === FIN_BASE ? this.token : this.linkedSourceReadToken);
+      for (const row of result.records as RawRecord[]) this.linkedSourceCache.set(key(row.id), row);
+    }
+    return unique.flatMap(id => {
+      const row = this.linkedSourceCache.get(key(id));
+      if (!row && requireAll) throw new Error(`Missing linked purchasing record ${id} in ${table}.`);
+      return row ? [row] : [];
+    });
+  }
   async loadLinkNames(records: AirtableRecord[], fields: string[], mode: true | "optional" = true): Promise<void> {
     const grouped = new Map<string, Set<string>>();
     for (const record of records) for (const fieldId of fields) {
@@ -175,11 +195,11 @@ export class AirtableClient implements FormulaBuilder {
     await sleep(Math.max(0, 300 - (Date.now() - this.lastRequest))); this.lastRequest = Date.now(); this.requests++;
     return this.fetcher(url, options);
   }
-  private async request(method: string, path: string, body?: unknown, params?: URLSearchParams, optional = false): Promise<any> {
+  private async request(method: string, path: string, body?: unknown, params?: URLSearchParams, optional = false, token = this.token): Promise<any> {
     if(this.readOnly && method!=="GET")throw new Error("Read-only preview forbids Airtable writes.");
     return retry(async () => {
       let response: Response;
-      try { response = await this.fetch(`https://api.airtable.com/v0/${path}${params ? `?${params}` : ""}`, { method, headers: { Authorization: `Bearer ${this.token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(optional ? 2_000 : 20_000) }); }
+      try { response = await this.fetch(`https://api.airtable.com/v0/${path}${params ? `?${params}` : ""}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(optional ? 2_000 : 20_000) }); }
       catch (error) { if (error instanceof BudgetExceeded) throw error; throw new RetryableError("Airtable request did not complete."); }
       if (response.status === 429) throw new RetryableError("Airtable rate limit reached.", 30_000);
       if (response.status >= 500) throw new RetryableError(`Airtable server error (${response.status}).`);
