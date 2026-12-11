@@ -34,7 +34,7 @@ const request = (input = {}, origin = host) => new Request(host + "/api/ledger-u
   method: "POST", headers: { origin, "Content-Type": "application/json" }, body: JSON.stringify(input),
 });
 
-test("dashboard sync uses the production nightly window and ignores caller filters", async () => {
+test("new dashboard sync starts on January 1 and ignores caller filters", async () => {
   const f = fixture();
   const response = await f.post(request({ fromDate: "1900-01-01", categoryCodes: ["EXP-01"], dryRun: true }));
   assert.equal(response.status, 200);
@@ -42,9 +42,22 @@ test("dashboard sync uses the production nightly window and ignores caller filte
   assert.equal(output.posted, 2);
   assert.deepEqual(f.calls, [{
     target: production + "/functions/v1/ledger-daily",
-    body: { runKey: output.runKey, dryRun: false, maxRecords: 50, fromDate: "2026-11-17", toDate: "2026-12-01" },
+    body: { runKey: output.runKey, dryRun: false, maxRecords: 50, fromDate: "2026-01-01", toDate: "2026-12-01" },
     headers: { "Content-Type": "application/json", "x-ledger-secret": "test-only", "x-region": "us-west-2" },
   }]);
+});
+
+test("dashboard sync preserves the date range when resuming new and existing runs", async () => {
+  const f = fixture();
+  const legacyKey = "scheduled:dashboard:2026-11-30:c55f06e8-f644-4a24-92e9-f6b4a4ea77e2";
+  const newRun = await (await f.post(request())).json();
+  assert.match(newRun.runKey, /:v2$/);
+  assert.equal((await f.post(request({ runKey: newRun.runKey }))).status, 200);
+  assert.equal((await f.post(request({ runKey: legacyKey }))).status, 200);
+  assert.deepEqual(f.calls[1].body, f.calls[0].body);
+  assert.deepEqual(f.calls[2].body, {
+    runKey: legacyKey, dryRun: false, maxRecords: 50, fromDate: "2026-11-17", toDate: "2026-11-30",
+  });
 });
 
 test("dashboard sync sends no webhook for a cross-origin, signed-out or staging request", async () => {

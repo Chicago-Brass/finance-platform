@@ -4,8 +4,9 @@ import { supabaseConfig } from "@/lib/supabase/config";
 
 export const maxDuration = 120;
 const headers = { "Cache-Control": "private, no-store" };
-const startDate = "2026-11-17";
-const dashboardKey = /^scheduled:dashboard:(\d{4}-\d{2}-\d{2}):[0-9a-f-]{36}$/;
+const startDate = "2026-01-01";
+const legacyStartDate = "2026-11-17";
+const dashboardKey = /^scheduled:dashboard:(\d{4}-\d{2}-\d{2}):[0-9a-f-]{36}(:v2)?$/;
 
 export async function POST(request: Request) {
   const json = (body: object, status = 200) => Response.json(body, { status, headers });
@@ -26,10 +27,12 @@ export async function POST(request: Request) {
   }
 
   const today = todayChicago();
-  const runKey = input.runKey ?? `scheduled:dashboard:${today}:${crypto.randomUUID()}`;
+  const runKey = input.runKey ?? `scheduled:dashboard:${today}:${crypto.randomUUID()}:v2`;
   const match = typeof runKey === "string" ? dashboardKey.exec(runKey) : null;
   const toDate = match?.[1];
-  if (!toDate || toDate < startDate || toDate > today || !Number.isFinite(Date.parse(toDate)) ||
+  // Existing checkpoints must resume with the same accounting dates.
+  const fromDate = match?.[2] ? startDate : legacyStartDate;
+  if (!toDate || toDate < fromDate || toDate > today || !Number.isFinite(Date.parse(toDate)) ||
       new Date(toDate).toISOString().slice(0, 10) !== toDate) {
     return json({ error: "Invalid ledger update run." }, 400);
   }
@@ -40,7 +43,7 @@ export async function POST(request: Request) {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json", "x-ledger-secret": secret, "x-region": "us-west-2" },
-      body: JSON.stringify({ runKey, dryRun: false, maxRecords: 50, fromDate: startDate, toDate }),
+      body: JSON.stringify({ runKey, dryRun: false, maxRecords: 50, fromDate, toDate }),
       signal: AbortSignal.timeout(105_000),
     });
     const result = await response.json();

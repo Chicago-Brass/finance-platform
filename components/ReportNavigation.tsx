@@ -101,7 +101,7 @@ export function SyncLedgerButton() {
       <ReportIcon name="refresh" className={pending ? "is-spinning" : ""} />
       {pending ? "Syncing…" : "Sync Ledger"}
     </Button>
-    <ReportDialog ref={dialog} title="Run ledger sync?" description="This will post eligible Airtable records to the production ledger. It uses the same rules and date range as the nightly sync and skips records already posted.">
+    <ReportDialog ref={dialog} title="Run ledger sync?" description="This will post eligible Airtable records dated January 1, 2026 through today to the production ledger. It skips records already posted.">
       <div className="report-dialog-actions">
         <Button onClick={() => dialog.current?.close()}>Cancel</Button>
         <Button variant="primary" onClick={() => { dialog.current?.close(); void syncLedger(); }}>Run sync</Button>

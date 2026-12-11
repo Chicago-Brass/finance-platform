@@ -84,6 +84,10 @@ or after November 17, 2026 at 12:00 AM America/Chicago (`2026-11-17T06:00:00.000
 The API has no creation floor when that parameter is omitted, and explicit fromDate/toDate
 still allow older accounting dates. This guard applies to the primary owner only, not its linked
 invoice/payment/transaction records. Updating ledger metadata does not change its creation time.
+
+New dashboard runs started with **Sync Ledger** use January 1, 2026 through the current Chicago
+date. Dashboard runs started before this change resume with their original November 17 start date.
+
 Each batch posts at most 50 sources and uses the existing runtime/request budgets. Resume preserves
 the mode, dates and category order; a failed source is reported while other sources continue.
 Successful posting and reversal keep the existing verified source-owned Airtable metadata contract.
