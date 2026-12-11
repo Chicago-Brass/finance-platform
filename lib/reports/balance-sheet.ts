@@ -35,7 +35,7 @@ export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapsho
     if (row.account_number === "121.200") return "bank";
     if (row.account_number === "121.900") return "receivable";
     if (row.account_number.startsWith("122.")) return "other-receivable";
-    if (row.account_number === "161.000") return "depreciation";
+    if (/^161\.[0-4]00$/.test(row.account_number)) return "depreciation";
     if (row.account_number === "143.200") return "deposit";
     return row.account_subtype;
   };
@@ -46,9 +46,14 @@ export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapsho
     group("inventory", "Inventory", assets.filter(row => assetGroup(row) === "inventory"), false),
     group("prepaid", "Prepaid expenses and deposits", assets.filter(row => assetGroup(row) === "prepaid"), false),
   ];
+  const depreciation = group("depreciation", "Accumulated depreciation", assets.filter(row => assetGroup(row) === "depreciation"), false);
+  if (!options.summary) {
+    depreciation.lines = depreciation.lines.filter(line => line.id !== "t-depreciation"
+      && (line.id !== "161.000" || Object.values(line.values).some(value => value !== 0)));
+  }
   const fixedGroups = [
     group("property", "Property and equipment, at cost", assets.filter(row => assetGroup(row) === "fixed_asset"), false),
-    group("depreciation", "Accumulated depreciation", assets.filter(row => assetGroup(row) === "depreciation"), false),
+    depreciation,
   ];
   const otherAssetGroups = [
     group("deposits", "Deposits", assets.filter(row => assetGroup(row) === "deposit"), false),
