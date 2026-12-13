@@ -1,7 +1,7 @@
 export const PROGRESS_PAGE_SIZE = 50;
 export const PROGRESS_JOURNAL_PAGE_SIZE = 25;
 export const PROGRESS_ATTEMPTS_LIMIT = 20;
-const categories = new Set(["", "expense", "payment", "invoice_entry", "other"]);
+const categories = new Set(["", "expense", "payment", "invoice_entry", "inventory", "other"]);
 const implementations = new Set(["", "fully", "partial", "not_implemented", "deferred"]);
 
 export function progressToggle(value: unknown): { ruleCode: string; enabled: boolean } {

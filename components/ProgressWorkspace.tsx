@@ -29,7 +29,7 @@ import "./ledger-tables.css";
 import "./progress-workspace.css";
 
 type Range = { from?: string; to?: string };
-const CATEGORIES = [{ value: "", label: "All categories" }, { value: "expense", label: "Expenses" }, { value: "invoice_entry", label: "Invoice Entry" }, { value: "payment", label: "Payments" }, { value: "other", label: "Other / manual journals" }];
+const CATEGORIES = [{ value: "", label: "All categories" }, { value: "expense", label: "Expenses" }, { value: "invoice_entry", label: "Invoice Entry" }, { value: "inventory", label: "Inventory" }, { value: "payment", label: "Payments" }, { value: "other", label: "Other / manual journals" }];
 const IMPLEMENTATION = [{ value: "", label: "All stages" }, { value: "fully", label: "Implemented" }, { value: "partial", label: "Partial" }, { value: "not_implemented", label: "Not yet" }, { value: "deferred", label: "Deferred" }];
 const IMPLEMENTATION_LABELS: Record<ImplementationStatus, string> = { fully: "Implemented", partial: "Partial", not_implemented: "Not yet", deferred: "Not yet" };
 const categoryLabel = (category: string) => CATEGORIES.find(item => item.value === category)?.label ?? category;
