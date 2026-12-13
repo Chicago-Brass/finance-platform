@@ -1,5 +1,5 @@
 export type ImplementationStatus = "fully" | "partial" | "not_implemented" | "deferred";
-export type ProgressCategory = "expense" | "invoice_entry" | "payment" | "other";
+export type ProgressCategory = "expense" | "invoice_entry" | "inventory" | "payment" | "other";
 export type ProgressRule = {
   ruleCode: string;
   displayCode: string;

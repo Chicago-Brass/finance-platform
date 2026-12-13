@@ -13,6 +13,10 @@ AR invoice families; vendor credits, discounts, fixed assets and security deposi
 expense families. The seven Other Transactions reference rows and MAN-01 manual rule remain separate.
 Black rows stay at the bottom of their workbook sheets for reference, with no active posting route.
 
+Inventory has its own category filter. Its catalog uses the stable STK codes and reports the
+same posted, reversal and attempt counts as other categories. Attempt links for purchase
+orders and their lines open the source record in OPS.
+
 `ledger_rules` already supplies the code. Its category, family, sort order, source label and
 implementation status supply the UI; its enabled switch still controls posting. The five remaining
 unreferenced black rules are removed by the grouped-catalog migration. If a later cleanup encounters
