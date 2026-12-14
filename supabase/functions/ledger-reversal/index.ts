@@ -5,6 +5,7 @@ import { type ReversalRequest } from "./reversal.ts";
 import { reverseAndSync } from "./service.ts";
 import { PostingError } from "../ledger-payment/errors.ts";
 import { inDatabaseRegion } from "../_shared/database-region.ts";
+import { OPS_LINE } from "../_shared/ops-po-line.ts";
 
 // ==================== CONFIGURATION ====================
 const environment = {
@@ -19,14 +20,19 @@ const sql = environment.databaseUrl
 
 // ==================== HTTP ENTRY ====================
 const region = { projectUrl: Deno.env.get("SUPABASE_URL") ?? "", executionRegion: Deno.env.get("SB_REGION") ?? "", webhookSecret: environment.webhookSecret };
+function reversalToken(event: ReversalRequest) {
+  if (event.source?.tableId !== OPS_LINE) return environment.airtableToken;
+  const production = region.projectUrl === "https://inzobaubbikyiekcfarj.supabase.co";
+  return production ? Deno.env.get("LEDGER_OPS_AIRTABLE_WRITE_PAT") ?? "" : "";
+}
 Deno.serve((request: Request) => inDatabaseRegion(request, "ledger-reversal", region, request =>
   handleRequest(request, environment, (event: ReversalRequest & { dashboard?: ReversalRequest }) => {
     // The wrapper makes an older deployed receiver reject this request instead of reversing the whole source.
     if ("dashboard" in event) {
       if (!event.dashboard?.journalEntryId) throw new PostingError("A dashboard reversal requires one journal ID.");
-      return reverseAndSync(sql!, event.dashboard, environment.airtableToken);
+      return reverseAndSync(sql!, event.dashboard, reversalToken(event.dashboard));
     }
     if ("journalEntryId" in event) throw new PostingError("Use the dashboard request format for a single journal.");
-    return reverseAndSync(sql!, event, environment.airtableToken);
+    return reverseAndSync(sql!, event, reversalToken(event));
   })
 ));

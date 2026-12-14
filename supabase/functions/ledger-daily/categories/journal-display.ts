@@ -34,7 +34,7 @@ export async function addJournalDisplay(client: AirtableClient, event: LedgerPay
   if (!source) return event;
 
   const isPayment = source.tableId === TABLES.payments;
-  const lookupMode = event.categories.some(category => ["EXP-15", "EXP-16", "PAY-08", "PAY-10"].includes(category.ruleCode)) ? false : "optional";
+  const lookupMode = event.categories.some(category => ["EXP-15", "EXP-16", "PAY-08", "PAY-10", "STK-07"].includes(category.ruleCode)) ? false : "optional";
   const groups = event.categories.map(category => {
     const postings = category.postings.filter(posting => Number(posting.amount) !== 0);
     const invoices = source.tableId === TABLES.invoices ? [source.recordId]

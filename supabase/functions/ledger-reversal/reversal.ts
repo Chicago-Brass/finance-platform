@@ -1,9 +1,11 @@
-// Reverse the stored journals of one FIN source record. Never recalculate source amounts.
+// Reverse the stored journals of one source record. Never recalculate source amounts.
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import { holdForReview, lockLedgerSource, history, recordPendingJournals, rejectPendingJournals } from "../_shared/period-review.ts";
 import { PostingError } from "../ledger-payment/errors.ts";
 import { LOAN_TABLE } from "../_shared/loan-record.ts";
 import { MANUAL_TABLE } from "../_shared/manual-journal.ts";
+import { OPS_LINE } from "../_shared/ops-po-line.ts";
+import { stockCountRules } from "../ledger-inventory/count-adjustments.ts";
 
 export interface ReversalRequest {
   source: { tableId: string; recordId: string };
@@ -39,7 +41,8 @@ export interface ReversalResult {
 
 const PAYMENTS = "tblR61NG9i0giid28";
 const INVOICES = "tbldQXuqNEp8G5pfs";
-const SOURCES = [LOAN_TABLE, PAYMENTS, INVOICES, "tblV26TC0f6CKDneL", "tblC0dbO5UMXzHma9", "tbl1LgiUYt7Gc492d", "tblrnXm1HN9y6HPxY", MANUAL_TABLE];
+const SOURCES = [LOAN_TABLE, PAYMENTS, INVOICES, "tblV26TC0f6CKDneL", "tblC0dbO5UMXzHma9", "tbl1LgiUYt7Gc492d", "tblrnXm1HN9y6HPxY", MANUAL_TABLE, OPS_LINE];
+const countRules = new Set<string>(Object.values(stockCountRules).map(rule => rule.code));
 
 // ==================== CORE ====================
 
@@ -61,6 +64,11 @@ export async function reverseJournals(sql: Sql, request: ReversalRequest, option
         and e.source_record_id=${source.recordId} and e.reverses_entry_id is null
         and e.id in (select id from ledger_private.current_airtable_journals(${source.tableId},${source.recordId}))
       order by e.id for update of e`;
+    // Do not cancel a PO line with linked receipt, bill or stock movement history.
+    if (source.tableId === OPS_LINE &&
+        (currentJournals.length !== 1 || !countRules.has(currentJournals[0].rule_code ?? ""))) {
+      throw new PostingError("PO-line reversal requires one posted inventory count adjustment. Review other inventory journals with Finance.");
+    }
     const withdrawn = await tx<{ id: string }[]>`select e.id::text from public.journal_entries e
       join public.ledger_posting_requests r on r.id=e.posting_request_id and r.kind='posting'
       join ledger_private.ledger_source_cancellations c on c.source_table=r.source_table and c.source_record_id=r.source_record_id
@@ -163,10 +171,12 @@ async function cancelSource(tx: TransactionSql, source: ReversalRequest["source"
 async function createReversal(tx: TransactionSql, originalId: string, date: string, requestId: string | undefined, status: "posted" | "pending", reason: string): Promise<string> {
   const [created] = await tx<{ id: string }[]>`insert into public.journal_entries
     (entry_date, source_date, posting_request_id, rule_code, transaction_type, source_event_type, description, notes, audit_link,
-      source_system, source_table, source_record_id, source_entry_key, external_ref, reverses_entry_id, reversal_reason)
+      source_system, source_table, source_record_id, source_entry_key, external_ref, reverses_entry_id, reversal_reason,
+      source_record_name, client_names, vendor_names, reference_number, vendor_type)
     select ${date}::date, source_date, ${requestId ?? null}::uuid, rule_code, transaction_type, 'reversed',
       'Reversal of JE #' || entry_number || ': ' || description, notes, audit_link,
-      source_system, source_table, source_record_id, source_entry_key, external_ref, id, ${reason}
+      source_system, source_table, source_record_id, source_entry_key, external_ref, id, ${reason},
+      source_record_name, client_names, vendor_names, reference_number, vendor_type
     from public.journal_entries where id=${originalId}::uuid returning id::text`;
   await tx`insert into public.journal_lines
     (entry_id, line_no, account_code, offset_account_code, debit, credit, notes, audit_link,
@@ -184,7 +194,7 @@ async function createReversal(tx: TransactionSql, originalId: string, date: stri
 function validateRequest(request: ReversalRequest): void {
   const source = request?.source;
   if (!source || !SOURCES.includes(source.tableId) || typeof source.recordId !== "string" || !/^rec[A-Za-z0-9]{14}$/.test(source.recordId)) {
-    throw new PostingError("source must identify a FIN Payments, Invoices, Invoice Lines, Depreciation Table or Prepay Expenses Log record.");
+    throw new PostingError("source must identify a supported Airtable ledger record.");
   }
   if (request.journalEntryId !== undefined && (!journalId(request.journalEntryId) || request.journalEntryIds !== undefined)) {
     throw new PostingError("Supply one valid journal UUID for a dashboard reversal.");

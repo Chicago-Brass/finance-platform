@@ -44,7 +44,7 @@ export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapsho
     group("receivables", "Accounts receivable, net", assets.filter(row => assetGroup(row) === "receivable"), false),
     group("other-receivables", "Other receivables", assets.filter(row => assetGroup(row) === "other-receivable"), false),
     group("inventory", "Inventory", assets.filter(row => assetGroup(row) === "inventory"), false),
-    group("prepaid", "Prepaid expenses and deposits", assets.filter(row => assetGroup(row) === "prepaid"), false),
+    group("prepaid", "Prepaid Asset", assets.filter(row => assetGroup(row) === "prepaid"), false),
   ];
   const depreciation = group("depreciation", "Accumulated depreciation", assets.filter(row => assetGroup(row) === "depreciation"), false);
   if (!options.summary) {

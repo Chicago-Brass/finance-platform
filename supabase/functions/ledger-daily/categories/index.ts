@@ -10,7 +10,7 @@ import type { CategoryDefinition } from "../types.ts";
 import type { LedgerPaymentEvent } from "../../ledger-payment/ledger.ts";
 import type { readCustomerBalance } from "../../_shared/customer-credit.ts";
 import type { readLoanOpening } from "../../_shared/loan-record.ts";
-import type { ReadProductHistory } from "./product-history.ts";
+import type { ReadProductHistory, UsesInventoryPayment } from "./product-history.ts";
 import { prefetchProductContext } from "./product-branches.ts";
 import { expectedPaymentRecordType } from "../rules/common.ts";
 
@@ -25,12 +25,35 @@ export function accountingDate(value: unknown): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-export function createCategoryEvaluator(client: AirtableClient, customerBalance?: ReturnType<typeof readCustomerBalance>, loanOpening?: ReturnType<typeof readLoanOpening>, readProductHistory?: ReadProductHistory) {
+export function createCategoryEvaluator(client: AirtableClient, customerBalance?: ReturnType<typeof readCustomerBalance>, loanOpening?: ReturnType<typeof readLoanOpening>, readProductHistory?: ReadProductHistory, inventoryOwner?: UsesInventoryPayment) {
   const modules = { payments: paymentCategories(client, customerBalance, loanOpening, readProductHistory), "invoice-entry": invoiceCategories(client, customerBalance),
     expenses: currentExpenseCategories(client, readProductHistory), manual: manualCategories(client) };
   return async (category: CategoryDefinition, source: AirtableRecord, repost = false): Promise<LedgerPaymentEvent | null> => {
     if (category.module !== "manual" && await hasManualInvoice(client, category, source)) return null;
-    return evaluateSourceCategory(modules, category, source, repost);
+    if (!["STK-07", "EXP-16", "PAY-08"].includes(category.code)) return evaluateSourceCategory(modules, category, source, repost);
+    const { TABLES, PAYMENT_FIELDS: payment, INVOICE_FIELDS: invoice } = expenseWorkerFields;
+    if (!inventoryOwner) return category.code === "STK-07" ? null : evaluateSourceCategory(modules, category, source, repost);
+    const paymentDate = source.text(payment.date);
+    const linked = (source.value(payment.invoices) ?? []) as { id: string }[];
+    const ids = [...new Set(linked.map(item => item.id))];
+    const bills = await client.readRecords(TABLES.invoices, ids, [invoice.type, invoice.vendorType, invoice.purchaseOrders], false);
+    const inventory = paymentDate && ids.length && bills.length === ids.length &&
+      bills.every(bill => bill.text(invoice.type) === "AP" && bill.text(invoice.vendorType) === "AP - Product" &&
+        Boolean(bill.value(invoice.purchaseOrders)?.length)) && await inventoryOwner(source.id, ids, accountingDate(paymentDate));
+    if (category.code !== "STK-07") return inventory ? null : evaluateSourceCategory(modules, category, source, repost);
+    if (!inventory) return null;
+    const card = source.text(payment.method) === "Credit Card";
+    const mapped = { ...category, module: card ? "payments" : "expenses", code: card ? "PAY-08" : "EXP-16" };
+    const result = await evaluateSourceCategory(modules, mapped, source, repost);
+    if (result?.categories.length !== 1) return null;
+    const amount = Math.round(Number(source.value(payment.amount)) * 100);
+    const total = result.categories[0].postings.reduce((sum, posting) => sum + Math.round(Number(posting.amount) * 100), 0);
+    if (amount !== total || !Number.isSafeInteger(amount) || amount <= 0) {
+      throw new Error("Inventory payment requires the whole sent payment amount.");
+    }
+    result.categories[0].ruleCode = category.code;
+    result.categories[0].transactionType = category.name;
+    return result;
   };
 }
 
@@ -96,6 +119,8 @@ export function sourceFields(category: CategoryDefinition): string[] {
     return [...new Set([...Object.values(fields), ...Object.values(control ?? {}), ...metadata])];
   }
   if (category.module === "payments") {
+    if (category.code === "STK-07") return [...new Set([...Object.values(paymentWorkerFields.PAYMENT_FIELDS),
+      ...Object.values(expenseWorkerFields.PAYMENT_FIELDS), ...Object.values(control ?? {}), ...metadata])];
     const fields = category.tableId === paymentWorkerFields.TABLES.invoices ? paymentWorkerFields.INVOICE_FIELDS
       : category.tableId === paymentWorkerFields.TABLES.payments ? paymentWorkerFields.PAYMENT_FIELDS
       : category.tableId === paymentWorkerFields.TABLES.lines ? paymentWorkerFields.LINE_FIELDS
@@ -136,8 +161,8 @@ export async function prefetchInvoiceContext(client: AirtableClient, category: C
     await prefetch(tables.payments, linked(invoices, invoiceFields.payments), LINKED_SETTLEMENT_FIELDS);
   }
   if (includeDisplay && invoices.length) await prefetchJournalDisplay(client, invoices, tableId !== tables.payments,
-    tableId === tables.payments && ["EXP-16", "PAY-08"].includes(category.code) ? sources : []);
-  if (["EXP-15", "EXP-16", "PAY-08", "PAY-10"].includes(category.code)) {
+    tableId === tables.payments && ["EXP-16", "PAY-08", "STK-07"].includes(category.code) ? sources : []);
+  if (["EXP-15", "EXP-16", "PAY-08", "PAY-10", "STK-07"].includes(category.code)) {
     await prefetchProductContext(client, invoices, category.code !== "EXP-15");
   }
 }

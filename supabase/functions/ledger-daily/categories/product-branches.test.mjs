@@ -1,7 +1,36 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { expenseWorkerFields } from "../definitions.ts";
-import { productBill, productDiscounts, productPayment, productSettlement, splitProductCost } from "./product-branches.ts";
+import { productBill, productBillForSettlement, productDiscounts, productPayment, productSettlement, splitProductCost } from "./product-branches.ts";
+
+test("a vendor payment uses the booked stock bill and its freight", async () => {
+  const invoice = { value: () => -5 };
+  const history = [
+    { source: "bill", rule: "STK-04B", account: "131.300", branch: "Chicago", cents: 10_000 },
+    { source: "bill", rule: "STK-04B", account: "922.000", branch: "Overhead", cents: 1_000 },
+  ];
+  const booked = await productBillForSettlement({}, invoice, history);
+  assert.equal(booked.net, 10_500);
+  assert.deepEqual(productSettlement(booked, 10_500, [{ branch: "Chicago", cents: 500 }]), [
+    { branch: "Chicago", cents: 9500 }, { branch: "Overhead", cents: 1000 },
+  ]);
+});
+
+test("Display settlements use the booked branch for both Display accounts", async () => {
+  for (const account of ["143.300", "006.005"]) {
+    const bill = await productBillForSettlement({}, { value: () => 0 }, [
+      { source: "bill", rule: "EXP-15", account, branch: "Milwaukee", cents: 10_000 },
+    ]);
+    assert.equal(bill.display, true);
+    assert.deepEqual(productSettlement(bill, bill.net), [{ branch: "Milwaukee", cents: 10_000 }]);
+  }
+  const standardBill = await productBillForSettlement({}, { value: () => 0 }, [
+    { source: "bill", rule: "EXP-15", account: "143.300", branch: "Chicago", cents: 0 },
+    { source: "bill", rule: "EXP-15", account: "004.010", branch: "Chicago", cents: 67_556 },
+  ]);
+  assert.equal(standardBill.display, false);
+  assert.equal(standardBill.net, 67_556);
+});
 
 test("vendor cost follows the quantities assigned to each branch, including odd cents", () => {
   const weights = [{ branch: "Chicago", cents: 2 }, { branch: "Milwaukee", cents: 3 }];

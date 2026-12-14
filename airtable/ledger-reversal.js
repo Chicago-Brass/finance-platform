@@ -1,12 +1,12 @@
-// FIN Reverse Ledger / Cancel Entry - stamp Reverse Date once and request source-owned reversals.
+// Reverse Ledger / Cancel Entry - stamp Reverse Date once and request source-owned reversals.
 // Runtime: native Airtable automation. Secret: Dual Ledger Webhook Secret. See DOCS below.
 
 // ==================== CORE ====================
 
 async function main() {
     const fields = SOURCE_FIELDS[sourceTableId];
-    if (!fields) throw new Error("Use a configured FIN ledger source table ID.");
-    if (!sourceRecordId) throw new Error("Map sourceRecordId to the trigger's FIN Airtable record ID.");
+    if (!fields) throw new Error("Use a configured ledger source table ID.");
+    if (!sourceRecordId) throw new Error("Map sourceRecordId to the trigger's Airtable record ID.");
     if (!ledgerReversalUrl) throw new Error("Map ledgerReversalUrl to the dedicated ledger-reversal endpoint.");
     const table = base.getTable(sourceTableId);
     const record = await table.selectRecordAsync(sourceRecordId, { fields: [fields.reverse, fields.reverseDate] });
@@ -42,6 +42,9 @@ async function main() {
 
 /** @type {Record<string, {reverse: string, reverseDate: string}>} */
 const SOURCE_FIELDS = {
+    tblWJa1fBZ5N3Gr2R: { // OPS count adjustment PO line
+        reverse: "fldXO0mOsft92BcAA", reverseDate: "fldYiduwip2i6setZ",
+    },
     tblCoBk0WB46B662R: { // FIN Direct Journal Entries - reuse Cancel Entry
         reverse: "flddPrINXnyy3oyBH", reverseDate: "fld1TFuRQFzFCpl1q",
     },
@@ -88,11 +91,12 @@ function printResult(recordId, date, result) {
 /*
 DOCS
 PURPOSE / RUNTIME
-  Native FIN automation. One record read; no category, allocation or amount calculations.
+  Native Airtable automation. One record read; no category, allocation or amount calculations.
   One instance per owning table. Trigger: Reverse Ledger is checked, or Cancel Entry for Direct Journal Entries.
 INPUTS / SECRET
   sourceTableId: a configured FIN Payments, Invoices, Invoice Lines, Prepay Expenses Log
-    Depreciation Table, Shipping Records or Direct Journal Entries ID from SOURCE_FIELDS.
+    Depreciation Table, Shipping Records, Direct Journal Entries or OPS PO Lines ID from SOURCE_FIELDS.
+  Only posted STK-12A/B count adjustments can be reversed from OPS PO Lines.
   sourceRecordId: trigger's Airtable record ID.
   SOURCE_FIELDS holds the reverse checkbox and manual date-only field IDs for each table.
   ledgerReversalUrl: https://inzobaubbikyiekcfarj.supabase.co/functions/v1/ledger-reversal

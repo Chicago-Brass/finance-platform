@@ -2,7 +2,7 @@ import { readCustomerBalance } from "../_shared/customer-credit.ts";
 import { readLoanOpening } from "../_shared/loan-record.ts";
 // Scheduler-neutral webhook. Airtable or Make owns when to invoke it.
 import { createCategoryEvaluator } from "./categories/index.ts";
-import { readProductHistory } from "./categories/product-history.ts";
+import { inventoryPaymentOwner, readProductHistory } from "./categories/product-history.ts";
 import { addJournalDisplay } from "./categories/journal-display.ts";
 import postgres from "npm:postgres@3.4.9";
 import { handleDailyRequest } from "./handler.ts";
@@ -38,12 +38,14 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, request 
     try { return await client.fetch(url, options); }
     finally { writebackMs += performance.now() - start; }
   };
-  const evaluate = createCategoryEvaluator(client, readCustomerBalance(sql!), readLoanOpening(sql!), readProductHistory(sql!));
+  const enabled = await enabledRuleCodes(sql!);
+  const evaluate = createCategoryEvaluator(client, readCustomerBalance(sql!), readLoanOpening(sql!), readProductHistory(sql!),
+    enabled.has("STK-07") ? inventoryPaymentOwner(sql!) : undefined);
   const result = await runLedgerSync(runKey, state, {
     client,
     runs: new DatabaseRunStore(sql!),
     ledger: new DatabaseLedgerStore(sql!, environment.airtableToken, writebackFetch, deadline, !ignorePostingMarkers),
-    enabledRuleCodes: await enabledRuleCodes(sql!),
+    enabledRuleCodes: enabled,
     deadline,
     evaluate: async (category, source, repost) => {
       const event = await evaluate(category, source, repost);
@@ -55,8 +57,10 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, request 
     return { ...result, timing: { ...result.timing, writebackMs, writebackRequests } };
   }
   return result;
-}, options => {
+}, async options => {
   const client = new AirtableClient(environment.airtableToken, Date.now()+90_000, fetch, {readOnly:true,dateRange:options.dateRange,ignorePostingMarkers,linkedSourceReadToken});
   const db = database();
-  return testLedgerSync(client, options, createCategoryEvaluator(client, readCustomerBalance(db), readLoanOpening(db), readProductHistory(db)));
+  const enabled = await enabledRuleCodes(db);
+  return testLedgerSync(client, options, createCategoryEvaluator(client, readCustomerBalance(db), readLoanOpening(db), readProductHistory(db),
+    enabled.has("STK-07") ? inventoryPaymentOwner(db) : undefined));
 }, codes => resolveDisplayRules(database(),codes), source => enqueueSourceReposts(database(), source))));

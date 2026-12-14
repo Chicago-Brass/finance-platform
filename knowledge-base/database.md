@@ -2,18 +2,16 @@
 
 Hosted project: [DUAL ENTRY - inzobaubbikyiekcfarj](https://supabase.com/dashboard/project/inzobaubbikyiekcfarj).
 Local development uses persistent develop `vaaykmqshkuunewjrxuy`; see [environments](environments.md).
-The schema and catalog are tracked in `supabase/`. Environment contents and journal completeness
-must be verified separately from source or migration history.
+The schema and catalog are tracked in [Supabase](../supabase/README.md). Use its fresh-project
+baseline for a new ledger. Verify environment contents and journal completeness against the
+hosted database and source records.
 
 ## Migration tracking
 
-Keep applied migration files immutable. The 22 prior hosted versions are retained; the final
-Expense/Invoice catalog changes are represented by `20261112195115_finalize_expense_invoice_catalog.sql`.
-Its account/selector/catalog state was already live and verified before its full SQL was recorded
-in migration history. The subsequent app-user policy migration caches the complete JWT email
-expression once per statement while preserving the own-row predicate. Fresh installs run both
-files normally. Do not replay removed
-intermediate local files or reset the hosted ledger to load a seed.
+Keep applied migration files immutable. Production and develop retain their recorded history.
+Use reviewed incremental SQL for existing projects and the single bootstrap migration for a
+fresh ledger. Keep the production chart, runtime code, and actual rule flags independently
+verifiable. The [progress storage contract](../supabase/progress/README.md) applies to both setup paths.
 
 ## Tables
 

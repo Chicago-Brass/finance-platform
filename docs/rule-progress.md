@@ -1,5 +1,8 @@
 # Rule progress and grouped T-Charts
 
+The [Supabase progress workspace](../supabase/progress/README.md) tracks the storage contract and
+provides a database verification check.
+
 The Progress page shows the retained rule catalog, source-record owners, account labels,
 implementation/enabled status, and actual journal and sync-attempt counts. Existing `rule_code`
 values are permanent posting identities. A rule can move to another sheet/family without changing

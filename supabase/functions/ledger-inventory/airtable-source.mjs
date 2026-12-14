@@ -1,0 +1,151 @@
+const FIN = 'app0Q1UMEdUeWl538', OPS = 'appHRH3XsxSDnNc6u';
+const table = {
+  bill: 'tbldQXuqNEp8G5pfs', invoiceLine: 'tblV26TC0f6CKDneL', payment: 'tblR61NG9i0giid28',
+  finPo: 'tblKYrjzqdjVydWwf', account: 'tblJ2RF8vlOhNMBKR',
+  transaction: 'tblKAChQnBIblK2gS',
+  opsPo: 'tbluu8xLl2sH5K6Bl', line: 'tblWJa1fBZ5N3Gr2R', assignment: 'tblI12Jyi2GxrpLKo',
+  finVendor: 'tblDGCN79j6WPg9nl', opsVendor: 'tblPVl7P9QsZJZ6VV',
+};
+const fields = {
+  bill: ['fld14k21jz6vjaXoy','fldMZyzqDidRujeZS','fld9e6yDIv0PtBDV0','fldXwodwAuXLJt5rP','fld2YNpvvqweloE6S','fldSungTQU5nIEIvi','fldGR6gQtFWyhcXXl','fldXJoZAnIqZEogOy','fldfXz4ZPzcTJfoy6','fldm5nXoW7MrwjkhW','fldjIeCk9utD91Rq6','fldnPvmnWzmfgBq3m','fldF0uqCMkPgwuIes','fldeNFOgl9OBHPlNm','fldcIaoLYHgegP17m','fldbovm1ab4HOZDBe','fldYZBfXWpNCWd0sg','fldzBwCXyQQMSTf7p','fld0ZBBYwAzGrbVtC','fldyxP8o3WMBayaGq','fld4Fw8cDmGn7CkIV','fld77UN3hpnMagzkj','fldkYIjJT4WPz46eR','fld77J1UXfKXyeJgo','fldt5PjqGDrINUYT5','fldxrIWmy2nNlMTKo','fldxUmaAhUJjAGnrw'],
+  invoiceLine: ['fldDQEYI5WrVMmmMU','fldkhhHCD2qKD71rI','fldchdpL3w2aXfm4P','fldU0H6S3D9uAFwBs','fldsFZDt02KMY4hq1','fldwr0Pfp8OHsNj5N','fldZpOBUbuVJbuaOG'],
+  payment: ['fld0WzELo8ivaRfEb','fldhP2S68pT3XkZmX','fld0mYG8IMrDaNzdE','fldkiqTwLS8vopYab','fldxjaur2SnqKmRfN','fldkoW3MMQEe0Lwm1','fldRT5cjyYzDUHMmm','fldzPDwsJ1ZT2tVIs','fldnR14dyPcbdOeap','fldhPoUMiayOepHRt','fldCIQSOdytBGi91S','fldu02yC1LElzDabE','fld03L3JpNZBLauEC','fldpmVZHFDVYEhUvo','fldRvZLik2A6g0KVd','fldXsmHPdtpkNKFun','fldgbMXJ4rrKuy7Mf'],
+  finPo: ['fldSjPb6jFHcEFx0E','fldMH4h278hsKVkLB','fldgac5E5fgtK4lVp','fldW7aF0WKyuJwStg','fldMh5QQRNk39EuVK','fldU7VrLhERezq4UY','fldA783xxyAAIqBYE','fldLKPkMDlN5hT8T5'],
+  account: ['fldTjgAITNrJVCCWq','fldX3yLGVvOPvnV7E'],
+  transaction: ['fldF3GSkEg033ncMH','fldOztVSh1VYiNzs7'],
+  finVendor: ['fldMvqv6EkZBgmpvv'],
+  opsVendor: ['fldr94k5LMJE2P8NH'],
+  assignment: ['fldVfOdtmRdNcb3ZF','fldbNdUePgPCsBhv5','fldLSLtphWsQ4lCea','fldWSOGLwjNYdoRdT','fldrVecaSqvLq97NL','fldRSPfLfMi279MNk','fldw20FgM1LZGp6Zc','fldQmsTUmHpu9QGzW'],
+  opsPo: ['fldHPzffArRiUOPQq','fldnOBGoogIDSpfOZ','fldVLpL547vSa9kLA','fldyZuyA1aVuppuhW','fldMxcusA9HqH3w1p','fldmcZJHN9rU6Hx5w','fldMn8dYlPzQrOX04','fldwQapzS10261spQ','fld2Hl3xfBE8uEvgj','fldEYG4BJwotG1Ph7','fldsjvKmBfaWuAny0','fldEZtfVQfKVR2u8j','fldcf6ZeUBCr08xxV','fldaAQ665uB9Ly26H','fldwOZ3IYWXUrUnU1','fldNRedEJfUHK6dOU'],
+  line: ['fldUzdIRoms8NNaC3','fldRlZ44L2rxIIKVk','fldFqpyWo0yFpaaLV','fldLUAp5MOfd1Zh3q','fldPabsQCU720JJA8','fldRazqEU2g0dMr07','fldBs1gT2XyYW4DED','fldpESgdr8JuTzKPH','fld7nm9bfocUuT8td','fldMSFjEYFAPyvdFm','fldEMUpFMD4XupgTv','fldob6YNdYhSm7uUu','fldY9T0Qxah7Kx9iF','fldcoAGtDRAvHTtVp','fldyYtqfYSWG3k7Wn','fldS2UFUap28Lf5ho','fldLSM3z1FZcz2XJs','fldm3rV2NYqMkTa4P','fldO4j2lDldc7G7GJ','fldvzstom7nrfI7F7','fldOrNEXfUoKCrtMY','fldRxXa1h6rZ4QgYG','fldYT5FkehyvLTnqM','fldImnNYtKCGNNkY2'],
+};
+fields.opsPo.push('fldlByyUNYX9DKjfZ'); // Vendor link from the owning OPS PO.
+
+export async function loadAirtableInventory({start,through,token,linkedToken=token,savePart=undefined,cachedSchemas={},fetcher=fetch,log=()=>{},deadline=Infinity}) {
+  const data={};
+  const authorize = base => ({authorization:'Bearer '+(base===OPS?linkedToken:token)});
+  const schemas = Object.fromEntries(await Promise.all(Object.entries({fin: FIN, ops: OPS}).map(async ([key,base]) => {
+    if (cachedSchemas[key]) return [key, cachedSchemas[key]];
+    const r=await fetcher('https://api.airtable.com/v0/meta/bases/'+base+'/tables',
+      {headers:authorize(base),signal:AbortSignal.timeout(30000)});
+    if(!r.ok) throw Error(key+' schema '+r.status);
+    const {tables}=await r.json();
+    await save(key+'-schema',tables);
+    return [key,tables];
+  })));
+  const name = (key, id) => {
+    const t=[...schemas.fin,...schemas.ops].find(t=>t.id===table[key]);
+    const f=t?.fields.find(f=>f.id===id);
+    if (!f) throw Error('Unknown schema field '+key+' '+id);
+    return '{'+f.name+'}';
+  };
+  for (const [key,ids] of Object.entries(fields)) for (const id of ids) name(key,id);
+  const gate = new Map();
+  const sleep = ms => new Promise(r=>setTimeout(r,ms));
+  async function request(base,url) {
+    for (let i=0;i<7;i++){
+      const next=Math.max(Date.now(),gate.get(base) ?? 0);
+      if(next+30000>deadline)throw Error('Inventory source read exceeded its time budget.');
+      gate.set(base,next+240);
+      if(next>Date.now()) await sleep(next-Date.now());
+      let r;
+      try { r=await fetcher(url,{headers:authorize(base),signal:AbortSignal.timeout(30000)}); }
+      catch(error){ if(i===6)throw error; await sleep(700*(i+1)); continue; }
+      if(r.status===429 || r.status>=500){await sleep(r.status===429?31000:1200*(i+1));continue;}
+      if(!r.ok) throw Error('Airtable '+r.status+' '+url.pathname+' '+(await r.json()).error?.message);
+      return r.json();
+    }
+    throw Error('Airtable retries exhausted '+url.pathname);
+  }
+  async function list(key, formula) {
+    const base=['opsPo','line','assignment','opsVendor'].includes(key)?OPS:FIN;
+    const url=new URL('https://api.airtable.com/v0/'+base+'/'+table[key]);
+    url.searchParams.set('returnFieldsByFieldId','true');
+    if(formula)url.searchParams.set('filterByFormula',formula);
+    for(const id of fields[key])url.searchParams.append('fields[]',id);
+    const rows=[];
+    let offset;
+    do{
+      if(offset)url.searchParams.set('offset',offset);
+      const data=await request(base,url);
+      rows.push(...data.records);
+      offset=data.offset;
+    }while(offset);
+    return rows;
+  }
+  const unique = ids => [...new Set(ids.filter(id=>typeof id==='string' && /^rec[A-Za-z0-9]{14}$/.test(id)))];
+  const links = (r,k) => Array.isArray(r.fields[k])?r.fields[k]:[];
+  const indexes = rows => new Map(rows.map(r=>[r.id,r]));
+  const asDate = s => typeof s==='string'?s.slice(0,10):'';
+  const billDate = f => asDate(f.fldGR6gQtFWyhcXXl??f.fldXJoZAnIqZEogOy);
+  const inside = d => d>=start&&d<=through;
+  const between = f => `AND(${f},${f}>=DATETIME_PARSE("${start}"),${f}<DATEADD(DATETIME_PARSE("${through}"),1,'days'))`;
+  async function byId(key, ids, known = new Map()) {
+    const missing=unique(ids).filter(id=>!known.has(id));
+    for(let i=0;i<missing.length;i+=60){
+      const chunk=missing.slice(i,i+60);
+      const rows=await list(key,`OR(${chunk.map(id=>`RECORD_ID()="${id}"`).join(',')})`);
+      for(const row of rows)known.set(row.id,row);
+    }
+    return [...known.values()];
+  }
+  async function save(key, value) {
+    data[key] = value;
+    if (savePart) await savePart(key, value);
+  }
+
+  const [ap,finPos,inWindowPayments,inWindowPos,inWindowReceipts,accounts] = await Promise.all([
+    list('bill',`AND(${name('bill','fld9e6yDIv0PtBDV0')}="AP",${name('bill','fldXwodwAuXLJt5rP')}="AP - Product")`),
+    list('finPo'),
+    list('payment',`OR(${between(name('payment','fld0mYG8IMrDaNzdE'))},${between(name('payment','fldkiqTwLS8vopYab'))})`),
+    list('opsPo',`OR(${['fldmcZJHN9rU6Hx5w','fldMn8dYlPzQrOX04','fldnOBGoogIDSpfOZ']
+      .map(id=>between(name('opsPo',id))).join(',')})`),
+    list('line',between(name('line','fldY9T0Qxah7Kx9iF'))),
+    list('account'),
+  ]);
+  log({allApProduct:ap.length,finPos:finPos.length,paymentsWithDateInPeriod:inWindowPayments.length,opsPosWithActivityDateInPeriod:inWindowPos.length,receiptLinesInPeriod:inWindowReceipts.length});
+  await Promise.all(Object.entries({ap,finPos,inWindowPayments,inWindowPos,inWindowReceipts,accounts}).map(([key,rows])=>save(key,rows)));
+
+  const apById=indexes(ap);
+  const paymentBills=inWindowPayments.flatMap(r=>links(r,'fldzPDwsJ1ZT2tVIs')).filter(id=>apById.has(id));
+  const invoiceCohort=unique([...ap.filter(r=>inside(billDate(r.fields))).map(r=>r.id),...paymentBills]);
+  const billFinPoIds=new Set(invoiceCohort.flatMap(id=>links(apById.get(id),'fldcIaoLYHgegP17m')));
+  const sourcePoIds=new Set(unique([...inWindowPos.map(r=>r.id),...inWindowReceipts.flatMap(r=>links(r,'fld7nm9bfocUuT8td')),...finPos.filter(r=>billFinPoIds.has(r.id)).map(r=>r.fields.fldSjPb6jFHcEFx0E)]));
+  const relatedFin=finPos.filter(r=>sourcePoIds.has(r.fields.fldSjPb6jFHcEFx0E)||billFinPoIds.has(r.id));
+  const finIds=new Set(relatedFin.map(r=>r.id));
+  const contextBills=unique([...invoiceCohort,...relatedFin.flatMap(r=>links(r,'fldMH4h278hsKVkLB')),...ap.filter(r=>links(r,'fldcIaoLYHgegP17m').some(id=>finIds.has(id))).map(r=>r.id)]);
+  const [opsPos, bills] = await Promise.all([
+    byId('opsPo',[...sourcePoIds],indexes(inWindowPos)),
+    byId('bill',contextBills,indexes(ap.filter(r=>contextBills.includes(r.id)))),
+  ]);
+  await Promise.all([save('opsPos',opsPos),save('bills',bills),save('scope',{start,through,invoiceCohort,billFinPoIds:[...billFinPoIds],sourcePoIds:[...sourcePoIds],contextBills})]);
+  const paymentIds = bills.flatMap(b=>links(b,'fldeNFOgl9OBHPlNm'));
+  const knownPayments=indexes(inWindowPayments);
+  const [opsLines, invoiceLines, payments] = await Promise.all([
+    byId('line',opsPos.flatMap(r=>links(r,'fldwQapzS10261spQ')),indexes(inWindowReceipts)),
+    byId('invoiceLine',bills.flatMap(r=>links(r,'fldF0uqCMkPgwuIes'))),
+    byId('payment',paymentIds,knownPayments),
+  ]);
+  const productContext=new Set(bills.filter(r=>r.fields.fldXwodwAuXLJt5rP==='AP - Product').map(r=>r.id));
+  const productPayments=payments.filter(r=>links(r,'fldzPDwsJ1ZT2tVIs').some(id=>productContext.has(id)) || paymentIds.includes(r.id));
+  const secondLevel=await Promise.all([
+    byId('payment',productPayments.flatMap(r=>[...links(r,'fldnR14dyPcbdOeap'),...links(r,'fldhPoUMiayOepHRt')]),indexes(payments)),
+    byId('bill',productPayments.flatMap(r=>links(r,'fldzPDwsJ1ZT2tVIs')),indexes(bills)),
+  ]);
+  const [assignments, transactions, finVendors, opsVendors] = await Promise.all([
+    byId('assignment', opsLines.filter(r=>r.fields.fldm3rV2NYqMkTa4P||r.fields.fldUzdIRoms8NNaC3).flatMap(r=>[...links(r,'fldvzstom7nrfI7F7'),...links(r,'fldFqpyWo0yFpaaLV')])),
+    byId('transaction', secondLevel[1].flatMap(r=>links(r,'fldxUmaAhUJjAGnrw'))),
+    byId('finVendor', secondLevel[1].flatMap(r=>links(r,'fld77UN3hpnMagzkj'))),
+    byId('opsVendor', opsPos.flatMap(r=>links(r,'fldlByyUNYX9DKjfZ'))),
+  ]);
+  const seenJobs = new Set(transactions.map(r=>r.fields.fldF3GSkEg033ncMH));
+  const missingJobs = [...new Set(relatedFin.flatMap(r=>(r.fields.fldLKPkMDlN5hT8T5??'').match(/\b\d+\b/g)??[]).map(Number))]
+    .filter(number=>!seenJobs.has(number));
+  for (let index=0; index<missingJobs.length; index+=60) {
+    const field = name('transaction','fldF3GSkEg033ncMH');
+    transactions.push(...await list('transaction',`OR(${missingJobs.slice(index,index+60).map(number=>field+'='+number).join(',')})`));
+  }
+  await Promise.all(Object.entries({opsLines,invoiceLines,payments:secondLevel[0],bills:secondLevel[1],assignments,transactions,finVendors,opsVendors}).map(([k,rows])=>save(k,rows)));
+  log({opsPos:opsPos.length,opsLines:opsLines.length,bills:secondLevel[1].length,invoiceLines:invoiceLines.length,payments:secondLevel[0].length,relatedProductPayments:productPayments.length});
+  return data;
+}

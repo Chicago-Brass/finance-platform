@@ -9,5 +9,8 @@ verify_jwt = false # Dedicated endpoint using the same x-ledger-secret authentic
 [functions.ledger-daily]
 verify_jwt = false # Existing ledger secret; scheduling is managed by the production dispatcher.
 
+[functions.ledger-inventory]
+verify_jwt = false # Hosted develop and service-role authorization are checked inside the function.
+
 [functions.ledger-periods]
 verify_jwt = true # User JWT plus live app_users.can_manage_periods, never the webhook secret.

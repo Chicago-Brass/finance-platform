@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildPlan } from './plan.ts';
+import { checkObservation, stockDelta } from './stock.ts';
+
+const id = n => 'recSTKTEST' + String(n).padStart(7, '0');
+const line = (n, overrides = {}) => ({
+  id: id(n), po: id(0), quantity: 100, poCost: 10_000, stock: false,
+  received: { date: '2026-10-02', quantity: 100 }, ...overrides,
+});
+const bill = (n, lines, gross, date = '2026-10-03', extra = {}) => ({
+  id: id(n), date, lineIds: lines.map(l => l.id), gross, freight: 0, ...extra,
+});
+const pairs = plan => plan.events.flatMap(event => event.categories.flatMap(row => row.postings.map(p =>
+  [row.ruleCode, p.debitAccount.number, p.creditAccount.number, p.amount])));
+const raw = line(1);
+
+test('Receipt first clears original GRNI when the bill posts at a different cost', () => {
+  const plan = buildPlan([raw], [bill(20, [raw], 10_900, '2026-10-03', {
+    allocations: [{ lineId: raw.id, quantity: 100, cents: 10_500 }], freight: 400,
+  })]);
+  assert.deepEqual(pairs(plan), [
+    ['STK-02', '131.200', '211.200', '100.00'],
+    ['STK-03A', '211.200', '131.200', '100.00'],
+    ['STK-04A', '004.010', '211.100', '105.00'],
+    ['STK-04A', '922.000', '211.100', '4.00'],
+  ]);
+});
+
+test('Invoice first and same-day dates produce one AP accrual and no GRNI', () => {
+  for (const date of ['2026-10-01', '2026-10-02']) {
+    const plan = buildPlan([raw], [bill(20, [raw], 10_000, date)]);
+    assert.deepEqual(pairs(plan), [['STK-04A', '004.010', '211.100', '100.00']]);
+  }
+});
+
+test('Receipts and bills carry their vendor names and branch into every journal', () => {
+  const received = line(1, { branch: 'Milwaukee', name: 'Item 10', vendorNames: ['OPS Vendor'] });
+  const invoice = bill(20, [received], 10_000, '2026-10-03', { vendorNames: ['FIN Vendor'] });
+  const { events } = buildPlan([received], [invoice]);
+  const [receipt, entry] = events;
+  assert.equal(receipt.source.recordName, 'Item 10');
+  assert.deepEqual(receipt.categories[0].display.vendorNames, ['OPS Vendor']);
+  assert.deepEqual(entry.categories.map(row => row.display.vendorNames), [['FIN Vendor'], ['FIN Vendor']]);
+  assert.ok(events.every(event => event.categories.every(row =>
+    row.postings.every(posting => posting.branch === 'Milwaukee'))));
+});
+
+test('Two partial bills accrue only the received portion not covered by the first bill', () => {
+  const plan = buildPlan([raw], [bill(20, [raw], 6_700, '2026-10-01'), bill(21, [raw], 3_300)]);
+  assert.deepEqual(pairs(plan), [
+    ['STK-04A', '004.010', '211.100', '67.00'],
+    ['STK-02', '131.200', '211.200', '33.00'],
+    ['STK-03A', '211.200', '131.200', '33.00'],
+    ['STK-04A', '004.010', '211.100', '33.00'],
+  ]);
+});
+
+test('A later bill uses the original posted receipt and the actual remaining GRNI', () => {
+  const earlier = bill(20, [raw], 5_000, '2026-10-03');
+  const later = bill(21, [raw], 5_000, '2026-10-04');
+  const posted = {
+    receipts: new Map([[raw.id, { cents: 5_000, date: raw.received.date, branch: 'Chicago' }]]),
+    releases: new Map([[earlier.id, [{ line: raw.id, cents: 3_000, rule: 'STK-03A' }]]]),
+  };
+  const plan = buildPlan([raw], [earlier, later], posted);
+  assert.deepEqual(pairs(plan), [
+    ['STK-04A', '004.010', '211.100', '50.00'],
+    ['STK-03A', '211.200', '131.200', '20.00'],
+    ['STK-04A', '004.010', '211.100', '50.00'],
+  ]);
+  assert.equal(plan.events[1].categories[0].postings[0].branch, 'Chicago');
+});
+
+test('A cutover clears only an opening receipt already recorded in the ledger', () => {
+  const later = bill(20, [raw], 10_000, '2026-10-04');
+  const after = '2026-10-03';
+  assert.deepEqual(pairs(buildPlan([raw], [later], undefined, after)),
+    [['STK-04A', '004.010', '211.100', '100.00']]);
+  const posted = { receipts: new Map([[raw.id, { cents: 10_000, date: raw.received.date }]]), releases: new Map() };
+  assert.deepEqual(pairs(buildPlan([raw], [later], posted, after)), [
+    ['STK-03A', '211.200', '131.200', '100.00'],
+    ['STK-04A', '004.010', '211.100', '100.00'],
+  ]);
+});
+
+test('One mixed bill clears both receipt balances and credits total AP once', () => {
+  const stock = line(2, { stock: true, poCost: 5000 });
+  const plan = buildPlan([raw, stock], [bill(20, [raw, stock], 15_000)]);
+  assert.deepEqual(pairs(plan), [
+    ['STK-02', '131.200', '211.200', '100.00'],
+    ['STK-02', '131.200', '211.200', '50.00'],
+    ['STK-03A', '211.200', '131.200', '100.00'],
+    ['STK-04A', '004.010', '211.100', '100.00'],
+    ['STK-03B', '211.200', '131.200', '50.00'],
+    ['STK-04B', '131.300', '211.100', '50.00'],
+  ]);
+});
+
+test('Exact later balance identifies remaining goods on a fully reconciled PO', () => {
+  const other = line(2, { poCost: 3_300, received: { date: '2026-10-04', quantity: 100 }, poExtras: 1_500 });
+  const first = line(1, { poExtras: 1500 });
+  const plan = buildPlan([first, other], [bill(20, [first, other], 11_500, '2026-10-01'), bill(21, [first, other], 3_300)]);
+  assert.deepEqual(pairs(plan), [
+    ['STK-04A', '004.010', '211.100', '115.00'],
+    ['STK-04A', '004.010', '211.100', '33.00'],
+  ]);
+  assert.equal(plan.issues.length, 0);
+});
+
+test('Unknown mixed inventory allocation does not assign or duplicate an AP journal', () => {
+  const stock = line(2, { stock: true, poCost: 10_000 });
+  const plan = buildPlan([raw, stock], [bill(20, [raw, stock], 5_000)]);
+  assert.equal(plan.events.some(e => e.invoiceRecordId), false);
+  assert.deepEqual(plan.issues.map(e => e.kind), ['bill']);
+});
+
+test('Stock consumption posts only each delta and restores the recorded issue cost', () => {
+  const date = '2026-10-03';
+  const first = { line: raw, date, ordered: 100, available: 80, assignmentQuantities: [20], expectedVersion: 0 };
+  checkObservation(first);
+  const original = { quantity: 100, cents: 997 };
+  const two = stockDelta(first, { ordered: 100, available: 100, version: 0, date }, original, []);
+  const next = { ...first, available: 50, expectedVersion: 1 };
+  const three = stockDelta(next, { ordered: 100, available: 80, version: 1, date }, original, [two]);
+  const returnTwo = stockDelta({ ...next, available: 70, expectedVersion: 2 },
+    { ordered: 100, available: 50, version: 2, date }, original, [two, three]);
+  assert.deepEqual([two, three, returnTwo], [{ quantity: 20, cents: 199 }, { quantity: 30, cents: 299 }, { quantity: -20, cents: 199 }]);
+  assert.throws(() => stockDelta(first, { ordered: 100, available: 80, version: 1, date }, original, [two]), /snapshot version/);
+  assert.throws(() => checkObservation({ ...first, assignmentQuantities: [] }), /raw customer assignments/);
+});

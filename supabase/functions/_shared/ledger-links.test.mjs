@@ -73,6 +73,36 @@ test('a lost write response preserves the original, adjustment, and reversal ref
  assert.deepEqual(f.deleted,[]);
 });
 
+test('OPS writeback uses the owning base and preserves both journal IDs in one field',async()=>{
+ const owner={tableId:'tblWJa1fBZ5N3Gr2R',recordId:source.recordId};
+ const reference='fldRSf0UoCVwQEVYu';
+ let saved={},reversed=false;
+ const calls=[];
+ const tx=async strings=>strings.join('?').includes('select o.rule_code')?[{
+  rule:'STK-12A',key:'inventory-count',id:'original',datetime:'2026-12-12T18:00:00Z',
+  entry_date:'2026-12-12',reversal_id:reversed?'reversal':null,reversal_date:reversed?'2026-12-13':null,
+ }]:[];
+ const fetcher=async(url,options)=>{
+  assert.equal(url.split('?')[0], 'https://api.airtable.com/v0/appHRH3XsxSDnNc6u/tblWJa1fBZ5N3Gr2R');
+  calls.push(options.method??'GET');
+  if(options.method==='PATCH'){
+   assert.equal(JSON.parse(options.body).records[0].id,owner.recordId);
+   saved=JSON.parse(options.body).records[0].fields;
+   assert.deepEqual(Object.keys(saved),[reference]);
+  }
+  return Response.json({records:[{id:owner.recordId,fields:saved}]});
+ };
+ const run=()=>syncLedgerLinks({begin:async run=>run(tx)},owner,'fixture-token',fetcher);
+ assert.deepEqual((await run()).journalEntryIds,['original']);
+ assert.equal(JSON.parse(saved[reference]).entries.length,1);
+ reversed=true;
+ assert.deepEqual((await run()).reversalJournalEntryIds,['reversal']);
+ assert.deepEqual(JSON.parse(saved[reference]).entries.map(({id,kind,reverses})=>[id,kind,reverses??null]),[
+  ['original','journal',null],['reversal','reversal','original'],
+ ]);
+ assert.deepEqual(calls,['GET','PATCH','GET','GET','PATCH','GET']);
+});
+
 test('three failed metadata PATCH attempts return exact safe diagnostics',async t=>{
  const f=fixture(t,{failures:Infinity});
  await assert.rejects(()=>f.run(),error=>{

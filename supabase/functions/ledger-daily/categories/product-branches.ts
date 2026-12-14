@@ -1,6 +1,7 @@
 import type { AirtableClient, AirtableRecord } from "../airtable.ts";
 import { expenseWorkerFields, invoiceWorkerFields, paymentWorkerFields, POSTING_FIELDS } from "../definitions.ts";
 import type { ProductHistoryRow, ReadProductHistory } from "./product-history.ts";
+import { DISPLAY_PRODUCT_COST_ACCOUNTS } from "../rules/expense-accounts.ts";
 import { readProductPurchases } from "./product-purchase.ts";
 import { allocateInvoicePaymentGroupsCents } from "./payment-allocation.ts";
 
@@ -240,12 +241,12 @@ async function earlierProductPayments(client: AirtableClient, payment: AirtableR
 }
 
 export async function productBillForSettlement(client: AirtableClient, invoice: AirtableRecord, history: ProductHistoryRow[]): Promise<ProductBill> {
-  const booked = history.filter(row => row.rule === "EXP-15");
+  const booked = history.filter(row => ["EXP-15", "STK-04A", "STK-04B"].includes(row.rule));
   if (!booked.length) return productBill(client, invoice);
-  const cost = groupAmounts(booked.filter(row => row.account === "004.010" || row.account === "143.300"));
+  const cost = groupAmounts(booked.filter(row => row.account === "004.010" || DISPLAY_PRODUCT_COST_ACCOUNTS.includes(row.account) || row.account === "131.300"));
   const freight = booked.filter(row => row.account === "922.000").reduce((sum, row) => sum + row.cents, 0);
   const gross = cost.reduce((sum, row) => sum + row.cents, freight);
-  return { cost, freight, gross, net: gross + units(invoice.value(I.discountTotal) ?? 0), display: booked.some(row => row.account === "143.300") };
+  return { cost, freight, gross, net: gross + units(invoice.value(I.discountTotal) ?? 0), display: booked.some(row => row.cents !== 0 && DISPLAY_PRODUCT_COST_ACCOUNTS.includes(row.account)) };
 }
 
 export async function productPayment(client: AirtableClient, payment: AirtableRecord, invoices: AirtableRecord[], matching: AirtableRecord[], readHistory?: ReadProductHistory) {
@@ -267,7 +268,7 @@ export async function productPayment(client: AirtableClient, payment: AirtableRe
     const previousIds = new Set<string>();
     for (const prior of priorPayments) {
       previousIds.add(prior.id);
-      const booked = history.filter(row => row.source === prior.id && ["EXP-16", "PAY-08", "PAY-12", "PAY-30"].includes(row.rule));
+      const booked = history.filter(row => row.source === prior.id && ["STK-07", "EXP-16", "PAY-08", "PAY-12", "PAY-30"].includes(row.rule));
       if (booked.length) {
         previous = groupAmounts([...previous, ...booked]);
         continue;

@@ -1,0 +1,118 @@
+import { customerReturnRules, planCustomerReturn, RETURN_MTA_BASE, RETURN_MTA_TABLE } from "./customer-returns.ts";
+import { IDs, validDate } from "./plan.ts";
+
+const OPS = "appHRH3XsxSDnNc6u";
+const TRANSACTIONS = "tblm091Iu5d3IPfaK", PO_MIRROR = "tblU59IITh1ncOA2w";
+const OPS_LINE = "tblWJa1fBZ5N3Gr2R", OPS_PO = "tbluu8xLl2sH5K6Bl", VENDOR = "tblPVl7P9QsZJZ6VV";
+const mta = {
+  name: "fldfAUeCeUaxuaWFX", transaction: "fld3wDEBWG7ajWbxv", type: "fldQs9wL3mtaXSDC6",
+  outcome: "fld9Azgp37tOlRAGK", resolved: "fldaGWW00TpeFLgRu", received: "fldxMrPazbw0tt2jQ",
+  receivedDate: "fldVGXv4qNnPqXclc", selectedOn: "fldeMVt4lK0lCwzWG", quantity: "fldHZ8qlXNldUYKLl",
+  original: "fldmqQKV8BkRVqDcS", returns: "fldH3SEODWucOHrmM", item: "fldlYs4e6iXippxXG",
+  unitCost: "fldx28wU5LKDuLskf", vendorLine: "fldBDfEedYyxiSuI5", destination: "fldRXVl0j8qUyuvMN",
+  shipped: "fldfWjX1n4PIDUiV2", delivered: "fldcnKoxVAiqvTF0r", branch: "fld9VswbI0f5FnIwR",
+};
+const tx = { type: "fldZz3X8otDZ5yShV", items: "fldaXDqn6jU5sHSdO" };
+const mirror = { opsId: "fldl2VLRmAYt4BqHX", returns: "fldiGhXnLJGTJ0pDC" };
+const line = { po: "fld7nm9bfocUuT8td", quantity: "fldMSFjEYFAPyvdFm", outcome: "fldLO5tEkjGPM9MT9",
+  disposed: "fldPabsQCU720JJA8", disposedOn: "fldpPlEQAO5pAQ2xY", received: "fldY9T0Qxah7Kx9iF" };
+const po = { type: "fldHPzffArRiUOPQq", status: "fld2Hl3xfBE8uEvgj", vendor: "fldlByyUNYX9DKjfZ" };
+const vendorName = "fldr94k5LMJE2P8NH";
+const day = value => typeof value === "string" ? value.slice(0, 10) : "";
+const distinct = values => [...new Set(values)];
+const links = (record, field) => (record?.fields[field] ?? []).filter(id => typeof id === "string" && IDs.test(id));
+const all = (records, field) => distinct(records.flatMap(record => links(record, field)));
+const one = values => values.length === 1 ? values[0] : undefined;
+const qty = raw => typeof raw === "number" ? Math.round(raw * 10) : 0;
+
+export function prepareCustomerReturns({ returns, originals, transactions, mirrors, lines, orders, vendors }, from, through) {
+  const sources = records => new Map(records.map(row => [row.id, row]));
+  const originalById = sources(originals), transactionById = sources(transactions), mirrorById = sources(mirrors);
+  const lineById = sources(lines), orderById = sources(orders), vendorById = sources(vendors);
+  const ready = [], held = [];
+  for (const row of returns) {
+    const f = row.fields;
+    const action = f[mta.outcome];
+    if (!Object.hasOwn(customerReturnRules, action)) continue;
+    const receivedDate = one(distinct((f[mta.receivedDate] ?? []).map(day).filter(validDate)));
+    try {
+      const transactionId = one(links(row, mta.transaction));
+      const transaction = transactionById.get(transactionId);
+      if (!transaction?.fields[tx.items]?.includes(row.id) || transaction.fields[tx.type] !== "Return Transaction" ||
+          !f[mta.received]?.includes(true) || !receivedDate || qty(f[mta.quantity]) >= 0)
+        throw new Error("The return transaction, physical receipt or returned quantity could not be verified.");
+      const destinationIds = links(row, mta.destination);
+      const destinations = destinationIds.map(id => {
+        const sync = mirrorById.get(id);
+        const op = lineById.get(sync?.fields[mirror.opsId]);
+        if (!sync?.fields[mirror.returns]?.includes(row.id) || !op || op.fields[line.outcome] !== action)
+          throw new Error("The Schedule return line has no matching OPS disposition.");
+        const parent = orderById.get(one(links(op, line.po)));
+        const vendorReturn = parent?.fields[po.type] === "Return PO";
+        const routeDate = [receivedDate, day(f[mta.selectedOn]), day(op.createdTime), day(op.fields[line.received])]
+          .filter(validDate).sort().at(-1);
+        return { line: op.id, handling: action,
+          date: action === "For Disposal" ? day(op.fields[line.disposedOn]) : routeDate,
+          disposed: op.fields[line.disposed] === true, vendorReturn,
+          ...(vendorReturn && { returnPoStatus: parent.fields[po.status] }),
+        };
+      });
+      const originalItems = links(row, mta.original).map(id => {
+        const original = originalById.get(id);
+        if (!original?.fields[mta.returns]?.includes(row.id) || links(original, mta.transaction).includes(transactionId))
+          throw new Error("The original MTA does not link back to this customer return.");
+        const raw = original.fields;
+        const item = one(links(original, mta.item));
+        const originalLine = lineById.get(mirrorById.get(one(links(original, mta.vendorLine)))?.fields[mirror.opsId]);
+        const originalPo = orderById.get(one(links(originalLine, line.po)));
+        const branches = distinct((raw[mta.branch] ?? []).filter(Boolean).map(value =>
+          ["Chicago", "Milwaukee", "Minneapolis", "Overhead"].includes(value) ? value : "Overhead"));
+        const shipped = [day(raw[mta.delivered]), ...(raw[mta.shipped] ?? []).map(day)].filter(validDate).sort()[0];
+        return { id, item, shipmentDate: shipped, quantity: qty(raw[mta.quantity]),
+          costCents: typeof raw[mta.unitCost] === "number" ? Math.round(raw[mta.unitCost] * raw[mta.quantity] * 100) : 0,
+          po: originalPo?.id, line: originalLine?.id, branch: one(branches),
+          vendorNames: links(originalPo, po.vendor).map(id => vendorById.get(id)?.fields[vendorName]).filter(Boolean),
+        };
+      });
+      const input = { id: row.id, name: f[mta.name], transaction: transactionId, transactionType: transaction.fields[tx.type],
+        item: one(links(row, mta.item)), receivedDate, resolved: f[mta.resolved] === true,
+        outcome: action, quantity: -qty(f[mta.quantity]), originals: originalItems, destinations,
+      };
+      const plan = planCustomerReturn(input);
+      if (plan.event.entryDate >= from && plan.event.entryDate <= through) ready.push({ input, plan });
+    } catch (error) {
+      const relevant = receivedDate ?? day(f[mta.selectedOn]);
+      if (relevant >= from && relevant <= through) held.push({ id: row.id, outcome: action, reason: error.message });
+    }
+  }
+  ready.sort((a, b) => a.plan.event.entryDate.localeCompare(b.plan.event.entryDate) || a.input.id.localeCompare(b.input.id));
+  return { ready, held };
+}
+
+export async function loadCustomerReturnSources(client, recordId) {
+  if (recordId !== undefined && !IDs.test(recordId)) throw new Error("Provide a Schedule return MTA record ID.");
+  const type = await client.sourceField(RETURN_MTA_BASE, RETURN_MTA_TABLE, mta.type);
+  const resolved = await client.sourceField(RETURN_MTA_BASE, RETURN_MTA_TABLE, mta.resolved);
+  const outcome = await client.sourceField(RETURN_MTA_BASE, RETURN_MTA_TABLE, mta.outcome);
+  const conditions = [`ARRAYJOIN(${type})="Return Transaction"`, resolved, outcome];
+  if (recordId) conditions.push(`RECORD_ID()=${JSON.stringify(recordId)}`);
+  const formula = `AND(${conditions.join(",")})`;
+  const returns = [];
+  let offset;
+  do {
+    const page = await client.querySourceRecords(RETURN_MTA_BASE, RETURN_MTA_TABLE, formula, Object.values(mta), offset);
+    offset = page.offset;
+    returns.push(...page.records);
+  } while (offset);
+  const get = (base, table, ids, fields) => client.readSourceRecords(base, table, ids, fields, false);
+  const schedule = (table, ids, fields) => get(RETURN_MTA_BASE, table, ids, fields);
+  const [originals, transactions] = await Promise.all([
+    schedule(RETURN_MTA_TABLE, all(returns, mta.original), Object.values(mta)),
+    schedule(TRANSACTIONS, all(returns, mta.transaction), Object.values(tx)),
+  ]);
+  const mirrors = await schedule(PO_MIRROR, distinct([...all(originals, mta.vendorLine), ...all(returns, mta.destination)]), Object.values(mirror));
+  const lines = await get(OPS, OPS_LINE, distinct(mirrors.map(row => row.fields[mirror.opsId]).filter(id => typeof id === "string" && IDs.test(id))), Object.values(line));
+  const orders = await get(OPS, OPS_PO, all(lines, line.po), Object.values(po));
+  const vendors = await get(OPS, VENDOR, all(orders, po.vendor), [vendorName]);
+  return { returns, originals, transactions, mirrors, lines, orders, vendors };
+}

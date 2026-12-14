@@ -49,7 +49,7 @@ Operating Expense invoice and payment rules share the 37-account allowlist in
 not a runtime dependency. Dedicated Expense categories stay outside this allowlist.
 
 For an AP Product bill or deposit linked only to **Display PO** records, EXP-15 debits Display
-Fixtures & Equipment (143.300) for the gross bill and credits Accounts Payable (211.100).
+Library Replenishment (006.005) for the gross bill and credits Accounts Payable (211.100).
 Display and other POs use separate vendor bills. Standard and return purchases follow their
 existing rules. PO Type owns classification. Display postings use the invoice branch, then one
 verified linked transaction branch. If neither is populated, use the Display PO's transaction

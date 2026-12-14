@@ -53,21 +53,18 @@ See `CLAUDE.md` for the rules Claude follows in this repo.
 
 ## Database baseline
 
-[One initial migration](supabase/migrations/20261105141013_initial_ledger.sql) contains the complete
-public schema, including reporting functions, RLS, guards and permissions. [Reference seed](supabase/seed.sql)
-contains accounts and rule catalogs only. Users and journals are deliberately excluded.
-The existing DUAL ENTRY database is baselined in migration history without recreating its objects.
-Never run a hosted reset. See [migration and release guide](docs/database-baseline.md).
+Use the [Supabase ledger workspace](supabase/README.md) for the fresh-project baseline, existing
+database upgrades, Edge Function releases and [progress storage](supabase/progress/README.md).
+The starting migration includes reporting functions, RLS and posting guards. Its companion
+catalog seeds accounts and rules. Existing environments retain their migration history.
 
 ## Airtable payment posting
 
-The posting source is in [airtable/](airtable/README.md) and
-[the ledger-payment Edge Function](supabase/functions/ledger-payment/README.md).
-Airtable qualifies categories, calculates amounts and sends final debit/credit posting pairs.
-The Edge Function authenticates, resolves account references and saves the supplied pairs generically
-in one database transaction. Transaction types are metadata; there is no PAY/category accounting router
-or database posting function. The initial schema includes `transaction_type` and `source_event_type`
-on journal headers. See the
+The [Airtable ledger folder](airtable/README.md) owns the native scripts, mock checks, and source
+inspection and replay tools. [Ledger daily](supabase/functions/ledger-daily/README.md) reads source
+records, applies rule filters and calculates posting pairs. The
+[shared writer](supabase/functions/ledger-payment/README.md) resolves accounts, posts journals
+transactionally and coordinates source reference writeback. See the
 [webhook contract](docs/ledger-webhook-contract.md). Report reads are documented separately in
 [ledger reporting](docs/ledger-reporting.md).
 Current deployment and live-test scope: [ledger status](docs/ledger-current-status.md).

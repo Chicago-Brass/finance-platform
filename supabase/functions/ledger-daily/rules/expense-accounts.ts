@@ -1,3 +1,7 @@
+export const DISPLAY_REPLENISHMENT_ACCOUNT = "006.005";
+// Settlements must recognize Display bills booked before the account change.
+export const DISPLAY_PRODUCT_COST_ACCOUNTS = ["143.300", DISPLAY_REPLENISHMENT_ACCOUNT];
+
 export const OFFSHORE_PAYROLL_ACCOUNTS = ["005.101", "005.302"];
 
 export const PAYCHEX_VENDOR_ID = "recwfao4PfalXpwuK";

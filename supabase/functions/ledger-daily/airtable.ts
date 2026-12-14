@@ -138,6 +138,25 @@ export class AirtableClient implements FormulaBuilder {
     return found.map(id => new AirtableRecord(t, id, this));
   }
   private linkedSourceCache = new Map<string, RawRecord>();
+  private linkedSchemas = new Map<string, Map<string, Table>>();
+  async sourceField(base: string, tableId: string, fieldId: string): Promise<string> {
+    let tables = this.linkedSchemas.get(base);
+    if (!tables) {
+      const schema = await this.request("GET", `meta/bases/${base}/tables`, undefined, undefined, false, this.linkedSourceReadToken);
+      this.linkedSchemas.set(base, tables = new Map(schema.tables.map((table: Table) => [table.id, table])));
+    }
+    const field = tables.get(tableId)?.fields.find(f => f.id === fieldId);
+    if (!field) throw new Error(`Missing source field ${fieldId} on ${tableId}.`);
+    return `{${field.name}}`;
+  }
+  async querySourceRecords(base: string, table: string, formula: string, fields: readonly string[], offset?: string) {
+    const params = new URLSearchParams({ returnFieldsByFieldId: "true", filterByFormula: formula, pageSize: "100" });
+    if (offset) params.set("offset", offset);
+    for (const field of fields) params.append("fields[]", field);
+    const response = await this.request("GET", `${base}/${table}`, undefined, params, false,
+      base === FIN_BASE ? this.token : this.linkedSourceReadToken);
+    return { records: response.records as RawRecord[], offset: response.offset as string | undefined };
+  }
   async readSourceRecords(base: string, table: string, ids: string[], fields: string[], requireAll = true): Promise<RawRecord[]> {
     const key = (id: string) => `${base}/${table}/${id}/${fields.join(",")}`;
     const unique = [...new Set(ids)];

@@ -1,8 +1,8 @@
 // Read-only live filter benchmark. No database connection and GET-only Airtable credentials.
 import fs from 'node:fs/promises';
 import {parseEnv} from 'node:util';
-import {AirtableClient} from '../supabase/functions/ledger-daily/airtable.ts';
-import {inspectCategories} from '../supabase/functions/ledger-daily/inspect.ts';
+import {AirtableClient} from '../../supabase/functions/ledger-daily/airtable.ts';
+import {inspectCategories} from '../../supabase/functions/ledger-daily/inspect.ts';
 const args=process.argv.slice(2);
 const value=(name,fallback)=>args.find(arg=>arg.startsWith(name+'='))?.slice(name.length+1)??fallback;
 const envPath=value('--env-file',process.env.LEDGER_ENV_FILE);

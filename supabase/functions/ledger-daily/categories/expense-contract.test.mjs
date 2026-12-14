@@ -54,17 +54,41 @@ function fixture({vendor='AP - Expenses (Non-Sales Tax)',account='006.002',bank=
 }
 const postings=result=>result.results.flatMap(r=>r.postings);
 const pair=posting=>[posting.debitAccount.number,posting.creditAccount.number,Number(posting.amount)];
+test('the expense worker skips a bill already posted by inventory', async () => {
+ const f=fixture({vendor:'AP - Product'});
+ const history=async()=>[{rule:'STK-04A'}];
+ const rule=CATEGORIES.find(category=>category.code==='EXP-15');
+ const event=await createCategoryEvaluator(f.client,undefined,undefined,history)(rule,f.invoice);
+ assert.equal(event,null);
+});
 test('Display PO drives a vendor bill and bank payment with no linked transaction',async()=>{
  const f=fixture({vendor:'AP - Product',amount:50});
  f.invoice.fields[I.amount]=50;
  f.invoice.fields[I.transactions]=[];
  f.po.fields[F.PURCHASE_ORDER_FIELDS.type]={name:'Display PO'};
- assert.deepEqual(postings(await f.evaluate('EXP-15',INVOICE)).map(pair),[['143.300','211.100',50]]);
+ assert.deepEqual(postings(await f.evaluate('EXP-15',INVOICE)).map(pair),[['006.005','211.100',50]]);
  const payment=await f.evaluate('EXP-16',PAYMENT);
  assert.equal(payment.results[0].category,'Display vendor bank payment');
  assert.deepEqual(postings(payment).map(pair),[['211.100','112.100',50]]);
  f.po.fields[F.PURCHASE_ORDER_FIELDS.type]={name:'Standard PO'};
  assert.deepEqual(postings(await f.evaluate('EXP-15',INVOICE)).map(pair),[['004.010','211.100',50]]);
+});
+
+test('amount reevaluation for an existing Display bill keeps its booked account', async () => {
+ const f=fixture({vendor:'AP - Product'});
+ f.invoice.fields[I.amount]=75;
+ f.po.fields[F.PURCHASE_ORDER_FIELDS.type]={name:'Display PO'};
+ const history=async()=>[{rule:'EXP-15',account:'143.300',branch:'Chicago',cents:5000}];
+ const evaluate=createCategoryEvaluator(f.client,undefined,undefined,history);
+ const event=await evaluate(CATEGORIES.find(category=>category.code==='EXP-15'),f.invoice);
+ assert.deepEqual(event.categories[0].postings.map(pair),[['143.300','211.100',75]]);
+ const corrected=async()=>[
+  {rule:'EXP-15',account:'143.300',branch:'Chicago',cents:0},
+  {rule:'EXP-15',account:'006.005',branch:'Chicago',cents:5000},
+ ];
+ const reevaluate=createCategoryEvaluator(f.client,undefined,undefined,corrected);
+ const correctedEvent=await reevaluate(CATEGORIES.find(category=>category.code==='EXP-15'),f.invoice);
+ assert.deepEqual(correctedEvent.categories[0].postings.map(pair),[['006.005','211.100',75]]);
 });
 
 test('a Display PO supplies a verified showroom branch when the invoice branch is empty',async()=>{
@@ -101,7 +125,7 @@ test('Display PO bills retain gross payable and stable journal identity',async()
  const bill=await evaluate(CATEGORIES.find(r=>r.code==='EXP-15'),f.invoice);
  assert.equal(bill.categories[0].ruleCode,'EXP-15');
  assert.equal(bill.categories[0].transactionType,'Display vendor bill');
- assert.deepEqual(bill.categories[0].postings.map(pair),[['143.300','211.100',100]]);
+ assert.deepEqual(bill.categories[0].postings.map(pair),[['006.005','211.100',100]]);
  assert.deepEqual(bill.categories[0].postings[0].transactionRecordIds,['transaction']);
 
  const payment=await evaluate(CATEGORIES.find(r=>r.code==='EXP-16'),f.payment);

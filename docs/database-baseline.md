@@ -1,5 +1,8 @@
 # Database baseline and main consolidation
 
+For current setup, use the [Supabase ledger guide](../supabase/README.md). The November 5 notes
+below describe the original migration-history consolidation.
+
 Date: 2026-11-05. Project: DUAL ENTRY (`inzobaubbikyiekcfarj`).
 
 ## Starting point

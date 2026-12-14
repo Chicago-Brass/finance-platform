@@ -1,6 +1,6 @@
 import { sourceDateFilter } from "./scope.ts";
 import { paymentSentFields, paymentEventsFields, POSTING_FIELDS } from "./definitions.ts";
-import { PAYMENT_CATEGORIES } from "./rules/payments.ts";
+import { INVENTORY_PAYMENT, PAYMENT_CATEGORIES } from "./rules/payments.ts";
 import { EXPENSE_CATEGORIES } from "./rules/expenses.ts";
 import { INVOICE_CATEGORIES } from "./rules/invoice-entry.ts";
 import { and, expectedPaymentRecordType } from "./rules/common.ts";
@@ -13,6 +13,7 @@ export { and, or } from "./rules/common.ts";
 export { PAYMENT_CATEGORIES } from "./rules/payments.ts";
 const creditUse = new Set(["PAY-28", "PAY-29"]);
 export const CATEGORIES = [
+    INVENTORY_PAYMENT,
     ...PAYMENT_CATEGORIES.filter(rule => !creditUse.has(rule.code)),
     ...EXPENSE_CATEGORIES, ...INVOICE_CATEGORIES,
     ...PAYMENT_CATEGORIES.filter(rule => creditUse.has(rule.code)),

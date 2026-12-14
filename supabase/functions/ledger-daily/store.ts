@@ -244,7 +244,8 @@ export class DatabaseLedgerStore implements LedgerStore {
     return posted;
   }
   async post(event: LedgerPaymentEvent, sourceAmount?: number) {
-    try { return await postAndSync(this.sql, event, this.token, this.fetcher, { allowAdditionalCategories: true, deadline: this.deadline, writeback: this.writeback, sourceCalculatedShipments: true, sourceAmount }); }
+    try { return await postAndSync(this.sql, event, this.token, this.fetcher, { allowAdditionalCategories: true, deadline: this.deadline, writeback: this.writeback, sourceCalculatedShipments: true, sourceAmount,
+      inventory: event.categories.length === 1 && event.categories[0].ruleCode === "STK-07" }); }
     catch (error) {
       const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
       if (transientCodes.has(code) || code.startsWith("08")) throw new RetryableError("Transient ledger connection/transaction failure.");

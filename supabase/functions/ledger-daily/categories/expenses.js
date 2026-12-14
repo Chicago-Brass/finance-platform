@@ -1,7 +1,7 @@
 // Current Expense chart. Each handler owns its filters; the shared writer records supplied account pairs.
 import { combinedInvoiceBranches, invoiceBranches, salesTaxBranch, SALES_TAX_ACCOUNT_BRANCHES } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields, paymentSentFields } from "../definitions.ts";
-import { OFFSHORE_PAYROLL_ACCOUNTS, OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
+import { DISPLAY_PRODUCT_COST_ACCOUNTS, DISPLAY_REPLENISHMENT_ACCOUNT, OFFSHORE_PAYROLL_ACCOUNTS, OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
 import { productBill, productPayment } from "./product-branches.ts";
 
@@ -47,10 +47,17 @@ export function createCategories(client, readProductHistory) {
 
     async function handleProductInvoice(data, results) {
         if (!invoiceMatches(data.invoice, "AP - Product")) return;
+        const history = await readProductHistory?.(data.invoice.id) ?? [];
+        if (history.some(row => row.rule === "STK-04A" || row.rule === "STK-04B")) return;
         const bill = await productBill(client, data.invoice);
-        const name = bill.display ? "Display vendor bill" : "Every time a product invoice is created", splits = [];
+        const original = history.find(row => row.rule === "EXP-15" && row.transactionType);
+        const name = original?.transactionType ?? (bill.display ? "Display vendor bill" : "Every time a product invoice is created");
+        const splits = [];
+        const displayHistory = history.filter(row => row.rule === "EXP-15" && DISPLAY_PRODUCT_COST_ACCOUNTS.includes(row.account));
+        const bookedDisplay = displayHistory.find(row => row.account === DISPLAY_REPLENISHMENT_ACCOUNT) ?? displayHistory[0];
+        const debit = bill.display ? bookedDisplay?.account ?? DISPLAY_REPLENISHMENT_ACCOUNT : "004.010";
         for (const share of bill.cost)
-            await addResult(splits, data, name, bill.display ? "143.300" : "004.010", "211.100", share.cents, [data.invoice], { branch: share.branch ? [share.branch] : [] });
+            await addResult(splits, data, name, debit, "211.100", share.cents, [data.invoice], { branch: share.branch ? [share.branch] : [] });
         if (bill.freight)
             await addResult(splits, data, name, "922.000", "211.100", bill.freight, [data.invoice], { branch: ["Overhead"] });
         if (splits.length) results.push({ category: name, postings: splits.flatMap(split => split.postings) });

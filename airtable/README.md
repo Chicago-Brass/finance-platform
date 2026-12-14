@@ -1,5 +1,17 @@
 # FIN ledger automation scripts
 
+This folder is the dashboard repo's home for Airtable ledger integrations.
+
+| Folder | Purpose |
+| --- | --- |
+| [Native scripts](.) | Published ledger senders, source field IDs and matching mock checks |
+| [Tools](tools) | Read-only source inspection and isolated develop replay |
+| [Reference](reference) | The original payment loggers from the scripts repo, retained for historical comparison |
+
+Run `node airtable/check-invoice-settlement.cjs` for synthetic settlement cases. Set
+`LEDGER_PRIVATE_REPLAY_DIR` to run the optional historical fixture replay with private snapshots.
+Keep Airtable data extracts and credentials outside the dashboard checkout.
+
 All FIN automation endpoint URLs target production `inzobaubbikyiekcfarj`. Local development
 uses Supabase develop `vaaykmqshkuunewjrxuy`, without FIN writer secrets or cron. Production
 now schedules the shared webhook at 11 PM Chicago with continuation. See

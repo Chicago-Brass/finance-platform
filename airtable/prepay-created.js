@@ -118,7 +118,7 @@ INPUTS / SECRET
   Secret: Dual Ledger Webhook Secret, matching LEDGER_WEBHOOK_SECRET.
 MAPPING
   Amount = Amount Deducted; Date = Applied Date; Notes = Prepay Log.
-  Debit = 007.011 General Insurance; Credit = 135.000 Prepaid Expenses.
+  Debit = 007.011 General Insurance; Credit = 135.000 Prepaid Asset.
   Branch = linked Invoices.Branch; empty or mixed branches remain NULL in Supabase.
   Source and audit link = triggering log. Linked invoice IDs remain structured refs.
 DATA / NETWORK

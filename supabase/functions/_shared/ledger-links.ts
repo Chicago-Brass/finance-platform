@@ -4,9 +4,11 @@ import { AMOUNT_SNAPSHOT_FIELDS, provenPostedAmount } from "./posted-amount-snap
 import { lockLedgerSource } from "./period-review.ts";
 import { LOAN_TABLE, LOAN_LINK_FIELDS } from "./loan-record.ts";
 import { MANUAL_TABLE, MANUAL_FIELDS } from "./manual-journal.ts";
+import { OPS_BASE, OPS_LINE, OPS_LINE_LEDGER } from "./ops-po-line.ts";
 
 export const FIN_BASE = "app0Q1UMEdUeWl538";
 export const LINK_FIELDS = {
+  [OPS_LINE]: { reference: OPS_LINE_LEDGER.reference, base: OPS_BASE },
   [LOAN_TABLE]: { reference: LOAN_LINK_FIELDS.reference },
   [MANUAL_TABLE]: { reference: MANUAL_FIELDS.reference, posted: MANUAL_FIELDS.posted },
   tblrnXm1HN9y6HPxY: { reference: "fldjKkpuYD0wdISuL" }, // Shipping Records
@@ -17,6 +19,7 @@ export const LINK_FIELDS = {
   tblC0dbO5UMXzHma9: { reference: "fldpEeJxfQncYjD6j" }, // Depreciation Table
 } as const;
 export const REVERSE_FIELDS: Readonly<Record<string, {reverse: string; reverseDate: string}>> = {
+  [OPS_LINE]: {reverse: OPS_LINE_LEDGER.reverse, reverseDate: OPS_LINE_LEDGER.reverseDate},
   [LOAN_TABLE]: {reverse: LOAN_LINK_FIELDS.reverse, reverseDate: LOAN_LINK_FIELDS.reverseDate},
   [MANUAL_TABLE]: {reverse: MANUAL_FIELDS.cancelled, reverseDate: MANUAL_FIELDS.reverseDate},
   tblrnXm1HN9y6HPxY: {reverse: "fld4Yt3NM58rdq8h7", reverseDate: "fldGuMWL4ZaEikHBW"},
@@ -41,6 +44,7 @@ type LedgerReferenceEntry = {
 export function serializeLedgerReferences(
   rows: (LedgerReference & {reversal_id: string | null; reversal_date?: string | null; entry_date?: string})[],
   current?: unknown,
+  environment: "main" | "develop" = "main",
 ) {
   const entries: LedgerReferenceEntry[] = [];
   if (current != null && current !== "") {
@@ -48,8 +52,8 @@ export function serializeLedgerReferences(
     const saved = JSON.parse(current);
     if (saved?.version !== 1 || !Array.isArray(saved.entries)) throw new Error("Invalid Ledger References.");
     for (const entry of saved.entries) {
-      if (entry?.environment === "main") continue;
-      if ((entry?.environment !== "staging" && entry?.environment !== "develop")
+      if (entry?.environment === environment) continue;
+      if ((entry?.environment !== "main" && entry?.environment !== "staging" && entry?.environment !== "develop")
         || (entry.kind !== "journal" && entry.kind !== "reversal")
         || !["id", "rule", "key", "date"].every(key => typeof entry[key] === "string")
         || (entry.kind === "reversal" && typeof entry.reverses !== "string"))
@@ -61,11 +65,11 @@ export function serializeLedgerReferences(
   }
   for (const row of rows) {
     entries.push({ id: row.id, rule: row.rule, key: row.key,
-      date: row.entry_date ?? row.datetime.slice(0, 10), environment: "main", kind: "journal" });
+      date: row.entry_date ?? row.datetime.slice(0, 10), environment, kind: "journal" });
     if (row.reversal_id) {
       if (!row.reversal_date) throw new Error("Linked reversal is missing its accounting date.");
       entries.push({ id: row.reversal_id, rule: row.rule, key: row.key,
-        date: row.reversal_date, environment: "main", kind: "reversal", reverses: row.id });
+        date: row.reversal_date, environment, kind: "reversal", reverses: row.id });
     }
   }
   const postedKeys = entries.flatMap(entry => entry.kind === "journal" ? [entry.environment + ":" + entry.rule] : []);
@@ -103,7 +107,8 @@ async function ledgerLinkRows(tx: TransactionSql, source: LedgerSource) {
       to_char(coalesce(o.posted_at,o.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as datetime,
       o.entry_date::text, o.status::text, r.id::text as reversal_id, r.entry_date::text as reversal_date, o.posting_cycle::text
     from ledger_private.current_airtable_journals(${source.tableId},${source.recordId}) o
-    left join public.journal_entries r on r.reverses_entry_id=o.id and r.status in ('posted','pending')
+    left join public.journal_entries r on r.reverses_entry_id=o.id
+      and (r.status='posted' or (r.status='pending' and o.source_table<>${OPS_LINE}))
     where o.source_system='airtable' and o.source_table=${source.tableId} and o.source_record_id=${source.recordId}
       and o.status in ('posted','pending') and o.reverses_entry_id is null
     order by o.rule_code, o.source_entry_key, o.id`;
@@ -120,6 +125,15 @@ function ledgerLinks(rows: Awaited<ReturnType<typeof ledgerLinkRows>>): LedgerLi
 
 export async function readLedgerLinks(tx: TransactionSql, source: LedgerSource): Promise<LedgerLinks> {
   return ledgerLinks(await ledgerLinkRows(tx, source));
+}
+
+export async function readDevelopLedgerReferences(tx: TransactionSql, source: LedgerSource) {
+  return JSON.parse(serializeLedgerReferences(await ledgerLinkRows(tx, source), undefined, "develop"));
+}
+
+function linkUrl(source: LedgerSource) {
+  const fields = LINK_FIELDS[source.tableId as keyof typeof LINK_FIELDS];
+  return `https://api.airtable.com/v0/${"base" in fields ? fields.base : FIN_BASE}/${source.tableId}`;
 }
 
 // Verification and any compensating delete share the writer's source lock.
@@ -198,7 +212,7 @@ function fieldsMatch(values: Record<string, string | number | boolean | null>, a
 }
 
 async function readLinkFields(source: LedgerSource, fields: string[], token: string, fetcher: typeof fetch, deadline: number) {
-  const url = `https://api.airtable.com/v0/${FIN_BASE}/${source.tableId}`;
+  const url = linkUrl(source);
   const params = new URLSearchParams({ filterByFormula: `RECORD_ID()=${JSON.stringify(source.recordId)}`, returnFieldsByFieldId: "true", maxRecords: "1" });
   fields.forEach(id => params.append("fields[]", id));
   const saved = await request(`${url}?${params}`, { headers: { Authorization: "Bearer " + token } }, fetcher, deadline);
@@ -210,7 +224,7 @@ async function readLinkFields(source: LedgerSource, fields: string[], token: str
 }
 
 async function writeAndRead(source: LedgerSource, values: Record<string, string | number | boolean | null>, token: string, fetcher: typeof fetch, deadline: number): Promise<{ fields: Record<string, unknown>; failure?: WritebackFailure }> {
-  const url = `https://api.airtable.com/v0/${FIN_BASE}/${source.tableId}`;
+  const url = linkUrl(source);
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   let snapshot: { fields: Record<string, unknown>; failure?: WritebackFailure } = { fields: {} };
   for (let attempt = 0; ; attempt++) {

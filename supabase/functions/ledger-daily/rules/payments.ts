@@ -59,3 +59,6 @@ export const PAYMENT_CATEGORIES: CategoryDefinition[] = [
     account(q,CARD_REBATE_INCOME),q.eq(T.invoices,I.status,"Fully Paid"))),
     filter:(q:FormulaBuilder)=>and(q.eq(T.payments,P.sent,1),cardAccountFilter(q,T.payments,P.accounts))},
 ];
+
+export const INVENTORY_PAYMENT = payment("STK-07", "Pay the vendor by bank or company card",
+  q=>invoiceType(q,"AP","AP - Product"));

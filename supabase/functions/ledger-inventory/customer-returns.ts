@@ -1,0 +1,79 @@
+import type { LedgerPaymentEvent, LedgerPosting } from "../ledger-payment/ledger.ts";
+import { cents, IDs, prorate, validDate } from "./plan.ts";
+
+export const RETURN_MTA_TABLE = "tblwb6hTGQddUcwv3";
+export const RETURN_MTA_BASE = "appUmNWk9Fry1AB5g";
+export const customerReturnRules = {
+  "Add To Stock": { code: "STK-08", name: "Add returned customer goods to stock", debit: "131.300" },
+  "Request Back to Vendor": { code: "STK-09", name: "Route returned customer goods back to the vendor", debit: "131.400" },
+  "For Disposal": { code: "STK-10", name: "Dispose of returned customer goods", debit: "131.300" },
+} as const;
+
+type Outcome = keyof typeof customerReturnRules;
+type Original = {
+  id: string; item: string; shipmentDate: string; quantity: number; costCents: number;
+  po?: string; line?: string; branch?: string; vendorNames: string[];
+};
+type Destination = {
+  line: string; handling: Outcome; date: string; disposed: boolean; vendorReturn: boolean; returnPoStatus?: string;
+};
+export type CustomerReturn = {
+  id: string; name?: string; transaction: string; transactionType: string; item: string;
+  receivedDate: string; resolved: boolean; outcome: Outcome; quantity: number;
+  originals: Original[]; destinations: Destination[];
+};
+
+const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
+
+export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<string, number> = new Map()) {
+  if (!IDs.test(input.id) || !IDs.test(input.transaction) || !IDs.test(input.item) ||
+      input.transactionType !== "Return Transaction" || input.resolved !== true || !validDate(input.receivedDate) ||
+      !Object.hasOwn(customerReturnRules, input.outcome) || !positive(input.quantity))
+    throw new Error("The return MTA must identify a received, resolved customer return with one outcome.");
+  const rule = customerReturnRules[input.outcome];
+  if (!input.destinations.length || input.destinations.some(dest => !IDs.test(dest.line) ||
+      dest.handling !== input.outcome || !validDate(dest.date) ||
+      dest.disposed !== (input.outcome === "For Disposal") || dest.vendorReturn !== (input.outcome === "Request Back to Vendor")))
+    throw new Error("The linked disposition lines do not confirm the selected return outcome.");
+  if (input.outcome === "Request Back to Vendor" && input.destinations.some(dest => dest.returnPoStatus !== "Fully Received"))
+    throw new Error("The linked vendor Return PO must be Fully Received.");
+  const entryDate = [input.receivedDate, ...input.destinations.map(dest => dest.date)].sort().at(-1)!;
+  if (!input.originals.length || new Set(input.originals.map(row => row.id)).size !== input.originals.length ||
+      input.originals.some(row => !IDs.test(row.id) || row.id === input.id || row.item !== input.item ||
+        !validDate(row.shipmentDate) || row.shipmentDate > input.receivedDate ||
+        !positive(row.quantity) || !positive(row.costCents) ||
+        (row.po !== undefined && !IDs.test(row.po)) || (row.line !== undefined && !IDs.test(row.line))))
+    throw new Error("Link the original shipped item and verify its quantity and cost.");
+  if (input.originals.length > 1 && input.originals.reduce((sum, row) => sum + row.quantity, 0) !== input.quantity)
+    throw new Error("The return quantity cannot be allocated across its original MTAs.");
+  const postings: LedgerPosting[] = [];
+  const allocations = [...input.originals].sort((a, b) => a.id.localeCompare(b.id)).map(original => {
+    const quantity = input.originals.length === 1 ? input.quantity : original.quantity;
+    const before = previous.get(original.id) ?? 0;
+    if (!Number.isSafeInteger(before) || before < 0 || before + quantity > original.quantity)
+      throw new Error("Cumulative customer returns exceed the original shipped quantity.");
+    const amount = prorate(original.costCents, before + quantity, original.quantity) -
+      prorate(original.costCents, before, original.quantity);
+    if (!positive(amount)) throw new Error("The returned quantity has no positive cost at cent precision.");
+    const refs = {
+      amount: cents(amount),
+      branch: original.branch,
+      poRecordId: original.po,
+      sourceRecordIds: [...new Set([input.id, input.transaction, original.id, original.line,
+        ...input.destinations.map(dest => dest.line)].filter((id): id is string => Boolean(id)))],
+    };
+    postings.push({ ...refs, debitAccount: { number: rule.debit }, creditAccount: { number: "004.010" } });
+    if (input.outcome === "For Disposal")
+      postings.push({ ...refs, debitAccount: { number: "009.102" }, creditAccount: { number: "131.300" } });
+    return { original: original.id, quantity, cents: amount };
+  });
+  const vendorNames = [...new Set(input.originals.flatMap(row => row.vendorNames))].sort();
+  const event: LedgerPaymentEvent = {
+    inventoryReturnRecordId: input.id,
+    source: { tableId: RETURN_MTA_TABLE, recordId: input.id, recordName: input.name },
+    eventType: "created",
+    entryDate,
+    categories: [{ ruleCode: rule.code, transactionType: rule.name, postings, display: { vendorNames } }],
+  };
+  return { event, allocations };
+}

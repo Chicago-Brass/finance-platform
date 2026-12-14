@@ -1,0 +1,69 @@
+# Inventory posting
+
+The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Intranet/_layouts/15/doc2.aspx?sourcedoc=%7BF609079B-B392-421C-A170-878D5E60CD60%7D) defines STK-01 through STK-07. The endpoint authenticates with the target project's service key. Hosted develop can post and replay. Production exposes the existing source preview, confirmed-PO dispatcher and count entrypoints. The rule catalog controls which routes can post.
+
+- STK-01 records the original confirmed customer PO quantity and cost in `ledger_private.inventory_commitments`.
+- STK-02 reads the OPS PO line's Received Date, raw ordered or partial received quantity, and raw unit cost. It accrues only the unbilled amount.
+- STK-03A/B and STK-04A/B run in the same transaction for a matched vendor bill. GRNI clears at original receipt cost. AP records the gross bill, including billed freight. Purchase For Stock controls whether the merchandise debit goes to on-hand stock or COGS. A consistent Securing Branch from FIN Transactions takes precedence over the invoice branch fallback.
+- STK-05 and STK-06 track the delta from the durable stock snapshot. The source scan verifies the current Available Quantity In Stock against reciprocal MTA links and their raw quantities. The first observation establishes a baseline. Stock returns restore the cost of prior issues. A verified direct cancellation returns the billed cost and quantity to the stock cost used by later issues.
+- STK-07 records a whole bank or card payment against posted inventory bills using the existing product payment allocator. Existing EXP-16 and PAY-08 journals stay identifiable as settlement history. Mixed or legacy payments use their existing route. PAY-10 still records discounts. The writer prevents duplicate inventory and legacy bills or payments.
+
+Receipt journals use the vendor name from the owning OPS PO. Bill journals use their linked FIN vendor names. Bank/card and discount replays resolve display names with the same helper as the daily worker. A resumed replay uses booked deductions once per source.
+
+Run from the repository root with Node 24 or newer. Load secrets through the existing project environments. Create a private output directory and choose the inclusive accounting dates in America/Chicago.
+
+```sh
+node --env-file=/path/to/ledger.env airtable/tools/read-inventory-airtable.mjs PRIVATE_DIR YYYY-MM-DD YYYY-MM-DD
+node airtable/tools/replay-inventory.mjs PRIVATE_DIR local
+node --env-file=/path/to/ledger.env airtable/tools/replay-inventory.mjs PRIVATE_DIR post
+node --env-file=/path/to/ledger.env airtable/tools/replay-inventory-settlements.mjs PRIVATE_DIR post --include-legacy-bills
+node --env-file=/path/to/ledger.env airtable/tools/sync-inventory-stock.mjs PRIVATE_DIR post
+node --test supabase/functions/ledger-inventory/plan.test.mjs
+```
+
+The replay can also accept reviewed document allocations as its third argument. It checks those against the current linked lines, gross, date and quantities. Pass `--normal-purchases` for the initial historical cohort, before Purchase For Stock was in use. `--bounded` keeps earlier source records as context and starts journal writes on the selected date. For same-day receipt and bill dates, the replay applies the bill first because Airtable stores the receipt as a date. Incomplete allocations are held while the unambiguous AP accrual can still post.
+
+Send the full linked PO history in one group so partial bills and receipts use the same chronology. Already posted receipts and releases keep their recorded amounts. A later bill can refine the merchandise split of an earlier bill with the same booked date and account totals. The existing journal retains its identity and a change to its date, amount or accounts goes to review.
+
+The inventory writer accepts the legacy EXP-15 event when the date, payable and total ordinary product cost agree. The legacy journal remains the source for billed freight and branch allocation on settlement. A changed accounting date remains a review item.
+
+The source loader uses read-only Airtable calls. The stock checkpoint and all test journals live in develop. The Airtable snapshot field is available for a separately authorized writeback.
+
+## Customer-return disposition
+
+The Schedule MTA is the source for STK-08 through STK-10. Require a linked Return Transaction,
+a physical return receipt, Return Fully Resolved and the selected When Received Back outcome.
+Resolve each return through Return's Original MTA. Use original cost and shipped quantity.
+Multiple originals require a complete quantity allocation. Retries and subsequent partial returns
+share a lock on each original MTA and preserve the recorded disposition and quantity.
+
+- STK-08 restores cost from COGS to On-Hand Stock after the linked OPS line confirms Add To Stock.
+- STK-09 restores cost from COGS to Pending Return Processing after the linked Return PO reaches
+  Fully Received. The vendor credit is a later AP event.
+- STK-10 restores cost to On-Hand Stock and writes it off to Inventory Adjustments in one journal.
+  The linked OPS line must show Dispose Stock and an actual Stock Disposed Date.
+
+The replay reads Schedule and OPS via Airtable, then sends verified evidence to hosted develop.
+Use a private output directory. The optional final argument restricts the replay to one return MTA.
+
+```sh
+node --env-file=/path/to/ledger.env airtable/tools/replay-customer-returns.mjs PRIVATE_DIR FROM THROUGH preview
+node --env-file=/path/to/ledger.env airtable/tools/replay-customer-returns.mjs PRIVATE_DIR FROM THROUGH post recReturnMtaId
+```
+
+## Physical inventory counts
+
+Set the OPS PO line's Adjustment Context to Shortage or Overage and enter its Inventory Adjusted date. Use a dedicated inventory adjustment line with the count difference in Quantity and the verified unit cost in PO Line Cost. STK-12A debits Inventory Adjustments and credits On-Hand Stock. STK-12B posts the opposite entry. Missing data and ordinary purchasing lines go to review. The date comes from Inventory Adjusted and repeating a completed adjustment returns its original journal. Use a new line for a new count.
+
+The read-only replay evaluates the Airtable trigger and can post eligible adjustments to hosted develop. An optional final argument limits it to one OPS PO line. Develop posting does not write ledger IDs to Airtable.
+
+The PO line owns the count journal. Item No. is the source label. When the adjustment has an owning PO, the journal records that PO and its linked vendor name. Branch stays unassigned because the adjustment line has no branch field.
+
+The OPS count sender calls `stock-count-sync` with the line ID and Inventory Adjusted date. The worker rereads OPS and saves the verified journal in Ledger References. Reverse Ledger calls the standard reversal sender, using Reverse Date and the original journal's stored amounts. A PO line with a receipt or stock movement journal requires separate review. Only a standalone STK-12A/B journal is eligible. The field contains both original and posted reversal IDs. The approval flow handles closed periods.
+
+Develop uses its service-authenticated `stock-count-post` and `stock-count-reverse` operations to return the exact reference payload without writing to OPS. The live sender requires the production count rules, an OPS-scoped server write token, and published Airtable automations. Metadata fields are excluded from the posting trigger.
+
+```sh
+node --env-file=/path/to/ledger.env airtable/tools/replay-inventory-counts.mjs PRIVATE_DIR FROM THROUGH preview
+node --env-file=/path/to/ledger.env airtable/tools/replay-inventory-counts.mjs PRIVATE_DIR FROM THROUGH post recAdjustmentId
+```

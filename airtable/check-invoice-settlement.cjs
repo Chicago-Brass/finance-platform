@@ -297,8 +297,7 @@ async function checkBehavior() {
     return count;
 }
 
-async function replayFixtures() {
-    const root = path.resolve(__dirname, "../../scripts/outputs");
+async function replayFixtures(root) {
     const schema = JSON.parse(fs.readFileSync(path.join(root, "ledger-tchart-refresh-2026-10-30/schema-current.json"), "utf8"));
     const tableMap = new Map(schema.tables.map(table => [table.id, table]));
     let paymentsChecked = 0, mockRequests = 0, creditApplications = 0, blockedPayments = 0, incompleteFixtures = 0;
@@ -342,4 +341,9 @@ async function replayFixtures() {
     return { paymentsChecked, mockRequests, creditApplications, blockedPayments, incompleteFixtures, network: "mock only" };
 }
 
-(async () => console.log(JSON.stringify({ checksPassed: await checkBehavior(), fixtureReplay: await replayFixtures() }, null, 2)))().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => {
+    const checksPassed = await checkBehavior();
+    const fixtures = process.env.LEDGER_PRIVATE_REPLAY_DIR;
+    const fixtureReplay = fixtures ? await replayFixtures(path.resolve(fixtures)) : undefined;
+    console.log(JSON.stringify({ checksPassed, fixtureReplay }, null, 2));
+})().catch(error => { console.error(error); process.exitCode = 1; });
