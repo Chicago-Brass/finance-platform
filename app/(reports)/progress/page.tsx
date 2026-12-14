@@ -1,10 +1,10 @@
-import { ProgressWorkspace } from "@/components/ProgressWorkspace";
+import { ExpenseIssues } from "@/components/ExpenseIssues";
+import { MaintenanceMonitoring } from "@/components/MaintenanceMonitoring";
 import { expenseMaintenanceEnabled } from "@/lib/progress/expense-issues";
 
-export function generateMetadata() {
-  return { title: expenseMaintenanceEnabled() ? "Maintenance - Chicago Brass Finance" : "Progress - Chicago Brass Finance" };
-}
+export const metadata = { title: "Maintenance - Chicago Brass Finance" };
 
-export default function ProgressPage() {
-  return <ProgressWorkspace maintenance={expenseMaintenanceEnabled()} />;
+export default async function MaintenancePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const { tab } = await searchParams;
+  return tab === "issues" && expenseMaintenanceEnabled() ? <ExpenseIssues /> : <MaintenanceMonitoring />;
 }

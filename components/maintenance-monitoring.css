@@ -1,0 +1,63 @@
+.monitoring-page{gap:8px}
+.monitor-controls{gap:8px;padding:8px;margin:0}
+.monitor-range,.monitor-heading,.monitor-pagination{display:flex;align-items:center;gap:8px}
+.monitor-range{flex-wrap:wrap}
+.monitor-range .filter-control-field{min-width:0}
+.monitor-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;margin:0}
+.monitor-metrics>div{background:var(--surface);border:1px solid var(--rule);border-radius:var(--control-radius);padding:5px 9px;min-width:0}
+.monitor-metrics dt,.monitor-heading small{font-size:11px;font-weight:400;color:var(--ink-2)}
+.monitor-metrics dd{margin:2px 0 0;font-size:17px;font-weight:650;color:var(--navy)}
+.monitor-activity{border:1px solid var(--rule);background:var(--surface);border-radius:var(--panel-radius);padding:6px 10px}
+.monitor-heading{justify-content:space-between;flex-wrap:wrap}
+.monitor-heading h2,.monitor-heading h3{margin:0;font-size:14px;color:var(--navy)}
+.monitor-heading small{margin-inline-start:5px}
+.monitor-activity .filter-control-label,.monitor-drawer-content .monitor-heading .filter-control-label{display:none}
+.monitor-plot{display:flex;overflow-x:auto;gap:3px;margin-top:4px}
+.monitor-plot>button,.monitor-plot>div{display:grid;flex:1;min-width:28px;grid-template-rows:48px auto;gap:2px;align-items:end;text-align:center;border:0;background:none;color:var(--ink-2);font:inherit;padding:0}
+.monitor-plot>button{cursor:pointer}
+.monitor-plot>button:hover{background:var(--surface-2)}
+.monitor-bars{display:flex;height:100%;align-items:end;justify-content:center;gap:2px}
+.monitor-bars i{width:min(26%,30px);background:var(--steel);border-radius:2px 2px 0 0}
+.monitor-bars .monitor-bar-failed{background:#a6533b}
+.monitor-plot small{font-size:9px;white-space:nowrap}
+.monitor-list{flex:1;min-height:0;display:flex;flex-direction:column}
+.monitor-list>p{padding:0 12px}
+.monitor-scroll{overflow:auto;min-width:0}
+.monitor-scroll :is(.fin-table,.sidebar-table) :is(th,td){padding:6px 9px;text-align:left}
+.monitor-scroll :is(.fin-table,.sidebar-table) .num{text-align:right;font-variant-numeric:tabular-nums}
+.monitor-scroll .fin-table th{white-space:nowrap}
+.monitor-scroll .fin-table td{color:var(--ink)}
+.monitor-clickable{cursor:pointer}
+.monitor-clickable:hover td{background:var(--surface-2)}
+.monitor-row-link{border:0;padding:0;background:none;color:var(--steel);font:inherit;text-align:left;cursor:pointer}
+.monitor-row-link:hover{text-decoration:underline}
+.monitor-status{white-space:nowrap}
+.monitor-status:is([data-outcome="failed"],[data-outcome="open"],[data-outcome="completed with failures"]){color:#983724;font-weight:600}
+.monitor-pagination{justify-content:flex-end;padding:6px 9px}
+.monitor-drawer-content{padding:0 18px 16px;font-size:13px}
+.monitor-drawer-content>section,.monitor-drawer-content>.monitor-metrics{margin-bottom:14px}
+.monitor-drawer-content h3{margin:0 0 6px;color:var(--navy);font-size:14px}
+.monitor-drawer-content .monitor-scroll{border:1px solid var(--rule);border-radius:var(--control-radius);margin-top:6px}
+.monitor-note{display:grid;gap:4px;margin-bottom:8px}
+.monitor-note textarea{width:100%;padding:6px;font:inherit}
+.monitoring-page .maintenance-tabs a{padding:5px 2px}
+.monitoring-page .monitor-controls{padding:6px}
+.monitor-activity .filter-segmented button{min-height:24px;padding-block:2px}
+.monitor-heading .monitor-chart-caption{margin-inline-start:8px}
+.monitor-chart-caption::before{content:"";display:inline-block;width:7px;height:7px;margin-inline-end:4px;border-radius:2px;background:#a6533b;vertical-align:1px}
+.monitor-metrics .monitor-status{white-space:normal}
+.monitor-drawer-content .monitor-metrics dd{font-size:14px;line-height:18px;overflow-wrap:anywhere}
+.monitoring-page .monitor-scroll .fin-table{table-layout:auto;min-width:740px}
+.monitoring-page .monitor-scroll .fin-table :is(th,td){padding:5px 9px}
+@media(max-width:600px){
+  .monitoring-page .monitor-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .monitor-drawer-content{padding-inline:12px}
+  .monitor-drawer-content .sidebar-table{min-width:460px}
+}
+.monitor-plot.is-hourly{overflow:visible;gap:1px}
+.monitor-plot.is-hourly>div{min-width:0;grid-template-rows:48px 11px}
+.monitor-plot.is-hourly small{justify-self:start}
+.monitor-controls .filter-control-field{min-width:0}
+.monitor-controls .control-bar-period{min-width:0}
+.monitor-drawer-filter{max-width:185px;margin-top:9px}
+.monitor-drawer-filter .filter-control-label{display:block;margin-bottom:3px}

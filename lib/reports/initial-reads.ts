@@ -1,7 +1,8 @@
 import { GET as journal } from "@/app/api/reports/journal-entry/route";
 import { GET as report } from "@/app/api/reports/data/route";
 import { GET as periods } from "@/app/api/periods/route";
-import { GET as progress } from "@/app/api/progress/route";
+import { GET as monitoring } from "@/app/api/maintenance/route";
+import { monitoringRequest, monitoringScope } from "@/lib/maintenance/query";
 import { GET as issues } from "@/app/api/maintenance/issues/route";
 import { GET as reconciliation } from "@/app/api/reports/reconciliation/route";
 import { todayChicago } from "@/lib/dates";
@@ -17,7 +18,8 @@ export function initialReportReads(path: string, maintenance: boolean): InitialR
     const screen = parseReportScreen(page.pathname, Object.fromEntries(params));
     urls = screen.kind === "ledger" ? [screen.request, screen.contextRequest] : [screen.request];
   } else if (page.pathname === "/progress") {
-    urls = [maintenance && params.get("tab") === "issues" ? "/api/maintenance/issues" : "/api/progress?page=1"];
+    const { view, range } = monitoringScope(params);
+    urls = [maintenance && params.get("tab") === "issues" ? "/api/maintenance/issues" : monitoringRequest(view, range)];
   } else if (page.pathname === "/periods") {
     const { month, range } = initialPeriod(params, todayChicago());
     const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : params.has("review") ? "pending" : "posted";
@@ -37,7 +39,7 @@ export function initialReportReads(path: string, maintenance: boolean): InitialR
     urls.push(`/api/reports/journal-entry?entry=${Number(entry)}`);
   }
   const handlers: Record<string, (request: Request) => Promise<Response>> = {
-    "/api/reports/data": report, "/api/reports/journal-entry": journal, "/api/periods": periods, "/api/progress": progress,
+    "/api/reports/data": report, "/api/reports/journal-entry": journal, "/api/periods": periods, "/api/maintenance": monitoring,
     "/api/maintenance/issues": issues, "/api/reports/reconciliation": reconciliation,
   };
   return urls.map(url => ({ url, result: handlers[new URL(url, page).pathname](new Request(new URL(url, page)))

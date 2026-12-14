@@ -12,7 +12,7 @@ import { TrialBalanceWorkspace, GeneralLedgerWorkspace, PostingRulesWorkspace } 
 import { useReportQuery } from "./ReportData";
 import type { ReportQuery } from "./ReportData";
 import { useReportPath } from "./ReportNavigation";
-import { ProgressWorkspace } from "./ProgressWorkspace";
+import { MaintenanceMonitoring } from "./MaintenanceMonitoring";
 import { ExpenseIssues } from "./ExpenseIssues";
 import { PeriodManagement } from "./PeriodManagement";
 import { ReconciliationWorkspace } from "./ReconciliationWorkspace";
@@ -25,12 +25,12 @@ export function ReportApplication({ children, maintenance = false }: { children:
   const pathname = useReportPath(), params = useSearchParams();
   useEffect(() => {
     const title = pathname === "/reconciliation" ? "Reconciliation" : pathname === "/periods" ? "Periods"
-      : pathname === "/progress" ? maintenance ? "Maintenance" : "Progress" : null;
+      : pathname === "/progress" ? "Maintenance" : null;
     if (title) document.title = `${title} - Chicago Brass Finance`;
-  }, [pathname, maintenance]);
+  }, [pathname]);
   if (pathname === "/reconciliation") return <ReconciliationWorkspace />;
   if (pathname === "/progress") return maintenance && params.get("tab") === "issues"
-    ? <ExpenseIssues /> : <ProgressWorkspace maintenance={maintenance} />;
+    ? <ExpenseIssues /> : <MaintenanceMonitoring />;
   if (pathname === "/periods") return <PeriodManagement />;
   const screen = Object.values(REPORT_PATHS).some(path => path === pathname)
     ? parseReportScreen(pathname, Object.fromEntries(params)) : null;

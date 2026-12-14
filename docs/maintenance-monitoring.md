@@ -1,0 +1,23 @@
+# Maintenance monitoring
+
+Monitoring replaces the Progress workspace at `/progress`. The Issues tab keeps its existing URL.
+The workspace has compact daily activity and summary metrics followed by Sync requests, Failures
+and Rules tables. Entries drill into the shared right drawer. Chart buckets and date boundaries use
+America/Chicago. Requests count logical runs plus standalone calls. Retries with the same run key
+appear under Calls, and record/rule outcomes appear under Attempts. Posted journals and journal
+lines are counted from actual posted ledger rows in the Rules view. Related journals link to the
+General Ledger when there is a matching already-posted entry for the same source and rule.
+
+The migration exposes only sanitized rows through authenticated RPCs. Recording calls stores time,
+HTTP status, trigger and correlation key. It does not store headers or payloads. The daily worker
+recognizes dashboard and scheduled run keys. A caller already authenticated to the ledger webhook
+can set `x-ledger-trigger: manual-record` for a targeted manual push or
+`x-ledger-trigger: airtable-automation` for an automation. Earlier unlabelled targeted runs remain
+Targeted push. Inventory checkpoints contribute to the view where already recorded. Call telemetry
+starts when the updated daily worker is deployed, and calls the worker cannot record do not appear.
+
+An administrator can resolve an error with a note or reopen it. The change affects the monitoring
+queue only. The recorded outcome is preserved, and a newer failed occurrence reopens the item.
+Resolution events keep the actor, note and timestamp independently of posting.
+
+Release order: apply the monitoring migration, deploy the daily worker, then release the web app.

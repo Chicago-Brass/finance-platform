@@ -17,7 +17,7 @@ function appHarness(){
     './ReportData':{useReportQuery:url=>{calls.push(url);return pending;}},
     './StatementWorkspace':{IncomeStatementWorkspace:Income,BalanceSheetWorkspace:Balance},
     './LedgerWorkspaces':{TrialBalanceWorkspace:Trial,GeneralLedgerWorkspace:Ledger,PostingRulesWorkspace:Rules},
-    './ProgressWorkspace':{ProgressWorkspace:Progress},
+    './MaintenanceMonitoring':{MaintenanceMonitoring:Progress},
     './PeriodManagement':{PeriodManagement:Periods},
     './ReconciliationWorkspace':{ReconciliationWorkspace:Reconciliation},
     './ExpenseIssues':{ExpenseIssues:()=>null},
@@ -63,7 +63,7 @@ test('Each destination gets its own immediate shell without waiting for financia
   assert.equal(ui.calls.length,count,'non-report pages do not request financial data');
 });
 
-test('Progress and Periods render their destination workspace before server navigation finishes',()=>{
+test('Maintenance and Periods render their destination workspace before server navigation finishes',()=>{
   const ui=appHarness();
   assert.equal(ui.render('/progress').shell.type,ui.Progress);
   assert.equal(ui.render('/periods').shell.type,ui.Periods);

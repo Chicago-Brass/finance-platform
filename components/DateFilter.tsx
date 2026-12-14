@@ -20,7 +20,7 @@ type Preserved = Record<string, string | undefined>;
  * Native GET fields reset pagination while keeping the date range in the URL.
  * `preserve` carries other active filters through date changes; `children` adds filters to the bar.
  */
-export function DateFilter({ from, to, asOfOnly = false, preserve = {}, search, children, onRangeChange }: { from?: string; to: string; asOfOnly?: boolean; preserve?: Preserved; search?: ReactNode; children?: ReactNode; onRangeChange?: (range: { from?: string; to: string }) => void }) {
+export function DateFilter({ from, to, asOfOnly = false, preserve = {}, search, children, onRangeChange }: { from?: string; to: string; asOfOnly?: boolean; preserve?: Preserved; search?: ReactNode; children?: ReactNode; onRangeChange?: (range: { from?: string; to: string }) => void | boolean }) {
   return (
     <FilterBar className="ledger-date-filters no-print" label={asOfOnly ? "Trial Balance date filters" : "General Ledger date filters"}>
       {search}
@@ -32,19 +32,23 @@ export function DateFilter({ from, to, asOfOnly = false, preserve = {}, search, 
   );
 }
 
-function LedgerDatePicker({ from, to, asOfOnly, preserve = {}, onRangeChange }: Pick<ComponentProps<typeof DateFilter>, "from" | "to" | "asOfOnly" | "preserve" | "onRangeChange">) {
+export function LedgerDatePicker({ from, to, asOfOnly, preserve = {}, onRangeChange, rangePresets, formLabel }: Pick<ComponentProps<typeof DateFilter>, "from" | "to" | "asOfOnly" | "preserve" | "onRangeChange"> & {
+  rangePresets?: ReturnType<typeof ledgerDatePresets>;
+  formLabel?: string;
+}) {
   const today = todayChicago();
   const [draftFrom, setDraftFrom] = useState(from ?? ""), [draftTo, setDraftTo] = useState(to);
   return (
       <DismissibleMenu className="period-picker">
         <summary className="period-picker-trigger"><CalendarMark /><span>{asOfOnly || !from ? formatDate(to) : `${formatDate(from)} - ${formatDate(to)}`}</span><span aria-hidden="true">▾</span></summary>
         <div className={`period-picker-panel${asOfOnly ? "" : " ledger-range-panel"}`}>
-          <ReportForm aria-label={asOfOnly ? "Custom Trial Balance date" : "Custom General Ledger dates"} onSubmit={event => {
+          <ReportForm aria-label={formLabel ?? (asOfOnly ? "Custom Trial Balance date" : "Custom General Ledger dates")} onSubmit={event => {
+            if (onRangeChange) {
+              event.preventDefault();
+              const fields = new FormData(event.currentTarget);
+              if (onRangeChange({ from: asOfOnly ? undefined : String(fields.get("from")), to: String(fields.get("to")) }) === false) return;
+            }
             event.currentTarget.closest("details")?.removeAttribute("open");
-            if (!onRangeChange) return;
-            event.preventDefault();
-            const fields = new FormData(event.currentTarget);
-            onRangeChange({ from: asOfOnly ? undefined : String(fields.get("from")), to: String(fields.get("to")) });
           }}>
             <div className={asOfOnly ? "ledger-asof-field" : "ledger-date-fields"}>
               {!asOfOnly && <InputField label="Start date" id="ledger-from" type="date" name="from" value={draftFrom} onChange={event => setDraftFrom(event.target.value)} required />}
@@ -54,7 +58,7 @@ function LedgerDatePicker({ from, to, asOfOnly, preserve = {}, onRangeChange }: 
             <div className="date-presets date-fill-presets" role="group" aria-label={asOfOnly ? "Quick as-of dates" : "Quick ledger periods"}>
               {asOfOnly ? balanceDatePresets(today).map(preset => (
                 <button key={preset.label} type="button" className="preset-link" aria-pressed={draftTo === preset.asOf} onClick={() => setDraftTo(preset.asOf)}>{preset.label}</button>
-              )) : ledgerDatePresets(today).map(preset => (
+              )) : (rangePresets ?? ledgerDatePresets(today)).map(preset => (
                 <button key={preset.label} type="button" className="preset-link" aria-pressed={draftFrom === preset.from && draftTo === preset.to} onClick={() => { setDraftFrom(preset.from); setDraftTo(preset.to); }}>{preset.label}</button>
               ))}
             </div>

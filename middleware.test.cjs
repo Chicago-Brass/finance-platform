@@ -139,7 +139,7 @@ test("report API failures return sanitized JSON instead of page redirects", asyn
 });
 
 test("authorized report and progress API requests continue through middleware", async () => {
-  for (const path of ["/api/reports/data", "/api/progress"]) {
+  for (const path of ["/api/reports/data", "/api/progress", "/api/maintenance"]) {
     const run = setup(path);
     run.user.resolve({ data: { user: { id: "user" } } });
     run.role.resolve({ data: "admin", error: null });
