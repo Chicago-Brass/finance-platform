@@ -69,7 +69,8 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, async re
     const db = database();
     const enabled = await enabledRuleCodes(db);
     return testLedgerSync(client, options, createCategoryEvaluator(client, readCustomerBalance(db), readLoanOpening(db), readProductHistory(db),
-      enabled.has("STK-07") ? inventoryPaymentOwner(db) : undefined));
+      enabled.has("STK-07") ? inventoryPaymentOwner(db) : undefined),
+      new DatabaseLedgerStore(db, environment.airtableToken, fetch, client.deadline, false));
   }, codes => resolveDisplayRules(database(),codes), source => enqueueSourceReposts(database(), source));
   if (authorized) {
     const requestedKey = monitoredKey ?? (typeof input?.runKey === "string" && /^[A-Za-z0-9:,_-]{1,250}$/.test(input.runKey) ? input.runKey : null);

@@ -349,6 +349,10 @@ export async function runLedgerSync(runKey: string, requested: RunState, deps: D
           log("Skipped manual journal with pending amount review", { recordId });
         } else if (category.tableId === INVOICE_LINES && state.settlementLinesNeedingAmountReview?.includes(recordId)) {
           log("Skipped invoice line with pending settlement amount review", { recordId });
+        } else if (!state.repostId && (category.code === "INV-12" || category.code === "INV-15") &&
+          (await ledger.findCategory(category.tableId, recordId, "MAN-01")).length) {
+          state.stats.zero++;
+          log("Skipped customer invoice already booked by a manual journal", { category: category.code, recordId });
         } else if (amountWatch && !state.repostId && source.value(amountWatch.flag)) {
           const message = "An amount adjustment is pending. Review it before posting another journal for this source.";
           if (!scheduled) throw new Error(message);

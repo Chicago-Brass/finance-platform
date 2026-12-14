@@ -21,7 +21,8 @@ export interface TestRecord {
   amount: string;
 }
 
-export async function testLedgerSync(client: AirtableClient, options: TestOptions, evaluate = createCategoryEvaluator(client)) {
+export async function testLedgerSync(client: AirtableClient, options: TestOptions, evaluate = createCategoryEvaluator(client),
+  postedManualJournals?: Pick<LedgerStore, "prepareSources" | "findCategory">) {
   const state = testState(options.cursor, options.categoryCodes, options.source, options.dateRange, options.createdFrom);
   const records: TestRecord[] = [];
   const emitted=new Set<string>();
@@ -33,9 +34,14 @@ export async function testLedgerSync(client: AirtableClient, options: TestOption
     async release() {},
   };
   const ledger: LedgerStore = {
-    async prepareSources() {},
+    async prepareSources(table, ids) {
+      if (table === paymentSentFields.TABLES.invoices) await postedManualJournals?.prepareSources(table, ids);
+    },
     async hasReversals() { return false; },
-    async findCategory() { return []; },
+    async findCategory(table, id, code) {
+      return table === paymentSentFields.TABLES.invoices && code === "MAN-01"
+        ? await postedManualJournals?.findCategory(table, id, code) ?? [] : [];
+    },
     syncLinks: noWrites,
     post: noWrites,
   };

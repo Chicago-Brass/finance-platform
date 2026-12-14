@@ -32,6 +32,20 @@ test('test mode returns source/rule/account/amount rows, preserves signs, maps N
  const resumed=await testLedgerSync(f.client,result.requestForResume,f.evaluate);
  assert.equal(resumed.done,true);assert.equal(resumed.records[0].recordId,B);assert.equal(resumed.requestForResume,null);assert.equal(f.writes,0);
 });
+test('the invoice preview skips a source already booked by a manual journal',async()=>{
+ const f=fixture(), prepared=[];
+ f.client.queryIds=async()=>({ids:[A],offset:null});
+ const result=await testLedgerSync(f.client,{categoryCodes:['INV-15'],maxRecords:10,source:{tableId:T.invoices,recordId:A}},
+  async()=>{throw Error('A manually booked invoice must not be evaluated again');},{
+   async prepareSources(table,ids){prepared.push([table,ids]);},
+   async findCategory(table,id,rule){
+    assert.deepEqual([table,id,rule],[T.invoices,A,'MAN-01']);
+    return [{rule,key:'',datetime:'2026-12-01T00:00:00Z',id:'existing-manual-journal'}];
+   },
+  });
+ assert.deepEqual(prepared,[[T.invoices,[A]]]);
+ assert.deepEqual([result.records.length,result.errors.length,result.stats.zero,result.databaseWrites,result.airtableWrites],[0,0,1,0,0]);
+});
 test('test cursors cannot select a different scope, disable dry-run or inject invalid IDs',async()=>{
  const f=fixture();const first=await testLedgerSync(f.client,{categoryCodes:['PAY-09'],maxRecords:1},f.evaluate);
  for(const cursor of [{...first.requestForResume.cursor,dryRun:false},{...first.requestForResume.cursor,recordIds:['bad']},{...first.requestForResume.cursor,categoryIndex:-1}]){

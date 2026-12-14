@@ -19,5 +19,7 @@ starts when the updated daily worker is deployed, and calls the worker cannot re
 An administrator can resolve an error with a note or reopen it. The change affects the monitoring
 queue only. The recorded outcome is preserved, and a newer failed occurrence reopens the item.
 Resolution events keep the actor, note and timestamp independently of posting.
+A completed sync with failures shows Resolved once its recorded failures are all resolved.
+Its historical failure count and attempt history remain available.
 
 Release order: apply the monitoring migration, deploy the daily worker, then release the web app.

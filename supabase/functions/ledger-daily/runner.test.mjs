@@ -32,6 +32,17 @@ test('loan repayment discovery requires a nonempty linked loan',()=>{
  assert.match(rule.related.filter(deps.client), /LEN\(\{fldSLnSA4FTOm6spx\}&""\)>0/);
 });
 
+test('a posted manual journal owns the customer invoice instead of automatic billing',async()=>{
+ const tableId=invoiceWorkerFields.TABLES.invoices,recordId='rec00000000009932';
+ for(const code of ['INV-12','INV-15']){
+  const t=setup({records:[recordId]});
+  t.metadata.set(recordId,[{rule:'MAN-01',key:'',datetime:'2026-11-01T00:00:00Z',id:'manual-journal'}]);
+  t.deps.evaluate=async()=>{throw Error('The manually booked invoice must not be evaluated again');};
+  const result=await runLedgerSync('manual-invoice-ownership',initialState([code],false,{tableId,recordId}),t.deps);
+  assert.deepEqual([result.stats.zero,result.stats.errors,t.calls.posts,t.calls.updates.length],[1,0,0,0]);
+ }
+});
+
 test('a credit-only receipt does not replay a nonexistent AR leg',async()=>{
  const id='rec00000000009931',t=setup({records:[id]});
  t.metadata.set(id,[{rule:'PAY-03',key:'',datetime:'2026-11-01T00:00:00Z',id:'credit-journal'}]);

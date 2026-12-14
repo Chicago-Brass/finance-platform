@@ -110,7 +110,9 @@ export class DatabaseLedgerStore implements LedgerStore {
     const rows = await service(this.sql, tx => tx<(LedgerReference & { source_record_id: string; reversed: boolean })[]>`
       select o.rule_code as rule, o.source_entry_key as key, to_char(o.posted_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as datetime, o.id::text, o.source_record_id,
         exists(select 1 from ledger_private.ledger_source_cancellations c where c.source_table=o.source_table and c.source_record_id=o.source_record_id) as reversed
-      from public.journal_entries o where o.source_system='airtable' and o.source_table=${tableId}
+      from public.journal_entries o where o.source_table=${tableId}
+        and (o.source_system='airtable' or
+          (o.source_system='manual' and o.source_table='tbldQXuqNEp8G5pfs' and o.rule_code='MAN-01'))
         and o.source_record_id=any(${recordIds}::text[]) and o.status='posted' and o.reverses_entry_id is null`);
     for (const row of rows) {
       const source = this.sources.get(`${tableId}/${row.source_record_id}`)!;
