@@ -141,8 +141,8 @@ export async function holdForReview(
   if (input.kind === "posting" && affected.some(row => JSON.stringify(rules(row.payload)) !== JSON.stringify(scope)))
     throw new PostingError("An overlapping set of rules is awaiting review. Resolve that request first.", "23505");
   const [period] =
-    await tx`select status from public.accounting_periods where period_month=${input.date.slice(0, 7) + "-01"}::date`;
-  if (period?.status === "open" && !affected.length) return null;
+    await tx`select ledger_private.period_accepts_posting(${input.date}::date) as open`;
+  if (period?.open && !affected.length) return null;
   for (const prior of affected) {
     await tx`update public.ledger_posting_requests set status='superseded',updated_at=now() where id=${prior.id}`;
     await rejectPendingJournals(tx, prior.id);

@@ -26,13 +26,17 @@ export async function middleware(request: NextRequest) {
 
   const path = request.nextUrl.pathname;
   const isPublic = path === "/auth/signout" || PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
-  const isReportApi = path.startsWith("/api/reports/") || path.startsWith("/api/periods") || path === "/api/progress" || path === "/api/maintenance" || path === "/api/ledger-update";
+  const maintenanceApi = path === "/api/progress" || path === "/api/maintenance" || path.startsWith("/api/maintenance/")
+    || (path === "/api/reports/sidebar" && ["rule", "attempts"].includes(request.nextUrl.searchParams.get("kind") ?? ""));
+  const needsMaintenance = path === "/progress" || maintenanceApi;
+  const isReportApi = maintenanceApi || path.startsWith("/api/reports/") || path.startsWith("/api/periods") || path === "/api/ledger-update";
 
   // Protected routes require both live session validation and the current allowlist role.
   // Run them together; getSession() alone must never authorize a request.
-  const [{ data: { user } }, access] = await Promise.all([
+  const [{ data: { user } }, access, maintenance] = await Promise.all([
     supabase.auth.getUser(),
     isPublic ? Promise.resolve(null) : supabase.rpc("current_app_role"),
+    needsMaintenance ? supabase.rpc("can_view_maintenance") : Promise.resolve(null),
   ]);
 
   if (!user) {
@@ -47,7 +51,7 @@ export async function middleware(request: NextRequest) {
   if (isPublic) return response;
 
   // Signed in with Microsoft/email is not enough: the user must be on the allowlist.
-  if (access?.error || !access?.data) {
+  if (access?.error || !access?.data || (needsMaintenance && (maintenance?.error || maintenance?.data !== true))) {
     if (isReportApi) return NextResponse.json({ error: "You do not have access to reports." }, { status: 403 });
     const denied = request.nextUrl.clone();
     denied.pathname = "/not-authorized";

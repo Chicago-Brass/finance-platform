@@ -1,4 +1,4 @@
-import { reportUser } from "@/lib/reports/report-session";
+import { ledgerRead, reportUser } from "@/lib/reports/report-session";
 import { DismissibleMenu } from "@/components/DismissibleMenu";
 import { NavLinks } from "@/components/NavLinks";
 import { ReportContent, ReportNavigationProvider, SyncLedgerButton } from "@/components/ReportNavigation";
@@ -17,7 +17,11 @@ export default async function ReportsLayout({ children }: { children: React.Reac
   const user = await reportUser().catch(() => null);
   const maintenance = expenseMaintenanceEnabled();
   const path = (await headers()).get("x-finance-request");
-  const initial = user && path ? initialReportReads(path, maintenance) : [];
+  const canViewMaintenance = !!user && await ledgerRead(async client => {
+    const { data } = await client.rpc("can_view_maintenance");
+    return data === true;
+  }).catch(() => false);
+  const initial = user && path && (canViewMaintenance || !path.startsWith("/progress")) ? initialReportReads(path, maintenance) : [];
   const initials = user?.email?.split("@")[0].split(/[._-]/).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "CB";
 
   return (
@@ -29,7 +33,7 @@ export default async function ReportsLayout({ children }: { children: React.Reac
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="brand-logo" src="/images/chicago-brass-white.png" width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Chicago Brass Architectural Hardware" />
           </div>
-          <NavLinks maintenance={maintenance} />
+          <NavLinks maintenance={maintenance} canViewMaintenance={canViewMaintenance} />
           <div className="ledger-actions">
             {user && process.env.LEDGER_WEBHOOK_SECRET && new URL(supabaseConfig().url).hostname === "inzobaubbikyiekcfarj.supabase.co" && <SyncLedgerButton />}
           </div>
@@ -43,7 +47,7 @@ export default async function ReportsLayout({ children }: { children: React.Reac
           </DismissibleMenu>
         </div>
       </header>
-      <ReportContent><ReportApplication maintenance={maintenance}>{children}</ReportApplication></ReportContent>
+      <ReportContent><ReportApplication maintenance={maintenance} canViewMaintenance={canViewMaintenance}>{children}</ReportApplication></ReportContent>
     </div></ReportNavigationProvider></ReportDataProvider>
   );
 }

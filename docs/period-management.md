@@ -88,3 +88,11 @@ All source writebacks were verified, and report builders/date windows/branch rea
 to stored lines. Missing periods were not opened to force samples; a category with only
 missing-period candidates remains a coverage gap. No real accounting period state was
 changed for the test. Historical checks are separate from this current deployment evidence.
+
+### Automatic month close
+
+Production keeps an ordinary accounting month open through the fifth calendar day of the
+following month in America/Chicago. At midnight on day six, ordinary postings dated in that
+month require For Review approval. The hourly production close job records the closure and
+snapshot in History, and opens each new accounting month. Pending requests remain available.
+A manager's explicit reopening after the deadline is honored until the month is closed again.

@@ -187,8 +187,8 @@ export async function reviewRequest(
         if (destination === lookup.accounting_date.slice(0, 7) + "-01")
           throw new PostingError("Choose a date in a different open month.");
         await lockPeriod(tx, postingDate);
-        const [period] = await tx`select status from public.accounting_periods where period_month=${destination}::date`;
-        if (period?.status !== "open")
+        const [period] = await tx`select ledger_private.period_accepts_posting(${postingDate}::date) as open`;
+        if (!period?.open)
           throw new PostingError("The destination month must be open.", "23505");
       }
       const entryDate = postingDate ?? lookup.accounting_date;

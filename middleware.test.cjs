@@ -9,7 +9,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-function setup(pathname = "/income-statement?year=2026") {
+function setup(pathname = "/income-statement?year=2026", canViewMaintenance = true) {
   const user = deferred();
   const role = deferred();
   const calls = [];
@@ -35,7 +35,7 @@ function setup(pathname = "/income-statement?year=2026") {
         cookieAdapter = cookies;
         return {
           auth: { getUser: () => { calls.push("user"); return user.promise; } },
-          rpc: (name) => { calls.push(name); return role.promise; },
+          rpc: (name) => { calls.push(name); return name === "can_view_maintenance" ? Promise.resolve({ data: canViewMaintenance }) : role.promise; },
         };
       },
     },
@@ -155,6 +155,17 @@ test("progress API requires sign-in and allowlist membership without returning H
     const response = await run.result;
     assert.equal(response.type, "json");
     assert.equal(response.status, status);
+  }
+});
+
+test("Maintenance is restricted independently of the general report role", async () => {
+  for (const path of ["/progress", "/progress?tab=issues", "/api/maintenance", "/api/maintenance/issues", "/api/progress", "/api/reports/sidebar?kind=attempts"]) {
+    const denied = setup(path, false);
+    denied.user.resolve({ data: { user: { id: "user" } } });
+    denied.role.resolve({ data: "admin", error: null });
+    const response = await denied.result;
+    if (path.startsWith("/api/")) assert.equal(response.status, 403);
+    else assert.equal(response.url.pathname, "/not-authorized");
   }
 });
 

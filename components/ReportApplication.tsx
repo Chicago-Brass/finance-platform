@@ -21,7 +21,7 @@ type LedgerData = Awaited<ReturnType<typeof getGeneralLedger>>;
 const TITLES = { income: "Income Statement", balance: "Balance Sheet", trial: "Trial Balance", ledger: "General Ledger", rules: "T-Chart" };
 
 /** The destination shell renders from the URL; financial data arrives afterward through JSON. */
-export function ReportApplication({ children, maintenance = false }: { children: ReactNode; maintenance?: boolean }) {
+export function ReportApplication({ children, maintenance = false, canViewMaintenance = true }: { children: ReactNode; maintenance?: boolean; canViewMaintenance?: boolean }) {
   const pathname = useReportPath(), params = useSearchParams();
   useEffect(() => {
     const title = pathname === "/reconciliation" ? "Reconciliation" : pathname === "/periods" ? "Periods"
@@ -29,6 +29,7 @@ export function ReportApplication({ children, maintenance = false }: { children:
     if (title) document.title = `${title} - Chicago Brass Finance`;
   }, [pathname]);
   if (pathname === "/reconciliation") return <ReconciliationWorkspace />;
+  if (pathname === "/progress" && !canViewMaintenance) return <p role="alert">You do not have access to Maintenance.</p>;
   if (pathname === "/progress") return maintenance && params.get("tab") === "issues"
     ? <ExpenseIssues /> : <MaintenanceMonitoring />;
   if (pathname === "/periods") return <PeriodManagement />;
