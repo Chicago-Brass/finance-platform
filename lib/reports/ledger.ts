@@ -1,6 +1,6 @@
 import type { AccountBalance } from "./report-utils";
 import type { JournalPartyDetails } from "./journal-entry";
-import { NO_BRANCH } from "./branch";
+import { NO_BRANCH, OVERHEAD_BRANCHES } from "./branch";
 import { ledgerRead } from "./report-session";
 
 /**
@@ -58,6 +58,7 @@ export async function countPostedEntries(asOf: string, from: string | null, bran
   return ledgerRead(async supabase => {
     let q = supabase.from("journal_entries").select(branch ? "id,journal_lines!inner(branch)" : "id", { count: "exact", head: true }).eq("status", "posted").lte("entry_date", asOf);
     if (branch === NO_BRANCH) q = q.is("journal_lines.branch", null);
+    else if (branch === "Overhead") q = q.in("journal_lines.branch", OVERHEAD_BRANCHES);
     else if (branch) q = q.eq("journal_lines.branch", branch);
     if (from) q = q.gte("entry_date", from);
     const { count, error } = await q;
@@ -85,6 +86,7 @@ export async function getSalesTaxPaymentLines(from: string, to: string, branch?:
         .eq("journal_entries.status", "posted")
         .gte("journal_entries.entry_date", from).lte("journal_entries.entry_date", to);
       if (branch === NO_BRANCH) query = query.is("branch", null);
+      else if (branch === "Overhead") query = query.in("branch", OVERHEAD_BRANCHES);
       else if (branch) query = query.eq("branch", branch);
       const { data, error } = await query.order("id").range(offset, offset + pageSize - 1)
         .overrideTypes<SalesTaxPaymentLine[], { merge: false }>();

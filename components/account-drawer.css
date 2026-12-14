@@ -17,13 +17,13 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
   font-variant-numeric: tabular-nums; animation: drill-slide 200ms ease-out;
 }
 .drill-drawer.journal-drawer { --drawer-default-width: 768px; }
-.drill-drawer.account-drawer { --drill-filter-height: 66px; --drawer-default-width: max(768px, 75vw); overflow: hidden; }
+.drill-drawer.account-drawer { --drawer-default-width: max(768px, 75vw); overflow: hidden; }
 @media (min-width: 761px) {
   .drill-drawer { --drawer-width: min(var(--sidebar-width, var(--drawer-default-width)), 100vw); }
   /* Keep the fixed resize target aligned with the viewport even as the drawer opens. */
   .drill-drawer:has(> .sidebar-resize-handle) { animation-name: drill-fade; }
 }
-.drill-activity-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.drill-activity-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
 .drill-activity-scroll::-webkit-scrollbar { display: none; }
 @keyframes drill-slide { from { transform: translateX(32px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 @keyframes drill-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -80,7 +80,7 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 .drill-status strong { color: var(--navy); }
 .drill-link-button { border: 0; padding: 0; background: transparent; color: var(--steel); font: inherit; font-size: 12px; cursor: pointer; }
 
-.drill-lines { border-top: 1px solid var(--rule); }
+.drill-lines { overflow-x: auto; overscroll-behavior-x: contain; border-top: 1px solid var(--rule); }
 .drill-table { min-width: 960px; table-layout: fixed; }
 /* Fixed widths keep account information in the same position across rows. */
 .drill-table .drill-col-entry { width: 72px; }
@@ -112,17 +112,8 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 
 .drill-drawer { scrollbar-width: none; overscroll-behavior: none; }
 .drill-drawer::-webkit-scrollbar { display: none; width: 0; height: 0; }
-.drill-activity-scroll:focus-visible, .drill-analytics:focus-visible { outline: 2px solid var(--steel); outline-offset: -2px; }
+.drill-activity-scroll:focus-visible, .drill-lines:focus-visible, .drill-analytics:focus-visible { outline: 2px solid var(--steel); outline-offset: -2px; }
 @media (max-width:640px) {
   .drill-analytics { min-height: 154px; }
   .drill-summary-loading { min-height: 136px; }
-}
-
-.filter-control-bar.drill-filters { position: sticky; top: 0; left: 0; z-index: 4; box-sizing: border-box; block-size: var(--drill-filter-height); display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; margin: 0; padding: 8px 20px; border-width: 0 0 1px; border-radius: 0; }
-.filter-control-bar.drill-filters .filter-search-field { min-width: 0; max-width: none; }
-.filter-control-bar.drill-filters .drill-filter-field { min-width: 0; width: auto; }
-.filter-control-bar.drill-filters .searchable-select-field input { min-width: 0; }
-@media (max-width: 520px) {
-  .drill-drawer.account-drawer { --drill-filter-height: 123px; }
-  .filter-control-bar.drill-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 16px; }
 }

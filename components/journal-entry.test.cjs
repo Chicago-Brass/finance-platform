@@ -25,22 +25,29 @@ const entry={id:'journal-id',entry_number:42,entry_date:'2026-01-09',source_date
 test('Journal entry displays every split line, cents totals and organized source/posting details',()=>{
   const {JournalEntryDetails}=loader()('JournalEntryDrawer.tsx');
   const html=renderToStaticMarkup(React.createElement(JournalEntryDetails,{entry,selectedLineId:'2'}));
-  const overview=html.indexOf('aria-label="Entry overview"');
+  const overview=html.indexOf('aria-label="General information"');
   const lines=html.indexOf('aria-label="Journal lines"');
-  const source=html.indexOf('aria-label="Source and notes"');
-  const audit=html.indexOf('<summary>Audit details</summary>');
-  assert.ok(overview >= 0 && overview < lines && lines < source && source < audit);
+  const source=html.indexOf('aria-label="Parties and source"');
+  const metadata=html.indexOf('aria-label="Posting metadata"');
+  const audit=html.indexOf('<summary>Technical identifiers</summary>');
+  assert.ok(overview >= 0 && overview < source && source < lines && lines < metadata && metadata < audit);
   for(const value of ['112.100','232.100','007.003','source-id','PAY-16','Jan 9, 2026'])assert.ok(html.includes(value),value);
-  assert.match(html.slice(overview, lines), /Accounting date[\s\S]*Posted[\s\S]*PAY-16/);
-  assert.match(html.slice(source, audit), /Payment P-42[\s\S]*Example Client[\s\S]*Example Vendor[\s\S]*REF-42[\s\S]*Service provider/);
-  assert.match(html.slice(audit), /Source system[\s\S]*Source table[\s\S]*Source record ID[\s\S]*Created[\s\S]*Posted[\s\S]*Journal ID/);
+  assert.match(html.slice(overview, source), /Accounting date[\s\S]*Source date[\s\S]*Loan payment[\s\S]*REF-42[\s\S]*Full &lt;entry&gt; notes/);
+  assert.doesNotMatch(html.slice(overview, source), /<dt>Status<\/dt>/);
+  const pending = renderToStaticMarkup(React.createElement(JournalEntryDetails, {entry: {...entry, status: "pending"}}));
+  assert.match(pending, /<dt>Status<\/dt>[\s\S]*Pending review/);
+  assert.match(html.slice(source, lines), /Example Client[\s\S]*Example Vendor[\s\S]*Service provider[\s\S]*Payment P-42/);
+  assert.match(html.slice(metadata, audit), /Posted[\s\S]*Posted by<\/dt><dd>Ledger/);
+  assert.doesNotMatch(html.slice(metadata, audit), /Airtable|PAY-16|Created/);
+  assert.match(html.slice(audit), /Journal ID[\s\S]*Source table[\s\S]*Source record ID[\s\S]*Airtable[\s\S]*PAY-16[\s\S]*Created/);
   assert.doesNotMatch(html, /legacy-record-id|Matching records|Search records|Export Current View/);
-  for(const value of ['Payment P-42','Chicago','No branch','Principal allocation']) assert.ok(html.includes(value),value);
+  for(const value of ['Payment P-42','Chicago','Unassigned','Principal allocation']) assert.ok(html.includes(value),value);
   assert.match(html,/>3 lines</); assert.match(html,/aria-selected="true"/);
   for(const label of ['Account','Debit','Credit','Branch']) assert.ok(html.includes(`>${label}</th>`));
   assert.doesNotMatch(html,/journal-line-number|Selected line|Open line source|Debits equal credits/);
   assert.match(html,/aria-label="Open source for 232\.100"/);
   assert.equal((html.match(/href="https:\/\/airtable.com\/source"/g)||[]).length,1);
+  assert.match(html, /<dt>Source record<\/dt><dd>Payment P-42<\/dd>[\s\S]*<dt>Source link<\/dt>[\s\S]*journal-source-action" href="https:\/\/airtable.com\/source" target="_blank" rel="noopener noreferrer">Open in Airtable/);
   assert.doesNotMatch(html,/invoice-id|po-id|vendor-id|airtable-id|>Vendor<\/th>|>Invoice<\/th>|>Airtable record<\/th>/);
   const table=html.match(/<table[\s\S]*?<\/table>/)[0];
   assert.match(table, /class="sidebar-table journal-lines"/);
@@ -50,6 +57,40 @@ test('Journal entry displays every split line, cents totals and organized source
   assert.match(html,/Full &lt;entry&gt; notes/); assert.doesNotMatch(html,/href="javascript:/);
   const unbalanced=renderToStaticMarkup(React.createElement(JournalEntryDetails,{entry:{...entry,lines:entry.lines.slice(0,2)}}));
   assert.match(unbalanced,/Debit and credit totals differ by \$300\.00/);
+});
+
+test('Journal entry shows the primary source fields when their values are empty', () => {
+  const {JournalEntryDetails}=loader()('JournalEntryDrawer.tsx');
+  const updated={...entry,client_names:[],vendor_names:null,source_record_name:' ',audit_link:null};
+  const html=renderToStaticMarkup(React.createElement(JournalEntryDetails,{entry:updated}));
+  assert.match(html, /<dt>Client<\/dt><dd>-<\/dd>/);
+  assert.match(html, /<dt>Vendor<\/dt><dd>-<\/dd>/);
+  assert.match(html, /<dt>Source record<\/dt><dd>-<\/dd>/);
+  assert.doesNotMatch(html, /journal-source-action/);
+});
+
+test('Journal entry preserves long source and party names while skipping a repeated description', () => {
+  const {JournalEntryDetails}=loader()('JournalEntryDrawer.tsx');
+  const sourceName='Long source record '.repeat(24).trim();
+  const clientNames=Array.from({length:18}, (_, i) => `Example client ${i+1}`);
+  const updated={...entry, source_record_name:sourceName, client_names:clientNames,
+    source_date:entry.entry_date, description:` ${entry.transaction_type} - ${sourceName} `};
+  const html=renderToStaticMarkup(React.createElement(JournalEntryDetails,{entry:updated}));
+  assert.ok(html.includes(sourceName));
+  assert.ok(html.includes(clientNames.join(', ')));
+  assert.doesNotMatch(html, /<dt>Description<\/dt>|<dt>Source date<\/dt>/);
+});
+
+test('Journal entry links verified invoice identifiers once and keeps the system posting account under technical identifiers', () => {
+  const {JournalEntryDetails}=loader()('JournalEntryDrawer.tsx');
+  const invoiceId='recA1234567890123';
+  const updated={...entry,posted_by:'postgres',lines:entry.lines.map(line=>({...line,invoice_ref:[invoiceId,'invalid-record-id']}))};
+  const html=renderToStaticMarkup(React.createElement(JournalEntryDetails,{entry:updated}));
+  assert.equal((html.match(/View invoice/g)||[]).length,1);
+  assert.match(html,new RegExp('https://airtable.com/[^"]+/'+invoiceId));
+  assert.doesNotMatch(html,/invalid-record-id/);
+  assert.doesNotMatch(html,/<dt>Posted by<\/dt>/);
+  assert.match(html,/<summary>Technical identifiers<\/summary>[\s\S]*Posting account<\/dt><dd>postgres<\/dd>/);
 });
 
 function find(node,predicate){
@@ -90,13 +131,13 @@ test('Journal drawer header renders immediately; loading and error states do not
   }
 });
 
-test('Journal drawer puts journal lines before source and audit details',()=>{
+test('Journal drawer puts source before journal lines and keeps audit metadata below',()=>{
   const {JournalEntryDrawer}=loader({'./ReportData':{useReportRefresh:()=>()=>{},useReportQuery:()=>({data:{...entry,canReverse:true},pending:false,error:false,retry(){}})}})('JournalEntryDrawer.tsx');
   const html=renderToStaticMarkup(React.createElement(JournalEntryDrawer,{entryNumber:42,onClose(){}}));
   const header=html.match(/<header[\s\S]*?<\/header>/)[0];
   assert.match(header,/Journal entry 000042[\s\S]*Close journal entry/);
   assert.doesNotMatch(header,/Reverse entry|Open source/);
-  assert.match(html,/Journal lines[\s\S]*Open source record[\s\S]*Audit details[\s\S]*journal-reverse-action/);
+  assert.match(html,/General information[\s\S]*Open in Airtable[\s\S]*Journal lines[\s\S]*Technical identifiers[\s\S]*journal-reverse-action/);
   assert.doesNotMatch(html,/Export journal|Export Current View/);
 });
 

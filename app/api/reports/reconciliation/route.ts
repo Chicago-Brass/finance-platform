@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   }
   if (view === "log") {
     if (!code || !id) return response({ error: "Select a completed statement." }, 400);
-    const result = await client.from("bank_reconciliations").select(summaryFields + ",cleared")
+    const result = await client.from("bank_reconciliations").select(summaryFields + ",cleared,outstanding")
       .eq("id", id).eq("account_code", code).not("finished_at", "is", null).maybeSingle();
     if (result.error) return response({ error: "The completed statement could not be loaded." }, 503);
     return result.data ? response({ session: result.data }) : response({ error: "Completed statement not found." }, 404);
@@ -91,6 +91,7 @@ export async function POST(request: Request) {
     p_opening: body.opening, p_ending: body.ending,
   } : { p_action: body.action, p_id: body.id, p_line: typeof body.line === "string" ? body.line : null, p_confirmed: body.confirmed === true });
   if (error) {
+    if (error.code === "42501") return response({ error: "Finance access is required to reconcile an account." }, 403);
     if (error.code === "23505" && error.message.includes("bank_reconciliations_single_draft")) {
       return response({ error: "A reconciliation is already in progress. Resume or cancel it before starting another." }, 409);
     }

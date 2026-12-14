@@ -20,7 +20,7 @@ type Preserved = Record<string, string | undefined>;
  * Native GET fields reset pagination while keeping the date range in the URL.
  * `preserve` carries other active filters through date changes; `children` adds filters to the bar.
  */
-export function DateFilter({ from, to, asOfOnly = false, note, preserve = {}, search, children, onRangeChange }: { from?: string; to: string; asOfOnly?: boolean; note?: string; preserve?: Preserved; search?: ReactNode; children?: ReactNode; onRangeChange?: (range: { from?: string; to: string }) => void }) {
+export function DateFilter({ from, to, asOfOnly = false, preserve = {}, search, children, onRangeChange }: { from?: string; to: string; asOfOnly?: boolean; preserve?: Preserved; search?: ReactNode; children?: ReactNode; onRangeChange?: (range: { from?: string; to: string }) => void }) {
   return (
     <FilterBar className="ledger-date-filters no-print" label={asOfOnly ? "Trial Balance date filters" : "General Ledger date filters"}>
       {search}
@@ -28,7 +28,6 @@ export function DateFilter({ from, to, asOfOnly = false, note, preserve = {}, se
         <LedgerDatePicker key={`${from ?? ""}:${to}`} from={from} to={to} asOfOnly={asOfOnly} preserve={preserve} onRangeChange={onRangeChange} />
       </FilterField>
       {children}
-      {note && <span className="filter-context">{note}</span>}
     </FilterBar>
   );
 }
@@ -51,7 +50,6 @@ function LedgerDatePicker({ from, to, asOfOnly, preserve = {}, onRangeChange }: 
               {!asOfOnly && <InputField label="Start date" id="ledger-from" type="date" name="from" value={draftFrom} onChange={event => setDraftFrom(event.target.value)} required />}
               <InputField label={asOfOnly ? "As of date" : "End date"} id="ledger-to" type="date" name="to" value={draftTo} onChange={event => setDraftTo(event.target.value)} required />
             </div>
-            <p className="filter-help">{asOfOnly ? "Includes all posted activity through this date." : "Includes both start and end dates."}</p>
             {Object.entries(preserve).map(([key, value]) => value && <input key={key} type="hidden" name={key} value={value} />)}
             <div className="date-presets date-fill-presets" role="group" aria-label={asOfOnly ? "Quick as-of dates" : "Quick ledger periods"}>
               {asOfOnly ? balanceDatePresets(today).map(preset => (

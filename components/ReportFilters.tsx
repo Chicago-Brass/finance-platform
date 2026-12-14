@@ -28,7 +28,6 @@ function CustomPeriod({ options }: { options: IncomeStatementOptions }) {
     <div className="period-months"><SearchableSelect label="Start month" name="from" value={from} options={MONTHS} onChange={value => { setFrom(value); setError(""); }} /><SearchableSelect label="End month" name="to" value={to} options={MONTHS} onChange={value => { setTo(value); setError(""); }} /></div>
     <input type="hidden" name="grain" value={options.grain} /><input type="hidden" name="layout" value={options.summary ? "summary" : "detail"} />
     {options.branch && <input type="hidden" name="branch" value={options.branch} />}
-    <p className="filter-help">Includes the full selected months, across years.</p>
     <div className="date-presets date-fill-presets" role="group" aria-label="Quick reporting periods">
       {incomeDatePresets().map(preset => <button key={preset.label} type="button" className="preset-link"
         aria-pressed={Number(year) === preset.year && Number(toYear) === preset.year && Number(from) === preset.from && Number(to) === preset.to}

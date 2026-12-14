@@ -293,7 +293,7 @@ test('Account sidebar preserves whole-period context, fixed columns and full fil
       : specifier.startsWith('@/') ? load(path.join(root, specifier.slice(2))) : specifier.startsWith('.') ? load(path.join(__dirname, specifier)) : require(specifier), module, module.exports);
     const render = () => module.exports.AccountDrawer({ target: { code: '112.100', label: 'Bank' }, range, onClose() {}, onSelect() {} });
     const tree = render(), markup = renderToStaticMarkup(tree);
-    assert.match(markup, /Full selected period/);
+    assert.doesNotMatch(markup, /Full selected period/);
     assert.match(markup, /\$100\.00/);
     if (mode === 'balance') assert.match(markup, /\$102\.00/, 'book closing balance is not reduced to the loaded page');
     assert.match(markup, /Entry #<\/th><th[^>]*>Source record name<\/th><th[^>]*>Debit<\/th><th[^>]*>Credit<\/th><th[^>]*>Client<\/th><th[^>]*>Vendor<\/th>/);
@@ -342,7 +342,8 @@ test('Account sidebar preserves whole-period context, fixed columns and full fil
   }
   const css = fs.readFileSync(path.join(__dirname, 'account-drawer.css'), 'utf8');
   const shared = fs.readFileSync(path.join(__dirname, 'sidebar-records.css'), 'utf8');
-  assert.match(css, /\.drill-activity-scroll\s*\{[^}]*overflow:\s*auto/);
+  assert.match(css, /\.drill-activity-scroll\s*\{[^}]*overflow:\s*hidden auto/);
+  assert.match(css, /\.drill-lines\s*\{[^}]*overflow-x:\s*auto/);
   assert.match(shared, /\.sidebar-record-filter-root\s*\{[^}]*position:\s*sticky/);
   assert.match(shared, /top:\s*var\(--sidebar-filter-height,\s*0px\)/);
 });

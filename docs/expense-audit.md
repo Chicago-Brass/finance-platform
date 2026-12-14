@@ -3,6 +3,13 @@
 Updated 13 November 2026 against the live T-Chart, FIN schema and deployed category modules.
 The current review covers Expense and Invoice Entry; Payment and Other rules stay disabled.
 
+## Standalone vendor purchase rebates
+
+- EXP-37 owns eligible negative AP Non-Sales Tax invoices linked to 004.011. Use the absolute invoice amount and Invoice Date. Debit 211.100 and credit 004.011.
+- EXP-38 owns Sent negative regular bank payments that match one eligible rebate invoice in full. Use the absolute payment amount and Payment Date. Debit the linked bank and credit 211.100.
+- Both rules use the invoice branch. Keep Chicago, Milwaukee and Minneapolis. Other populated branches map to Overhead. A missing branch stays blank.
+- The ledger checks the posted rebate amount in the same branch before accepting the receipt. One active receipt can clear the rebate. PAY-10 owns early-payment discount lines and PAY-27 owns card rebates.
+
 ## Worker ownership
 
 [Expense definitions](../supabase/functions/ledger-daily/rules/expenses.ts) own discovery queries.
@@ -62,7 +69,7 @@ EXP-24, EXP-25 bad debt. Their named functions throw Not yet implemented, and di
 - Product invoices debit COGS 004.010 and credit AP. Product payments debit AP and credit the payment account.
 - Prepaid invoices use AP - Assets and Mark as Prepaid Asset?, debit 135.000 and credit AP.
   Monthly use-up debits the linked invoice expense account and credits 135.000.
-- Invoice/line branches come from Invoices.Branch; Tech Allowance uses Branch Employee.
+- AP Staff bills and payments use Invoices.Branch, then Branch Employee. Chicago, Milwaukee and Minneapolis keep their names. Other populated values map to Overhead. If both fields are blank, the branch stays blank.
   Prepay uses its linked invoice branch; depreciation remains blank. Empty/mixed attribution stays NULL.
 - Vendor/client/staff/transaction/PO/state references remain arrays. Parent invoice references are
   retained on line journals. Prepay Log and Associated Asset are the two explicitly mapped notes.
@@ -198,7 +205,7 @@ Only Prepay Log and Associated Asset supply the explicitly mapped Expense notes.
 Fixed aggregate branch attribution: if any qualifying invoice has no branch, the whole-payment
 component remains unassigned. Chicago plus a blank branch no longer becomes Chicago. Matching
 known branches retain that branch; distinct known branches remain unassigned in the writer.
-Tech Allowance still uses Branch Employee, other invoice-backed categories use Branch, and
+AP Staff uses the invoice branch first and the employee branch as fallback, other invoice-backed categories use Branch, and
 depreciation remains unassigned. No category filter or amount calculation changed.
 
 The regression failed before the fix. All 46 focused Expense, adapter and source-ownership checks

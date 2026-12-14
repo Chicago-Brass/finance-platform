@@ -61,10 +61,10 @@ test("all ledger filters combine before pagination, preserve cents and remain ca
 
 test("negative lines retain their account side in ledger reads, counts and trial balances", async () => {
   await sql.begin(async tx => {
-    const [entry] = await tx`insert into public.journal_entries(entry_date,description,rule_code)
-      values ('2032-03-01','Signed invoice filter fixture','INV-08') returning id`;
-    await tx`insert into public.journal_lines(entry_id,line_no,account_code,debit,credit) values
-      (${entry.id},1,'211.100',-25.55,0),(${entry.id},2,'131.400',0,-25.55)`;
+    const [entry] = await tx`insert into public.journal_entries(entry_date,description,rule_code,reference_number,source_record_name,client_names,vendor_names)
+      values ('2032-03-01','Signed invoice filter fixture','INV-08','REF-TEST-2555','Source document fixture',array['Synthetic customer'],array['Synthetic vendor']) returning id`;
+    await tx`insert into public.journal_lines(entry_id,line_no,account_code,debit,credit,branch) values
+      (${entry.id},1,'211.100',-25.55,0,'Corporate'),(${entry.id},2,'131.400',0,-25.55,'Operations')`;
     await tx`update public.journal_entries set status='posted' where id=${entry.id}`;
     for (const scope of [{side:'debit'},{side:'credit'},{side:'debit',query:'Signed invoice'},{side:'credit',offset:'211.100'}]) {
       const rows = await filter(tx,scope);
@@ -72,6 +72,17 @@ test("negative lines retain their account side in ledger reads, counts and trial
       assert.equal(await count(tx,scope),1);
       assert.equal(rows[0].account_number,scope.side==='debit'?'211.100':'131.400');
     }
+    for (const query of ['REF-TEST-2555', 'Source document fixture', 'Synthetic customer', 'Synthetic vendor']) {
+      const options = { query, branch: 'Overhead', min: 25.55, max: 25.55 };
+      assert.equal((await filter(tx, options)).length, 2);
+      assert.equal(await count(tx, options), 2);
+    }
+    assert.equal(await count(tx, { branch: 'Overhead', min: 0, max: 25.54 }), 0);
+    assert.equal(await count(tx, { branch: 'Chicago', min: 0 }), 0);
+    const [overhead] = await tx`select total_debit from public.get_trial_balance('2032-12-31','2032-01-01','Overhead') where account_number='211.100'`;
+    const [drawer] = await tx`select public.get_account_activity_filtered('211.100','2032-01-01','2032-12-31','Overhead') activity`;
+    assert.equal(Number(overhead.total_debit), -25.55);
+    assert.equal(drawer.activity.total, 1);
     const search = await tx`select * from public.search_ledger('2032-01-01','2032-12-31','Signed invoice',null,null,'debit',0,101)`;
     assert.equal(search.length,1);assert.equal(search[0].debit,'-25.55');
     const conformance = await tx`select line_no,side::text,matches_rule from public.v_rule_conformance where entry_id=${entry.id} order by line_no`;

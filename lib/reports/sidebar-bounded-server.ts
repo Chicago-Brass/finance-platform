@@ -1,6 +1,6 @@
 import { GET as reconciliationRead } from "@/app/api/reports/reconciliation/route";
 import { GET as periodRead } from "@/app/api/periods/route";
-import { groupReconciliationLines, type Line, type ReconciliationGroup, type Session, type Workspace } from "@/lib/reconciliation/model";
+import { groupReconciliationLines, type CompletedStatement, type Line, type ReconciliationGroup, type Workspace } from "@/lib/reconciliation/model";
 import { getJournalEntry, journalEntryNumber, type JournalLine } from "./journal-entry";
 import { cents } from "./report-utils";
 import { formatJournalNumber } from "@/lib/format";
@@ -81,16 +81,24 @@ export async function readBoundedSidebar(params: URLSearchParams): Promise<Sideb
     if (kind === "statement") {
       const statement = params.get("statement") ?? "";
       if (!uuid.test(statement)) throw new RangeError("Choose a valid statement.");
-      const { session } = await readJson<{ session: Session }>(reconciliationRead,
+      const activity = params.get("activity") ?? "reconciled";
+      if (activity !== "reconciled" && activity !== "outstanding") throw new RangeError("Choose reconciled or outstanding transactions.");
+      const { session } = await readJson<{ session: CompletedStatement }>(reconciliationRead,
         new URLSearchParams({ view: "log", account, statement }), "/api/reports/reconciliation");
-      const { cleared, ...statementSummary } = session;
-      const lines = Object.values(cleared).sort((a, b) =>
-        (b.payment_date ?? b.entry_date).localeCompare(a.payment_date ?? a.entry_date) || b.entry_number - a.entry_number || a.line_id.localeCompare(b.line_id));
-      const groups = groupReconciliationLines(lines);
+      const { cleared, outstanding, ...statementSummary } = session;
+      const toGroups = (lines: Line[]) => groupReconciliationLines([...lines].sort((a, b) =>
+        (b.payment_date ?? b.entry_date).localeCompare(a.payment_date ?? a.entry_date) || b.entry_number - a.entry_number || a.line_id.localeCompare(b.line_id)));
+      const reconciledGroups = toGroups(Object.values(cleared));
+      const outstandingGroups = toGroups(outstanding ?? []);
+      const totals = (groups: ReconciliationGroup[]) => ({
+        count: groups.length, amount: groups.reduce((sum, group) => checkCents(sum + group.amount), 0),
+      });
+      const activityCounts = { reconciled: totals(reconciledGroups), outstanding: totals(outstandingGroups) };
+      const groups = activity === "outstanding" ? outstandingGroups : reconciledGroups;
       return {
-        ...boundedSidebarPage(groups.map(group => reconciliationRecord<ReconciliationGroup>(group, group.lines, group.key, account)), params),
-        statement: { ...statementSummary, transactionCount: groups.length,
-          difference: session.opening_cents + lines.reduce((sum, line) => checkCents(sum + line.amount_cents), 0) - session.ending_cents },
+        ...boundedSidebarPage(groups.map(group => reconciliationRecord(group, group.lines, group.key, account)), params),
+        statement: { ...statementSummary, activityCounts, transactionCount: reconciledGroups.length,
+          difference: session.opening_cents + activityCounts.reconciled.amount - session.ending_cents },
       };
     }
     const line = params.get("line") ?? "";

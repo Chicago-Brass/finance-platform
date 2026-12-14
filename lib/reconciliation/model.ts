@@ -38,6 +38,8 @@ export type Workspace = {
 };
 
 export type StatementSummary = Omit<Session, "cleared">;
+export type CompletedStatement = Session & { outstanding: Line[] | null };
+export type StatementActivity = "reconciled" | "outstanding";
 export type AccountSummary = Pick<Account, "code" | "name"> & {
   ledger_cents: number;
   last_statement_end: string | null;
@@ -69,6 +71,20 @@ export function groupReconciliationLines(lines: readonly Line[]): Reconciliation
     group.amount += line.amount_cents;
   }
   return [...groups.values()];
+}
+
+export type ClearingChange = { group: ReconciliationGroup; cleared: boolean };
+
+export function applyClearingChanges(cleared: Session["cleared"], changes: ReadonlyMap<string, ClearingChange>) {
+  if (!changes.size) return cleared;
+  const result = { ...cleared };
+  for (const change of changes.values()) {
+    for (const line of change.group.lines) {
+      if (change.cleared) result[line.line_id] = line;
+      else delete result[line.line_id];
+    }
+  }
+  return result;
 }
 
 export function reconciliationGroupStatus(group: ReconciliationGroup, cleared: Session["cleared"]) {

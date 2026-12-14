@@ -31,6 +31,13 @@ discovery; unreferenced catalog records are removed and referenced history remai
 | 18 | PAY-24 | Payment | Fully | Pay the AP Asset 143.200 invoice; debit AP, credit selected account. |
 | 19 | PAY-27 | Payment | Fully | Sent Regular Payment through 231.100, linked to a Fully Paid AR Non-Product invoice account 004.011; use full Payment Amount and Payment Date once. Debit 231.100, credit 004.011. Invoice Entry rows 11/12 exclude 004.011. |
 
+## AR refund and credit branches
+
+PAY-28 and PAY-29 use the credit invoice Branch, then the linked Project Branch, then the
+linked Transaction Branch. Chicago, Milwaukee and Minneapolis keep their names. Other populated
+branches post to Overhead. If none is available, the branch stays blank. Credit applications
+still require matching branches when both the credit and the receiving invoice specify one.
+
 ## Amounts, references and reversal
 
 The explicit approved negations apply only to rows 3, 4, 8 and 11. Other functioning rows preserve

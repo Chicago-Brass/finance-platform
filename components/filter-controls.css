@@ -42,3 +42,48 @@
 .filter-control-field>.filter-input:read-only{background:var(--surface-2,#f7f8fa)}
 .filter-checkbox{display:inline-flex;align-items:flex-start;gap:8px;font-size:var(--report-text-size,13px);color:var(--ink)}
 .filter-checkbox>input{accent-color:var(--navy);width:16px;height:16px;margin:1px 0 0;flex:none}
+
+/* Filter bars share the same label treatment across pages, menus, and drawers. */
+.filter-control-bar.filter-labels-embedded {
+  min-height: 52px;
+  padding-block: 10px 8px;
+  row-gap: 13px;
+}
+
+.filter-labels-embedded .ledger-account-filters { row-gap: 13px; }
+
+:is(.filter-labels-embedded .filter-control-field, .filter-control-field.filter-labels-embedded) { gap: 0; }
+
+:is(.filter-labels-embedded .filter-control-field, .filter-control-field.filter-labels-embedded) > .filter-control-label {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  margin: 0 0 -12px 5px;
+  padding-inline: 4px;
+  transform: translateY(-50%);
+  background: linear-gradient(to bottom, var(--surface, #fff) 50%, var(--filter-label-fill, #fff) 50%);
+  font-size: 11px;
+  line-height: 12px;
+  font-weight: 400;
+}
+
+:is(.filter-labels-embedded .filter-control-field, .filter-control-field.filter-labels-embedded) > :is(.filter-search, .filter-segmented),
+.filter-labels-embedded .filter-control-field > :is(.searchable-select-field, .period-picker) > :is(input, .period-picker-trigger),
+.filter-labels-embedded .filter-control-field > input:is([type=number], [type=date], .filter-input) {
+  min-height: 36px;
+}
+
+:is(.filter-labels-embedded .filter-control-field, .filter-control-field.filter-labels-embedded):has(> .filter-segmented) {
+  --filter-label-fill: var(--surface-2, #f7f8fa);
+}
+:is(.filter-labels-embedded .filter-control-field, .filter-control-field.filter-labels-embedded) > .filter-segmented { padding-top: 6px; }
+.filter-labels-embedded .filter-control-field:has(> .filter-search input:disabled, > .searchable-select-field input:disabled) { --filter-label-fill: #f3f5f7; }
+
+.filter-labels-hidden .filter-control-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

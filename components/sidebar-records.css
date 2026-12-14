@@ -1,12 +1,12 @@
 .sidebar-record-filter-root { position: sticky; top: 0; z-index: 4; background: var(--surface); }
-.sidebar-record-filters.filter-control-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); align-items: end; gap: 8px; margin: 0; padding: 10px 20px; border-width: 0 0 1px; border-radius: 0; background: var(--surface); }
+.sidebar-record-filters.filter-control-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); align-items: end; gap: 13px 8px; margin: 0; padding: 10px 20px 8px; border-width: 0 0 1px; border-radius: 0; background: var(--surface); }
 .sidebar-record-filters .filter-search-field { min-width: 0; max-width: none; }
 .sidebar-record-filters .searchable-select { min-width: 0; }
-.sidebar-record-filters > .btn { min-height: 32px; white-space: nowrap; }
+.sidebar-record-filters > .btn { min-height: 36px; white-space: nowrap; }
 .sidebar-record-status { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 20px; color: var(--ink-2); font-size: 12px; }
 .sidebar-record-more { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 20px 20px; }
 .sidebar-record-more p { margin: 0; color: var(--ink-2); font-size: 12px; }
 .sidebar-context-label { margin: 0 0 6px; color: var(--ink-2); font-size: 11px; line-height: 14px; }
 .sidebar-record-scroll { max-height: 60vh; min-height: 0; overflow: auto; overscroll-behavior-x: contain; overscroll-behavior-y: auto; }
-.account-drawer .sidebar-table thead th, .sidebar-record-scroll .sidebar-table thead th, .reconciliation-detail .sidebar-table thead th { position: sticky; top: var(--sidebar-filter-height, 0px); z-index: 3; background: var(--surface-2); }
+.sidebar-record-scroll .sidebar-table thead th, .reconciliation-detail .sidebar-table thead th { position: sticky; top: var(--sidebar-filter-height, 0px); z-index: 3; background: var(--surface-2); }
 @media (max-width: 520px) { .sidebar-record-filters.filter-control-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 16px; } }

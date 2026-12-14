@@ -5,8 +5,8 @@ import type { ComponentProps, FocusEventHandler, KeyboardEvent, ReactNode, Ref }
 import { ReportIcon } from "./ReportIcons";
 import "./filter-controls.css";
 
-export function FilterBar({ label, children, className = "", role = "group" }: { label: string; children: ReactNode; className?: string; role?: "group" | "search" }) {
-  return <div className={`dashboard-control-bar filter-control-bar ${className}`} role={role} aria-label={label}>{children}</div>;
+export function FilterBar({ label, children, className = "", role = "group", fieldLabels = "embedded" }: { label: string; children: ReactNode; className?: string; role?: "group" | "search"; fieldLabels?: "embedded" | "hidden" }) {
+  return <div className={`dashboard-control-bar filter-control-bar ${className} filter-labels-${fieldLabels}`} role={role} aria-label={label}>{children}</div>;
 }
 
 export function FilterField({ label, htmlFor, children, className = "", ref }: { label: string; htmlFor?: string; children: ReactNode; className?: string; ref?: Ref<HTMLDivElement> }) {

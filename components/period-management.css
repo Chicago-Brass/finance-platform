@@ -210,6 +210,7 @@
 }
 .period-review-filter { padding: 6px 12px; border-bottom: 1px solid var(--rule); }
 .period-adjustment-help { margin: 0; font-size: 13px; color: var(--ink-2); }
+.period-review-filter.filter-labels-embedded { padding-top: 10px; }
 .period-review-status { width: 220px; }
 .period-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
 .period-row-actions .btn { width: auto; padding: 5px 9px; min-height: 30px; font-size: 12px; }

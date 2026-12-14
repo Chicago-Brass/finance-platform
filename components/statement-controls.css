@@ -1,6 +1,7 @@
+@media screen { .statement-page .report-entity { display: none; } }
 .statement-control-bar .period-picker-trigger { max-width: 250px; }
 .statement-control-bar .period-picker-trigger > span:not(:last-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.statement-control-bar .filter-search-field { flex: 0 1 180px; }
+.statement-control-bar .filter-search-field { flex: 0 1 202px; }
 .statement-control-bar > .report-filter-menu { flex: none; margin-left: auto; align-self: center; }
 .statement-control-bar > .report-filter-menu + .control-reset { margin-left: 0; }
 .statement-results { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; height: 100%; --statement-indent: 20px; --statement-caret-gutter: 18px; }

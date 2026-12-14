@@ -162,6 +162,29 @@ test('AP Refund invoices recognize the credit once on the invoice source',async(
  f.invoice.fields[I.amount]=1000;
  assert.deepEqual(postings(await f.evaluate('EXP-32',INVOICE)),[]);
 });
+test('standalone vendor rebate bills and full receipts use the linked accounts and invoice branch',async()=>{
+ const f=fixture({vendor:'AP - Expenses (Non-Sales Tax)',account:'004.011',amount:-2091.53});
+ f.invoice.fields[I.amount]=-2091.53;
+ f.invoice.fields[I.branch]={name:'Operations'};
+ const bill=postings(await f.evaluate('EXP-37',INVOICE))[0];
+ const receipt=postings(await f.evaluate('EXP-38',PAYMENT))[0];
+ assert.deepEqual(pair(bill),['211.100','004.011',2091.53]);
+ assert.deepEqual(pair(receipt),['112.100','211.100',2091.53]);
+ assert.deepEqual(bill.branch,['Overhead']);
+ assert.deepEqual(receipt.branch,['Overhead']);
+ assert.deepEqual(postings(await f.evaluate('EXP-01',INVOICE)),[]);
+ assert.deepEqual(postings(await f.evaluate('EXP-14',PAYMENT)),[]);
+ f.payment.fields[P.amount]=-10;
+ await assert.rejects(f.evaluate('EXP-38',PAYMENT),/one linked rebate invoice in full/);
+ f.payment.fields[P.amount]=-2091.53;
+ f.payment.fields[P.accounts]=links(f.accountId('231.101'));
+ await assert.rejects(f.evaluate('EXP-38',PAYMENT),/supported bank account/);
+ f.payment.fields[P.sent]=false;
+ assert.deepEqual(postings(await f.evaluate('EXP-38',PAYMENT)),[]);
+ f.invoice.fields[I.vendorType]={name:'AP - Credit'};
+ assert.deepEqual(postings(await f.evaluate('EXP-37',INVOICE)),[]);
+});
+
 test('sales tax payment posts only the matching allocation when Sent',async()=>{
  const f=fixture({vendor:'AP - Expenses (Sales Tax)',account:'212.200',amount:100});
  f.invoice.fields[I.amount]=60;
@@ -178,6 +201,12 @@ test('sales tax invoices debit the single linked state payable account',async()=
   f.invoice.fields[I.amount]=60;
   assert.deepEqual(postings(await f.evaluate('EXP-33',INVOICE)).map(pair),[[account,'211.100',60]]);
   assert.deepEqual(postings(await f.evaluate('EXP-01',INVOICE)),[]);
+  f.invoice.fields[I.branch]=null;
+  f.invoice.fields[I.transactionBranch]=['Overhead'];
+  const expected={'212.100':'Chicago','212.200':'Milwaukee','212.300':'Minneapolis'}[account];
+  for(const [code,source] of [['EXP-33',INVOICE],['EXP-34',PAYMENT]]){
+   assert.deepEqual(postings(await f.evaluate(code,source))[0].branch,[expected],code);
+  }
  }
  const f=fixture({vendor:'AP - Expenses (Sales Tax)',account:'007.006'});
  await assert.rejects(f.evaluate('EXP-33',INVOICE),/must link an Illinois/);
@@ -356,20 +385,29 @@ test('unrelated owner-first payments do not require a bank before category quali
  await assert.rejects(f.evaluate('EXP-16',PAYMENT),/Payment account must identify one account/);
 });
 
-test('offshore payroll keeps the invoice branch and maps a Corporate employee fallback to Overhead',async()=>{
- const f=fixture({vendor:'AP - Staff'});
- const line=f.line('offshore-payroll-line','005.101',25);
- f.invoice.fields[I.employeeBranch]=['Corporate'];
- for(const [invoiceBranch,employeeBranch,expected] of [
-  [{name:'Chicago'},['Corporate'],['Chicago']],
-  [null,['Corporate'],['Overhead']],
-  [null,['Milwaukee'],['Milwaukee']],
-  [null,[],[]],
+test('all AP Staff rules prefer the invoice branch and fall back to the normalized employee branch',async()=>{
+ for(const [bill,payment,account] of [
+  ['EXP-05','EXP-18','005.102'],
+  ['EXP-06','EXP-19','005.002'],
+  ['EXP-07','EXP-20','005.101'],
+  ['EXP-09','EXP-21','005.201'],
+  [null,'EXP-23','005.103'],
  ]){
-  f.invoice.fields[I.branch]=invoiceBranch;
-  f.invoice.fields[I.employeeBranch]=employeeBranch;
-  assert.deepEqual(postings(await f.evaluate('EXP-07',line.id))[0].branch,expected);
-  assert.deepEqual(postings(await f.evaluate('EXP-20',PAYMENT))[0].branch,expected);
+  const f=fixture({vendor:'AP - Staff'});
+  const line=f.line('staff-payroll-line',account,25);
+  f.invoice.fields[I.transactionBranch]=['Chicago'];
+  for(const [invoiceBranch,employeeBranch,expected] of [
+   [{name:'Chicago'},['Corporate'],['Chicago']],
+   [{name:'Operations'},['Milwaukee'],['Overhead']],
+   [null,['Corporate'],['Overhead']],
+   [null,['Milwaukee'],['Milwaukee']],
+   [null,[],[]],
+  ]){
+   f.invoice.fields[I.branch]=invoiceBranch;
+   f.invoice.fields[I.employeeBranch]=employeeBranch;
+   if(bill)assert.deepEqual(postings(await f.evaluate(bill,line.id))[0].branch,expected,bill);
+   assert.deepEqual(postings(await f.evaluate(payment,PAYMENT))[0].branch,expected,payment);
+  }
  }
 });
 
@@ -525,6 +563,11 @@ test('prepaid use-up reads its recorded amount and the linked invoice expense ac
  const f=fixture({vendor:'AP - Assets',account:'008.001'});f.invoice.fields[I.prepaid]=true;
  const log=f.put(T.prepay,PREPAY,{[F.PREPAY_FIELDS.amount]:-15.50,[F.PREPAY_FIELDS.date]:'2026-05-09',[F.PREPAY_FIELDS.invoices]:links(INVOICE),[F.PREPAY_FIELDS.name]:'Synthetic Prepay Log'},'Synthetic Prepay Log');
  const result=await f.evaluate('EXP-04',PREPAY);assert.deepEqual(postings(result).map(pair),[['008.001','135.000',-15.50]]);
+ f.invoice.fields[I.branch]=null;
+ f.invoice.fields[I.transactionBranch]=['Milwaukee'];
+ for(const [code,source] of [['EXP-03',INVOICE],['EXP-04',PREPAY],['EXP-17',PAYMENT]]){
+  assert.deepEqual(postings(await f.evaluate(code,source))[0].branch,[],code);
+ }
  assert.equal(result.data.entryDate,'2026-05-09');assert(result.results.some(r=>String(r.notes).includes('Synthetic Prepay Log')));
  log.fields[F.PREPAY_FIELDS.cancelled]=true;assert.equal(postings(await f.evaluate('EXP-04',PREPAY)).length,0);
 });
@@ -582,12 +625,21 @@ test('a sales-tax bill records gross tax, net cash, and one separate discount',a
   f.invoice.fields[I.amount]=net;f.invoice.fields[I.discountTotal]=-discount;
   f.invoice.fields[PF.INVOICE_FIELDS.status]={name:'Fully Paid'};
   const line=f.line('tax-discount','004.011',-discount);line.fields[PF.LINE_FIELDS.type]={name:'Discount'};
+  f.invoice.fields[I.branch]=null;
+  f.invoice.fields[I.transactionBranch]=['Chicago'];
   const invoice=postings(await f.evaluate('EXP-33',INVOICE))[0];
   const payment=postings(await f.evaluate('EXP-34',PAYMENT))[0];
   const adjustment=(await createCategoryEvaluator(f.client)(CATEGORIES.find(c=>c.code==='PAY-10'),line)).categories[0].postings[0];
   assert.deepEqual(pair(invoice),['212.200','211.100',gross]);
   assert.deepEqual(pair(payment),['211.100','112.100',Math.round(net*100)/100]);
   assert.deepEqual(pair(adjustment),['211.100','004.011',discount]);
+  for(const posting of [invoice,payment,adjustment])assert.deepEqual(posting.branch,['Milwaukee']);
+  f.invoice.fields[I.branch]={name:'Minneapolis'};
+  assert.deepEqual(postings(await f.evaluate('EXP-33',INVOICE))[0].branch,['Minneapolis']);
+  assert.deepEqual(postings(await f.evaluate('EXP-34',PAYMENT))[0].branch,['Minneapolis']);
+  assert.deepEqual((await createCategoryEvaluator(f.client)(CATEGORIES.find(c=>c.code==='PAY-10'),line)).categories[0].postings[0].branch,['Minneapolis']);
+  f.invoice.fields[I.branch]={name:'Corporate'};
+  assert.deepEqual(postings(await f.evaluate('EXP-33',INVOICE))[0].branch,['Overhead']);
   assert.equal(Math.round(Number(invoice.amount)*100),Math.round(Number(payment.amount)*100)+Math.round(Number(adjustment.amount)*100));
  }
 });

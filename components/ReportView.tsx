@@ -89,7 +89,6 @@ export function ReportDisplayControls({ display, summary = false, children }: { 
         <h2>Account display</h2>
         <label className="report-zero-option"><input type="checkbox" checked={!hideZero} disabled={summary} onChange={event => setHideZero(!event.target.checked)} />Show zero accounts</label>
         {!summary && <div className="report-collapse-actions"><button className="btn btn-quiet" type="button" onClick={() => setCollapsed(new Set())}><ReportIcon name="expand" />Expand all</button><button className="btn btn-quiet" type="button" onClick={() => setCollapsed("all")}><ReportIcon name="collapse" />Collapse all</button></div>}
-        <p>Search shows matching account rows only. Other display filters do not change financial totals.</p>
         {(query || hideZero) && <button type="button" className="report-reset-display" onClick={() => { setQuery(""); setHideZero(false); }}>Reset display</button>}
       </div>
     </DismissibleMenu>

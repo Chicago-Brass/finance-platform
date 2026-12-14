@@ -29,7 +29,7 @@ export function TrialBalanceWorkspace({ asOf, branch, data }: { asOf: string; br
   const navigate = useReportNavigate();
   const filtered = !!branch || query !== "" || type !== "all";
   return <article className="report-page ledger-page">
-    <ReportPageHeader title="Trial Balance" description="Chicago Brass Inc. / Posted ledger / USD" />
+    <ReportPageHeader title="Trial Balance" />
     <DateFilter to={asOf} asOfOnly preserve={{ branch }} search={<SearchField value={query} onChange={setQuery} label="Search accounts" placeholder="Name or account number" />}>
       <BranchFilter value={branch} />
       <SearchableSelect label="Account type" value={type} options={[{ value: "all", label: "All types" }, ...Object.entries(ACCOUNT_TYPES).map(([value, label]) => ({ value, label }))]} onChange={setType} />
@@ -93,7 +93,7 @@ export function GeneralLedgerWorkspace({ options, entryNumber, data, countData, 
   const preserve = { branch: scope.branch, account: scope.account, offset: scope.offset, q: ledgerSearchParam(draft), side: scope.side === "all" ? undefined : scope.side, type: scope.accountType, category: scope.category, min: scope.min?.toString(), max: scope.max?.toString() };
   const filtered = !!scope.branch || !!scope.account || !!scope.offset || !!scope.query || scope.side && scope.side !== "all" || !!scope.accountType || !!scope.category || scope.min !== undefined || scope.max !== undefined;
   return <article className="report-page ledger-page">
-    <ReportPageHeader title="General Ledger" description="Chicago Brass Inc. / Posted ledger / USD" />
+    <ReportPageHeader title="General Ledger" />
     <DateFilter from={scope.from} to={scope.to} preserve={preserve} onRangeChange={range => change({ from: range.from ?? scopeValue.current.from, to: range.to })} search={<form className="ledger-global-search" role="search" onSubmit={event => { event.preventDefault(); search(); }}>
         <SearchField label="Search all ledger records" name="q" maxLength={200} value={draft} placeholder="Search all records" onChange={updateDraft} onFocus={() => { searchFocused.current = true; }} onBlur={() => { searchFocused.current = false; search(); }} />
       </form>}>
@@ -116,7 +116,7 @@ export function PostingRulesWorkspace({ data }: { data: ReportQuery<TChartRow[]>
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   return <article className="report-page ledger-page">
-    <ReportPageHeader title="T-Chart" description="Chicago Brass Inc. / Posting rules" />
+    <ReportPageHeader title="T-Chart" />
     <FilterBar className="no-print" label="Posting rule filters">
       <SearchField value={query} onChange={setQuery} label="Search rules or accounts" placeholder="Rule, description or account" />
       <SearchableSelect label="Category" value={category} options={CATEGORIES} onChange={setCategory} />

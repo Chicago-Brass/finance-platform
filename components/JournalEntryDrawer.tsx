@@ -3,6 +3,7 @@
 import { SidebarTable } from "./SidebarTable";
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
+import { linkedInvoiceUrls } from "@/lib/reconciliation/model";
 import type { JournalEntry, JournalLine } from "@/lib/reports/journal-entry";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
@@ -17,9 +18,17 @@ import "./journal-entry-drawer.css";
 type Field = [string, ReactNode];
 const timestamp = (value: string | null) => value ? new Date(value).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : null;
 
-function Fields({ items }: { items: Field[] }) {
+export function JournalFields({ items }: { items: Field[] }) {
   const fields = items.filter(([, value]) => value != null && value !== "");
   return fields.length ? <dl className="journal-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : null;
+}
+
+export function JournalSourceAction({ href }: { href: string }) {
+  const hostname = new URL(href).hostname;
+  const airtable = hostname === "airtable.com" || hostname.endsWith(".airtable.com");
+  return <a className="btn btn-quiet journal-source-action" href={href} target="_blank" rel="noopener noreferrer">
+    {airtable ? "Open in Airtable" : "Open source record"} <ReportIcon name="externalLink" />
+  </a>;
 }
 
 function SourceLink({ url, label }: { url: string | null; label: string }) {
@@ -60,7 +69,7 @@ export function JournalLines({ lines, selectedLineId, sourceUrl, total = lines.l
             </th>
             <td className="num">{Number(line.debit) ? formatReportAmount(Number(line.debit)) : <span className="drill-muted">-</span>}</td>
             <td className="num">{Number(line.credit) ? formatReportAmount(Number(line.credit)) : <span className="drill-muted">-</span>}</td>
-            <td>{line.branch || "No branch"}</td>
+            <td>{line.branch || "Unassigned"}</td>
             {hasSource && <td className="journal-source-cell"><SourceLink url={line.audit_link === sourceUrl ? null : line.audit_link} label={`Open source for ${line.account_code}`} /></td>}
           </tr>;
         })}</tbody>
@@ -80,56 +89,65 @@ export function JournalEntryDetails({ entry, selectedLineId, linkedInvoices = []
   const sourceUrl = safeAuditLink(entry.audit_link);
   const sourceName = entry.source_record_name?.trim();
   const transaction = entry.transaction_type?.trim();
-  const description = transaction && sourceName && entry.description === `${transaction} - ${sourceName}`
-    ? transaction : entry.description;
-  const sourceRecord = sourceUrl ? <a className="journal-record-link" href={sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={sourceName ? `Open source record: ${sourceName}` : "Open source record"}>
-    {sourceName || "Open source record"} <ReportIcon name="externalLink" />
-  </a> : sourceName;
-  const referenceFields: Field[] = [
-    ["Source record", sourceRecord],
-    ["Client", entry.client_names?.join(", ")],
-    ["Vendor", entry.vendor_names?.join(", ")],
-    ["Reference number", entry.reference_number],
-    ["Transaction type", transaction === description ? null : transaction],
+  const description = entry.description?.trim();
+  const distinctDescription = description && description !== transaction && description !== sourceName
+    && description !== `${transaction} - ${sourceName}` ? description : null;
+  const invoiceLinks = [...new Set([...linkedInvoices, ...linkedInvoiceUrls(entry.lines.flatMap(line => line.invoice_ref ?? []))]
+    .map(safeAuditLink).filter((href): href is string => !!href && href !== sourceUrl))];
+  const sourceFields: Field[] = [
+    ["Client", entry.client_names?.filter(name => name.trim()).join(", ") || "-"],
+    ["Vendor", entry.vendor_names?.filter(name => name.trim()).join(", ") || "-"],
     ["Vendor type", entry.vendor_type],
-    ["Source date", entry.source_date && entry.source_date !== entry.entry_date ? formatDate(entry.source_date) : null],
+    ["Source record", sourceName || "-"],
+    ["Source link", sourceUrl ? <JournalSourceAction href={sourceUrl} /> : null],
+    ["Related invoices", invoiceLinks.length ? <span className="journal-links">
+      {invoiceLinks.map((href, index) => <a key={href} href={href} target="_blank" rel="noopener noreferrer">
+        {invoiceLinks.length === 1 ? "View invoice" : `View invoice ${index + 1}`} <ReportIcon name="externalLink" />
+      </a>)}
+    </span> : null],
   ];
-  const hasSource = referenceFields.some(([, value]) => value) || linkedInvoices.length > 0;
-  const sourceHeading = hasSource ? (entry.notes ? "Source and notes" : "Source") : "Notes";
+  const systemPosted = entry.posted_by && ["postgres", "system", "service_role"].includes(entry.posted_by);
   return <div className="journal-detail">
-    <section className="journal-overview" aria-label="Entry overview">
-      <p className="journal-meta">
-        <time dateTime={entry.entry_date} aria-label={`Accounting date ${formatDate(entry.entry_date)}`}>{formatDate(entry.entry_date)}</time>
-        <span className={`journal-status ${entry.status}`}>{entry.status === "pending" ? "Pending review" : "Posted"}</span>
-        {entry.rule_code && <span>Rule {entry.rule_code}</span>}
-      </p>
-      {description && <p className="journal-description">{description}</p>}
-      {entry.reverses_entry_id && <p className="journal-reversal-label">{entry.reversed_entry_number ? `Reverses ${formatJournalNumber(entry.reversed_entry_number)}` : "Reversal entry"}</p>}
+    <section className="journal-section" aria-label="General information">
+      <h3>General information</h3>
+      <JournalFields items={[
+        ["Status", entry.status === "pending" ? <span className="journal-status pending">Pending review</span> : null],
+        ["Accounting date", <time dateTime={entry.entry_date}>{formatDate(entry.entry_date)}</time>],
+        ["Source date", entry.source_date && entry.source_date !== entry.entry_date ? formatDate(entry.source_date) : null],
+        ["Transaction type", transaction || "-"],
+        ["Reference", entry.reference_number?.trim() || "-"],
+        ["Description", distinctDescription],
+        ["Reversal", entry.reverses_entry_id ? (entry.reversed_entry_number ? `Reverses ${formatJournalNumber(entry.reversed_entry_number)}` : "Reversal entry") : null],
+        ["Reversal reason", entry.reversal_reason],
+        ["Notes", entry.notes],
+      ]} />
+    </section>
+    <section className="journal-section journal-parties" aria-label="Parties and source">
+      <h3>Parties and source</h3>
+      <JournalFields items={sourceFields} />
     </section>
     <JournalLines lines={entry.lines} selectedLineId={selectedLineId} sourceUrl={sourceUrl} />
-    {(hasSource || entry.notes) && <section className="journal-section journal-reference" aria-label={sourceHeading}>
-      <h3>{sourceHeading}</h3>
-      <Fields items={referenceFields} />
-      {linkedInvoices.length > 0 && <div className="journal-links">
-        {linkedInvoices.map((href, index) => <a key={href} href={href} target="_blank" rel="noreferrer">Open invoice {index + 1} in Airtable <ReportIcon name="externalLink" /></a>)}
-      </div>}
-      {entry.notes && <div className="journal-notes">{hasSource && <h4>Notes</h4>}<p>{entry.notes}</p></div>}
-    </section>}
-    <details className="journal-audit">
-      <summary>Audit details</summary>
-      <Fields items={[
-        ["Source system", entry.source_system],
-        ["Source table", entry.source_table],
-        ["Source record ID", entry.source_record_id === entry.id ? null : entry.source_record_id],
-        ["Source event", entry.source_event_type],
-        ["Created", timestamp(entry.created_at)],
-        ["Created by", entry.created_by],
+    <section className="journal-section" aria-label="Posting metadata">
+      <h3>Posting metadata</h3>
+      <JournalFields items={[
         ["Posted", timestamp(entry.posted_at)],
-        ["Posted by", entry.posted_by],
-        ["Reversal reason", entry.reversal_reason],
-        ["Journal ID", entry.id],
+        ["Posted by", systemPosted ? null : entry.posted_by],
       ]} />
-    </details>
+      <details className="journal-audit">
+        <summary>Technical identifiers</summary>
+        <JournalFields items={[
+          ["Journal ID", entry.id],
+          ["Source table", entry.source_table],
+          ["Source record ID", entry.source_record_id === entry.id ? null : entry.source_record_id],
+          ["Source event", entry.source_event_type],
+          ["Source system", entry.source_system?.replace(/^./, letter => letter.toUpperCase())],
+          ["Posting rule", entry.rule_code],
+          ["Created", timestamp(entry.created_at)],
+          ["Created by", entry.created_by],
+          ["Posting account", systemPosted ? entry.posted_by : null],
+        ]} />
+      </details>
+    </section>
   </div>;
 }
 

@@ -94,8 +94,12 @@ with one distinct branch stores that branch; missing/empty values store NULL. An
 inside an aggregate also leaves it NULL. Aggregate
 payment components spanning multiple distinct branches store NULL because they have no single
 branch attribution. Amounts are not reallocated and no branch is arbitrarily selected.
-Invoice senders use Invoices.Branch, except Tech Allowance uses Invoices.Branch Employee. Existing posted journals are not backfilled, and a changed
-branch conflicts on replay. Report branch filters remain deferred.
+AP Staff bills and payments use Invoices.Branch first, then Invoices.Branch Employee. Chicago,
+Milwaukee and Minneapolis keep their names. Other populated branches map to Overhead, and
+missing source branches stay blank. AP Assets, AP Non-Sales Tax Expenses and AP invoices with no vendor type use the invoice branch.
+AP Sales Tax Expenses use the invoice branch, then the linked state Sales Tax Payable account.
+These AP rules keep Chicago, Milwaukee and Minneapolis, map other populated values to Overhead,
+and leave the branch blank when no source resolves it. A changed branch conflicts on normal posting replay.
 
 ## Source identity and invoice packets
 

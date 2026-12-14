@@ -271,7 +271,6 @@ label { font-weight: 600; font-size: 13px; }
 .preset-link:hover { border-color: var(--navy); }
 .preset-link.is-active, .date-fill-presets .preset-link[aria-pressed="true"] { color: white; border-color: var(--navy); background: var(--navy); }
 .filter-reset { color: var(--steel); font-size: 12px; white-space: nowrap; text-underline-offset: 2px; }
-.filter-context { margin-left: auto; color: var(--ink-2); font-size: 11px; }
 .report-workspace { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: stretch; }
 .report-workspace.has-analytics { grid-template-columns: minmax(0, 1fr) min(var(--sidebar-width, 320px), 640px, 48vw); }
 .statement-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: white; border: 1px solid var(--rule); border-radius: var(--panel-radius); }
@@ -281,7 +280,6 @@ label { font-weight: 600; font-size: 13px; }
 .report-filter-count { display: inline-grid; place-items: center; width: 16px; height: 16px; background: var(--navy); border-radius: 50%; color: white; font-size: 10px; }
 .report-filter-popover { position: absolute; right: 0; top: calc(100% + 9px); z-index: 25; width: 262px; padding: 15px; background: white; border: 1px solid var(--rule); border-radius: var(--panel-radius); box-shadow: 0 8px 28px #1735531a; }
 .report-filter-popover h2 { margin: 0 0 14px; color: var(--navy); font-size: 14px; }
-.report-filter-popover p { margin: 12px 0 0; color: var(--ink-2); font-size: 11px; line-height: 17px; }
 .report-zero-option { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: var(--report-text-size); }
 .report-zero-option input { width: 14px; height: 14px; accent-color: var(--navy); }
 .report-collapse-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
@@ -296,7 +294,7 @@ label { font-weight: 600; font-size: 13px; }
 .report-page .col-label { width: 390px; }
 .report-page .col-amt { width: 142px; }
 .report-page .fin-table th, .report-page .fin-table td { padding-top: 3px; padding-bottom: 3px; line-height: 20px; font-size: 13px; }
-.report-page .fin-table thead th { padding: 6px 14px; line-height: 17px; font-size: 12px; background: var(--navy); }
+:is(.report-page, .reconcile-history) .fin-table thead th { padding: 6px 14px; line-height: 17px; font-size: 12px; background: var(--navy); }
 .report-page .col-head { white-space: nowrap; }
 .report-page .col-sub { display: inline; font-size: 10px; color: #ccd6e0; }
 .report-page .row-account > th { font-weight: 400; }
@@ -346,7 +344,6 @@ label { font-weight: 600; font-size: 13px; }
   .reports-shell .report-heading .report-entity { padding-left: 10px; font-size: 10px; }
   .report-page .report-header { align-items: flex-start; }
   .date-presets { flex-basis: 100%; }
-  .filter-context { margin-left: 0; }
   .reports-shell .account-menu { margin-left: auto; }
   .report-page .col-label { width: 200px; }
 }
@@ -388,8 +385,8 @@ label { font-weight: 600; font-size: 13px; }
 .report-request-progress::after { content: ""; display: block; width: 35%; height: 100%; background: var(--steel); animation: report-progress 1.2s ease-in-out infinite; }
 @keyframes report-progress { from { transform: translateX(-100%); } to { transform: translateX(390%); } }
 @media screen {
-  .reports-shell .report-page .fin-table th, .reports-shell .report-page .fin-table td { font-size: var(--report-text-size); line-height: 19px; }
-  .reports-shell .report-page .fin-table thead th { font-size: var(--report-text-size); }
+  .reports-shell :is(.report-page, .reconcile-history) .fin-table :is(th, td) { font-size: var(--report-text-size); line-height: 19px; }
+  .reports-shell :is(.report-page, .reconcile-history) .fin-table thead th { font-size: var(--report-text-size); }
   .reports-shell .report-page .fin-table .row-section > th { font-size: 14px; }
 }
 .reports-shell :is(.table-wrap,.ledger-scroll,.analytics-panel,.drill-lines,.drill-drawer,.nav) { scrollbar-width: none; scrollbar-gutter: auto; overscroll-behavior: none; }

@@ -20,12 +20,12 @@
 .ledger-date-filters>.ledger-more-filters{flex:none;margin-left:auto;align-self:center}
 .ledger-date-filters>.ledger-more-filters+.control-reset{margin-left:0}
 :is(.ledger-page, .period-table-wrap) .ledger-data-table{table-layout:fixed;min-width:1050px}
-:is(.ledger-page, .period-table-wrap) .ledger-data-table th,:is(.ledger-page, .period-table-wrap) .ledger-data-table td{padding:7px 14px;line-height:20px;vertical-align:middle}
+:is(.ledger-page, .period-table-wrap, .reconcile-history) .ledger-data-table th,:is(.ledger-page, .period-table-wrap, .reconcile-history) .ledger-data-table td{padding:7px 14px;line-height:20px;vertical-align:middle}
 :is(.ledger-page, .period-table-wrap) .ledger-data-table tbody th{position:static}
-:is(.ledger-page, .period-table-wrap) .ledger-data-table thead{position:sticky;top:0;z-index:3}
-:is(.ledger-page, .period-table-wrap) .ledger-data-table thead th{position:static;font-size:12px;white-space:nowrap;background:var(--navy);color:white}
-:is(.ledger-page, .period-table-wrap) .ledger-data-table tbody tr>*{border-bottom:1px solid #eceff2}
-:is(.ledger-page, .period-table-wrap) .ledger-data-table tbody tr:hover>*{background:#f7f8fa}
+:is(.ledger-page, .period-table-wrap, .reconcile-history) .ledger-data-table thead{position:sticky;top:0;z-index:3}
+:is(.ledger-page, .period-table-wrap, .reconcile-history) .ledger-data-table thead th{position:static;font-size:12px;white-space:nowrap;background:var(--navy);color:white}
+:is(.ledger-page, .period-table-wrap, .reconcile-history) .ledger-data-table tbody tr>*{border-bottom:1px solid #eceff2}
+:is(.ledger-page, .period-table-wrap, .reconcile-history) .ledger-data-table tbody tr:hover>*{background:#f7f8fa}
 :is(.ledger-page, .period-table-wrap) .ledger-data-table tfoot{position:sticky;bottom:0;z-index:2;background:#edf0f3;color:var(--navy)}
 :is(.ledger-page, .period-table-wrap) .ledger-data-table tfoot>*:first-child>*{border-top:1px solid #c9d2dc;font-weight:600}
 .ledger-page .trial-balance-table .ledger-account-col{width:38%}
@@ -74,7 +74,6 @@
 .ledger-page-links a{text-decoration:none}
 .ledger-page-number{font-size: var(--report-text-size);color:var(--ink-2);white-space:nowrap}
 .ledger-previous-icon{transform:rotate(180deg)}
-.ledger-date-filters .filter-context{font-size:11px}
 .ledger-date-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:760px){.ledger-pagination{align-items:flex-start;flex-wrap:wrap}.ledger-page-links{margin-left:auto}.ledger-date-fields{grid-template-columns:1fr}.ledger-page .ledger-data-table{min-width:950px}}
 @media print{.ledger-page .ledger-table-panel{display:block;overflow:visible}.ledger-page .ledger-scroll{overflow:visible}.ledger-pagination{display:none}.ledger-page .ledger-data-table{min-width:0;table-layout:auto}.ledger-page .ledger-data-table thead,.ledger-page .ledger-data-table tfoot{position:static}.ledger-page .ledger-data-table th,.ledger-page .ledger-data-table td{font-size:9px;padding:4px 6px}.ledger-page .ledger-data-table col{width:auto!important}.account-pill{font-size:9px;border-color:#d9dfe6}.account-pill-code,.account-pill-name{padding:1px 4px}}

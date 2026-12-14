@@ -17,7 +17,7 @@ import { ledgerEntryParam } from "./ledger-table-utils";
 import { useDrawerUrl } from "./useDrawerUrl";
 import { DetailDrawer } from "./DetailDrawer";
 import type { JournalEntry } from "@/lib/reports/journal-entry";
-import { JournalDrawer, JournalEntryDrawer, JournalEntryDetails, JournalLines } from "./JournalEntryDrawer";
+import { JournalDrawer, JournalEntryDrawer, JournalEntryDetails, JournalFields, JournalLines, JournalSourceAction } from "./JournalEntryDrawer";
 import type { ReviewSidebarRecord } from "@/lib/reports/sidebar-bounded-server";
 import { useSidebarRecords } from "./useSidebarRecords";
 import { SidebarRecordsFooter } from "./SidebarRecords";
@@ -212,10 +212,16 @@ function ReviewJournalPreview({ journals }: { journals: ReviewJournal[] }) {
   </section>;
 }
 
-function renderAirtableSource(source: Pick<Review, "source_table" | "source_record_id">, label = source.source_record_id) {
-  if (!/^tbl[a-zA-Z0-9]{14}$/.test(source.source_table) || !/^rec[a-zA-Z0-9]{14}$/.test(source.source_record_id)) return label;
-  return <a href={`https://airtable.com/app0Q1UMEdUeWl538/${source.source_table}/${source.source_record_id}`}
-    target="_blank" rel="noreferrer">{label}</a>;
+function airtableSourceUrl({ source_table, source_record_id }: Pick<Review, "source_table" | "source_record_id">) {
+  if (!/^tbl[a-zA-Z0-9]{14}$/.test(source_table) || !/^rec[a-zA-Z0-9]{14}$/.test(source_record_id)) return null;
+  const base = source_table === "tblWJa1fBZ5N3Gr2R" || source_table === "tbluu8xLl2sH5K6Bl" ? "appHRH3XsxSDnNc6u"
+    : source_table === "tblwb6hTGQddUcwv3" ? "appUmNWk9Fry1AB5g" : "app0Q1UMEdUeWl538";
+  return `https://airtable.com/${base}/${source_table}/${source_record_id}`;
+}
+
+function renderAirtableSource(source: Pick<Review, "source_table" | "source_record_id">) {
+  const href = airtableSourceUrl(source);
+  return href ? <a href={href} target="_blank" rel="noreferrer">{source.source_record_id}</a> : source.source_record_id;
 }
 
 export function PeriodManagement() {
@@ -378,9 +384,6 @@ export function PeriodManagement() {
     <article className="report-page period-page">
       <div className="report-heading">
         <h1 className="report-title">Periods</h1>
-        <p className="report-entity">
-          Chicago Brass Inc. - Accounting controls
-        </p>
       </div>
       <FilterBar label="Period controls">
         <FilterField label="Date range" className="control-bar-period period-range-control">
@@ -398,7 +401,6 @@ export function PeriodManagement() {
                   <FilterField label="Start date" htmlFor="period-from"><input id="period-from" type="date" name="from" defaultValue={range.from} min="1900-01-01" max="2199-12-31" required /></FilterField>
                   <FilterField label="End date" htmlFor="period-to"><input id="period-to" type="date" name="to" defaultValue={range.to} min="1900-01-01" max="2199-12-31" required /></FilterField>
                 </div>
-                <p className="filter-help">Includes complete accounting months. Choose any multi-year or multi-quarter range.</p>
                 <button className="btn btn-primary" type="submit">Apply range</button>
               </form>
             </div>
@@ -507,7 +509,7 @@ export function PeriodManagement() {
               </button>
             ))}
           </div>
-          {tab === "pending" && <div className="period-review-filter"><SearchableSelect label="Review status" value={reviewFilter}
+          {tab === "pending" && <div className="period-review-filter filter-labels-embedded"><SearchableSelect label="Review status" value={reviewFilter}
             options={[{value:"pending",label:"Pending / repair needed"},{value:"all",label:"All requests"}]}
             onChange={value => {setReviewFilter(value); setPage(1); setData(null); setLoading(true);}} className="period-review-status" /></div>}
           {tab === "amount-adjustments" && <p className="period-review-filter period-adjustment-help">
@@ -788,13 +790,20 @@ function ReviewPostingRecords({ review }: { review: Review }) {
     url: `/api/reports/sidebar?${new URLSearchParams({ kind: "review", requestId: review.id, periodMonth })}`,
     getId: reviewRecordId,
   });
+  const sourceName = review.payload.source?.recordName || review.payload.paymentName;
+  const sourceUrl = airtableSourceUrl(review);
   return <div className="journal-detail" ref={list.scrollRef}>
-    <section className="journal-overview" aria-label="Entry overview">
-      <p className="journal-meta">
-        <time dateTime={review.accounting_date}>{formatDate(review.accounting_date)}</time>
-        <span className={`journal-status ${review.status}`}>{review.status === "pending" ? "Pending review" : titleCase(review.status)}</span>
-      </p>
-      <p className="journal-description">{renderAirtableSource(review, review.payload.source?.recordName || review.payload.paymentName)}</p>
+    <section className="journal-section" aria-label="General information">
+      <h3>General information</h3>
+      <JournalFields items={[
+        ["Status", <span className={`journal-status ${review.status}`}>{review.status === "pending" ? "Pending review" : titleCase(review.status)}</span>],
+        ["Accounting date", <time dateTime={review.accounting_date}>{formatDate(review.accounting_date)}</time>],
+      ]} />
+    </section>
+    <section className="journal-section journal-parties" aria-label="Parties and source">
+      <h3>Parties and source</h3>
+      <JournalFields items={[["Client", "-"], ["Vendor", "-"], ["Source record", sourceName || "-"],
+        ["Source link", sourceUrl ? <JournalSourceAction href={sourceUrl} /> : null]]} />
     </section>
     {!list.pending && !list.error && <JournalLines
       total={list.total}
@@ -802,17 +811,27 @@ function ReviewPostingRecords({ review }: { review: Review }) {
       lines={list.records.map(record => ({
         id: record.id, account_code: record.accountCode, account: { name: record.accountName },
         debit: record.debit / 100, credit: record.credit / 100,
-        notes: [record.rule, record.description, record.entryId].filter(Boolean).join(" / "), audit_link: null, branch: null,
+        notes: record.description, audit_link: null, branch: null,
       }))}
     />}
     {(list.pending || list.error || list.hasMore) && <SidebarRecordsFooter state={list} />}
-    <details className="journal-audit">
-      <summary>Audit details</summary>
-      <dl className="journal-fields">
-        <div><dt>Received</dt><dd>{stamp(review.created_at)}</dd></div>
-        <div><dt>Source event</dt><dd>{review.event_type}</dd></div>
-        {review.approved_entry_date && <div><dt>Posted on</dt><dd>{formatDate(review.approved_entry_date)}</dd></div>}
-      </dl>
-    </details>
+    <section className="journal-section" aria-label="Posting metadata">
+      <h3>Posting metadata</h3>
+      <JournalFields items={[
+        ["Received", stamp(review.created_at)],
+        ["Posted", review.approved_entry_date && formatDate(review.approved_entry_date)],
+        ["Reviewed by", review.reviewed_by],
+        ["Review reason", review.review_reason],
+      ]} />
+      <details className="journal-audit">
+        <summary>Technical identifiers</summary>
+        <JournalFields items={[
+          ["Review request ID", review.id],
+          ["Source event", review.event_type],
+          ["Source table", review.source_table],
+          ["Source record ID", review.source_record_id],
+        ]} />
+      </details>
+    </section>
   </div>;
 }

@@ -87,7 +87,6 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
       <section className="drill-analytics" aria-label="Full account period summary" aria-busy={context.pending}>
         {context.error ? <div className="drill-state" role="alert">Account totals could not be loaded. <button className="btn btn-quiet" onClick={context.retry}>Try again</button></div>
           : !data ? <div className="drill-summary-loading" role="status">Loading account totals...</div> : <>
-            <p className="sidebar-context-label">Full selected period</p>
             <div className="drill-tiles">{mode === "balance" ? <>
               <div className="drill-tile"><span>Opening · {formatDate(dayBefore(from))}</span><strong>{money(data.opening ?? 0)}</strong></div>
               <div className="drill-tile"><span>Debits</span><strong>{money(data.debit)}</strong>{counts && <small>{counts.debit.toLocaleString("en-US")} lines</small>}</div>
@@ -105,7 +104,7 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
       </section>
       <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showOffset />
       {!list.pending && !list.error && <>
-            <div className="drill-lines" role="region" aria-label="Account ledger lines">
+            <div className="drill-lines" tabIndex={0} role="region" aria-label="Account ledger lines">
               <SidebarTable className="drill-table">
                 <colgroup>
                   <col className="drill-col-entry" /><col className="drill-col-source" />

@@ -1,16 +1,17 @@
 "use client";
 
 import { SidebarTable } from "./SidebarTable";
+import "./ledger-tables.css";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { todayChicago } from "@/lib/dates";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
 import { historyPageSize, statementCents, type AccountSummary,
-  type ReconciliationOverview as OverviewData, type ReconciliationGroup } from "@/lib/reconciliation/model";
+  type ReconciliationOverview as OverviewData, type ReconciliationGroup, type StatementActivity } from "@/lib/reconciliation/model";
 import { Button } from "./Button";
 import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
-import { FilterBar, InputField } from "./FilterControls";
+import { FilterBar, InputField, SegmentedControl } from "./FilterControls";
 import { ReportDialog } from "./ReportDialog";
 import { ReportPageHeader } from "./ReportPageHeader";
 import { SearchableSelect } from "./SearchableSelect";
@@ -33,7 +34,9 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
   const parameters = useSearchParams();
   const read = useReportRead(), refreshData = useReportRefresh(), revision = useReportRevision();
   const historyAccount = parameters.get("historyAccount") ?? "";
-  const historyPage = Number(parameters.get("historyPage")) || 1;
+  const requestedPage = Number(parameters.get("historyPage"));
+  const historyPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1000000 ? requestedPage : 1;
+  const historyScroll = useRef<HTMLDivElement>(null);
   const log = parameters.get("log");
   const logAccount = parameters.get("logAccount");
   const [data, setData] = useState(initialData);
@@ -48,6 +51,9 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
   const startDialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
   const draft = data?.draft;
+  const historyPages = Math.max(1, Math.ceil((data?.historyCount ?? 0) / historyPageSize));
+  const historyFirst = data?.history.length ? (historyPage - 1) * historyPageSize + 1 : 0;
+  const historyLast = historyFirst ? historyFirst + (data?.history.length ?? 1) - 1 : 0;
   const accounts = (data?.accounts ?? []).filter(account => !["112.200", "231.100"].includes(account.code));
   const options = accounts.map(account => ({ value: account.code, label: `${account.code} ${account.name}` }));
 
@@ -90,6 +96,16 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
     else window.history.pushState(null, "", url);
   }
 
+  useEffect(() => {
+    historyScroll.current?.scrollTo({ top: 0 });
+  }, [historyAccount, historyPage]);
+
+  useEffect(() => {
+    if (!loading && data && loaded.current?.historyPage === historyPage && historyPage > historyPages) {
+      navigate({ historyPage: historyPages === 1 ? "" : String(historyPages) }, true);
+    }
+  }, [data, loading, historyPage, historyPages]);
+
   function resume(code: string) {
     navigate({ account: code, log: "", logAccount: "" });
   }
@@ -111,7 +127,7 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
 
   const selectedAccount = data?.accounts.find(row => row.code === starting);
   return <section className="reconcile reconcile-overview">
-    <ReportPageHeader title="Reconciliation" description="Chicago Brass Inc. / Bank and credit card statements" />
+    <ReportPageHeader title="Reconciliation" />
     {error && <p className="reconcile-error" role="alert">{error} <Button onClick={() => setRefresh(value => value + 1)}>Retry</Button></p>}
     {!data ? (!error && <p className="reconcile-empty" role="status">Loading reconciliations…</p>) : <>
       <section className="reconcile-panel reconcile-accounts" aria-label="Accounts">
@@ -120,10 +136,10 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
             <thead><tr>
               <th scope="col">Account</th>
               <th scope="col" className="reconcile-overview-desktop">Last statement</th>
-              <th scope="col" className="reconcile-overview-desktop">Last ending balance</th>
-              <th scope="col"><span className="reconcile-overview-desktop">Ledger balance</span><span className="reconcile-overview-mobile">Ledger</span></th>
-              <th scope="col" className="reconcile-overview-desktop">Unreconciled items</th>
-              <th scope="col"><span className="reconcile-overview-desktop">Unreconciled amount</span><span className="reconcile-overview-mobile">Unreconciled</span></th>
+              <th scope="col" className="reconcile-overview-desktop reconcile-amount">Last ending balance</th>
+              <th scope="col" className="reconcile-amount"><span className="reconcile-overview-desktop">Ledger balance</span><span className="reconcile-overview-mobile">Ledger</span></th>
+              <th scope="col" className="reconcile-overview-desktop reconcile-amount">Unreconciled items</th>
+              <th scope="col" className="reconcile-amount"><span className="reconcile-overview-desktop">Unreconciled amount</span><span className="reconcile-overview-mobile">Unreconciled</span></th>
               {data.canManage && <th scope="col" className="reconcile-action">Action</th>}
             </tr></thead>
             <tbody>{accounts.map(account => {
@@ -134,12 +150,12 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
                   {lastStatement && <small className="reconcile-overview-mobile">Last statement {lastStatement}</small>}
                 </td>
                 <td className="reconcile-overview-desktop">{lastStatement ?? "-"}</td>
-                <td className="reconcile-overview-desktop">{lastEnding ?? "-"}</td>
-                <td>{money(account.ledger_cents)}
+                <td className="reconcile-overview-desktop reconcile-amount">{lastEnding ?? "-"}</td>
+                <td className="reconcile-amount">{money(account.ledger_cents)}
                   {lastEnding && <small className="reconcile-overview-mobile">Last ending {lastEnding}</small>}
                 </td>
-                <td className="reconcile-overview-desktop">{account.unreconciled_count.toLocaleString("en-US")}</td>
-                <td>{money(account.unreconciled_cents)}
+                <td className="reconcile-overview-desktop reconcile-amount">{account.unreconciled_count.toLocaleString("en-US")}</td>
+                <td className="reconcile-amount">{money(account.unreconciled_cents)}
                   <small className="reconcile-overview-mobile">{account.unreconciled_count.toLocaleString("en-US")} {account.unreconciled_count === 1 ? "item" : "items"}</small>
                 </td>
                 {data.canManage && <td className="reconcile-action">{accountAction(account.code)}</td>}
@@ -151,15 +167,27 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
       </section>
 
       <section className="reconcile-panel reconcile-history" aria-labelledby="reconcile-history-title" aria-busy={loading}>
-        <header className="reconcile-list-head"><h2 id="reconcile-history-title">Reconciliation history</h2>
-          <FilterBar className="reconcile-filters reconcile-history-filter" label="History filters">
+        <header className="reconcile-list-head">
+          <div className="reconcile-list-title">
+            <h2 id="reconcile-history-title">Reconciliation history</h2>
+            <p role="status">{loading ? "Loading…" : data.historyCount
+              ? `${historyFirst}–${historyLast} of ${data.historyCount.toLocaleString("en-US")} ${data.historyCount === 1 ? "statement" : "statements"}` : "0 statements"}</p>
+          </div>
+          <div className="reconcile-history-actions">
+          <FilterBar fieldLabels="hidden" className="reconcile-filters reconcile-history-filter" label="History filters">
             <SearchableSelect className="reconcile-account" label="Account" value={historyAccount}
               options={[{ value: "", label: "All accounts" }, ...options]}
               onChange={value => navigate({ historyAccount: value, historyPage: "", log: "", logAccount: "" })} />
           </FilterBar>
+          {historyPages > 1 && <nav className="reconcile-page-actions" aria-label="Statement history pagination">
+            <Button disabled={loading || historyPage <= 1} onClick={() => navigate({ historyPage: historyPage > 2 ? String(historyPage - 1) : "" })}>Previous</Button>
+            <span aria-current="page">{historyPage} / {historyPages}</span>
+            <Button disabled={loading || historyPage >= historyPages} onClick={() => navigate({ historyPage: String(historyPage + 1) })}>Next</Button>
+          </nav>}
+          </div>
         </header>
-        <div className="reconcile-table-scroll" role="region" aria-label="Completed reconciliation statements" tabIndex={0}>
-          <table>
+        <div ref={historyScroll} className="reconcile-table-scroll" role="region" aria-label="Completed reconciliation statements" tabIndex={0}>
+          <table className="fin-table ledger-data-table">
             <thead><tr><th scope="col">Account</th><th scope="col">Statement dates</th><th scope="col" className="reconcile-overview-desktop">Completed</th>
               <th scope="col" className="reconcile-amount reconcile-history-opening">Beginning balance</th>
               <th scope="col" className="reconcile-amount">Ending balance</th><th scope="col" className="reconcile-amount reconcile-history-difference">Difference</th></tr></thead>
@@ -183,13 +211,6 @@ export function ReconciliationOverview({ initialData }: { initialData?: Overview
           </table>
           {(loading || !data.history.length) && <p role="status" className="reconcile-table-empty">{loading ? "Loading statements…" : "No completed reconciliations."}</p>}
         </div>
-        {(data.historyCount > historyPageSize || historyPage > 1) && <div className="reconcile-more">
-          <span>Page {historyPage} of {Math.max(1, Math.ceil(data.historyCount / historyPageSize))}</span>
-          <div className="reconcile-page-actions">
-            <Button disabled={loading || historyPage <= 1} onClick={() => navigate({ historyPage: historyPage > 2 ? String(historyPage - 1) : "" })}>Previous</Button>
-            <Button disabled={loading || historyPage * historyPageSize >= data.historyCount} onClick={() => navigate({ historyPage: String(historyPage + 1) })}>Next</Button>
-          </div>
-        </div>}
       </section>
     </>}
 
@@ -267,7 +288,9 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
 }) {
   const id = useId();
   const { filters, setFilters } = useSidebarFilters();
-  const list = useSidebarRecords<ReconciliationGroup>({ url: appendSidebarFilters(`/api/reports/sidebar?${new URLSearchParams({ kind: "statement", account, statement })}`,
+  const [activity, setActivity] = useState<StatementActivity>("reconciled");
+  const label = activity === "reconciled" ? "Reconciled transactions" : "Outstanding transactions";
+  const list = useSidebarRecords<ReconciliationGroup>({ url: appendSidebarFilters(`/api/reports/sidebar?${new URLSearchParams({ kind: "statement", account, statement, activity })}`,
     { ...filters, side: "all", offset: "", outcome: "all" }), getId: statementGroupId });
   const snapshot = useRef(list.statement);
   if (list.statement) snapshot.current = list.statement;
@@ -277,7 +300,7 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
     <header className="drill-header"><div className="drill-heading"><h2 id={id}>{accountName ?? account}</h2>
       {session && <div>{formatDate(session.statement_start)} to {formatDate(session.statement_end)}</div>}</div>
       <DrawerExportButton disabled={list.pending || list.error || list.exporting} exporting={list.exporting} onClick={() => {
-        void list.exportRecords(groups => downloadTableExcel(accountName ?? account, ["Reconciled transactions"],
+        void list.exportRecords(groups => downloadTableExcel(accountName ?? account, [label],
           [{ label: "Entry #", width: 12 }, { label: "Transaction", width: 50 }, { label: "Date", width: 16, date: true }, { label: "Amount", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" }, { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" }],
           groups.flatMap(group => group.lines.map(line => [formatJournalNumber(line.entry_number, line.reversal), line.description, line.payment_date ?? line.entry_date, line.amount_cents / 100, safeAuditLink(line.audit_link), journalLedgerUrl(line.entry_number, line.entry_date)]))));
       }} />
@@ -290,8 +313,12 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
         <div><dt>{dateBased ? "Calculated ending balance" : "Ending balance"}</dt><dd>{money(session.ending_cents)}</dd></div>
         <div><dt>{dateBased ? "Statement comparison" : "Difference"}</dt><dd>{dateBased ? "Pending" : money(session.difference)}</dd></div>
       </dl>
-      <h3>Reconciled transactions <span>{session.transactionCount}</span></h3>
-      <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Reconciled transactions">
+      <SegmentedControl<StatementActivity> className="reconcile-statement-activity filter-labels-embedded" label="Statement activity" value={activity} onChange={setActivity} options={[
+        { value: "reconciled", label: `Reconciled (${session.activityCounts.reconciled.count})` },
+        { value: "outstanding", label: `Outstanding (${session.activityCounts.outstanding.count})` },
+      ]} />
+      <h3>{label} <span>{money(session.activityCounts[activity].amount)}</span></h3>
+      <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label={label}>
         <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} />
         {!!list.records.length && <SidebarTable>
           <thead><tr><th scope="col">Transaction</th><th scope="col" className="num">Amount</th></tr></thead>
@@ -314,6 +341,7 @@ function StatementDrawer({ account, accountName, statement, onClose }: {
             </td><td className="num">{money(group.amount)}</td></tr>;
           })}</tbody>
         </SidebarTable>}
+        {!list.pending && !list.error && !list.records.length && <p className="sidebar-context-label">No {label.toLowerCase()} match this view.</p>}
         <SidebarRecordsFooter state={list} />
       </div>
     </> : <SidebarRecordsFooter state={list} />}

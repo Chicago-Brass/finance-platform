@@ -71,6 +71,44 @@ test('shipment sums billed extended prices before rounding and owns its journal'
  const p=packet.categories[0].postings[0];assert.equal(p.amount,'20.01');assert.equal(p.debitAccount.number,'221.100');assert.equal(p.creditAccount.number,'004.001');assert.deepEqual(p.branch,[]);assert.deepEqual(p.transactionRecordIds,[id(7)]);assert.deepEqual(p.stateRecordIds,[id(8)]);
  f.mta.fields[M.amount]=-10.005;await assert.rejects(()=>f.evaluate('INV-14'),/Negative shipped item/);
 });
+test('AR product invoice and payment use the Securing branch, Overhead, or blank',async()=>{
+ const f=fixture();
+ for(const [source,expected] of [[['Milwaukee'],['Milwaukee']],[['Corporate'],['Overhead']],[[],[]]]){
+  f.invoice.fields[I.securingBranch]=source;
+  for(const rule of ['INV-12','INV-13'])assert.deepEqual((await f.evaluate(rule)).categories[0].postings[0].branch,expected);
+ }
+ f.invoice.fields[I.securingBranch]=['Chicago'];
+ f.invoice.fields[I.paymentProportion]=0.5;
+ const other=f.put(T.invoices,id(40),{...f.invoice.fields,[I.securingBranch]:['Operations']});
+ f.payment.fields[P.invoices]=links(f.invoice.id,other.id);
+ const {categories}=await f.evaluate('INV-13');
+ assert.equal(categories.length,1);
+ assert.deepEqual(categories[0].postings.map(p=>p.branch),[['Chicago'],['Overhead']]);
+ assert.equal(categories[0].postings.reduce((sum,p)=>sum+Math.round(Number(p.amount)*100),0),-6025);
+});
+
+test('AR non-product postings normalize the resolved invoice branch to Overhead',async()=>{
+ const f=fixture();
+ f.invoice.fields[I.vendorTypeAR]={name:'AR - Non-Product'};
+ f.invoice.fields[I.securingBranch]=['Minneapolis'];
+ const cases=[
+  ['Corporate',['Chicago'],['Overhead']],
+  ['Chicago',['Operations'],['Chicago']],
+  [null,['Operations'],['Overhead']],
+  [null,['Milwaukee'],['Milwaukee']],
+  [null,[],[]],
+  [null,['Chicago','Milwaukee'],[]],
+ ];
+ for(const [explicit,linked,expected] of cases){
+  f.invoice.fields[I.branch]=explicit ? {name:explicit} : null;
+  f.invoice.fields[I.transactionBranch]=linked;
+  for(const rule of ['INV-10','INV-18']){
+   const packet=await f.evaluate(rule);
+   assert.deepEqual(packet.categories[0].postings[0].branch,expected,rule);
+  }
+ }
+});
+
 test('shipping caps against the linked deposit and fails ambiguous relationships before posting',async()=>{
  const f=fixture();f.invoice.fields[I.amount]=25;f.addShipment(60,10,70,'2026-11-02');
  let packet=await f.evaluate('INV-14'),p=packet.categories[0].postings[0];
@@ -112,6 +150,20 @@ test('filters reject unsent, canceled, wrong kinds and unrelated asset accounts'
  f.invoice.fields[I.type]={name:'AP'};f.invoice.fields[I.vendorTypeAP]={name:'AP - Assets'};assert.equal(await f.evaluate('INV-07'),null);
  f.invoice.fields[I.accounts]=links('rec212rPWpVSmXh8X');f.invoice.fields[I.prepaid]=true;assert.equal(await f.evaluate('INV-07'),null);assert.equal(await f.evaluate('INV-17'),null);
 });
+test('asset bills and payments normalize the invoice branch and retain blanks',async()=>{
+ const f=fixture();
+ f.invoice.fields[I.type]={name:'AP'};
+ f.invoice.fields[I.vendorTypeAP]={name:'AP - Assets'};
+ f.invoice.fields[I.accounts]=links('rec212rPWpVSmXh8X');
+ f.invoice.fields[I.transactionBranch]=['Milwaukee'];
+ for(const [branch,expected] of [[{name:'Chicago'},['Chicago']],[{name:'Corporate'},['Overhead']],[null,[]]]){
+  f.invoice.fields[I.branch]=branch;
+  for(const code of ['INV-07','INV-17']){
+   assert.deepEqual((await f.evaluate(code)).categories[0].postings[0].branch,expected,code);
+  }
+ }
+});
+
 test('fixed asset rules match exact FIN account IDs and exclude dedicated asset flows',async()=>{
  const f=fixture();
  f.invoice.fields[I.type]={name:'AP'};

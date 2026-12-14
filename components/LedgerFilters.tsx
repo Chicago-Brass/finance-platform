@@ -33,7 +33,6 @@ export function LedgerFilters({ min, max, category, categories, onChange }: Pick
         <FilterField label="Maximum ($)" htmlFor="ledger-max"><input id="ledger-max" name="max" type="number" min="0" max={Number.MAX_SAFE_INTEGER / 100} step="0.01" defaultValue={max ?? ""} placeholder="No maximum" /></FilterField>
         <button className="btn btn-primary" type="submit">Apply filters</button>
       </form>
-      <p>Matches each journal line's debit or credit amount, including both limits.</p>
     </div>
   </DismissibleMenu>;
 }

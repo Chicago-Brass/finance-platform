@@ -144,7 +144,7 @@ export function ExpenseIssues() {
   });
 
   return <article className="report-page maintenance-page">
-    <ReportPageHeader title="Maintenance" description="Chicago Brass Inc. / Ledger rules and review" />
+    <ReportPageHeader title="Maintenance" />
     <MaintenanceTabs active="issues" />
     <section className="maintenance-issues" aria-label="Ledger issues">
       {query.error && <div role="alert"><p>Issues could not be refreshed.</p><button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></div>}

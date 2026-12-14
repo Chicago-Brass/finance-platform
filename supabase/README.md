@@ -25,6 +25,8 @@ provisioned separately.
 psql -X -v ON_ERROR_STOP=1 --single-transaction \
   -f supabase/bootstrap/20261214094603_ledger_baseline.sql \
   -f supabase/bootstrap/reference-catalog.sql \
+  -f supabase/migrations/20261214094935_link_prepaid_asset_to_fin.sql \
+  -f supabase/migrations/20261214102310_align_ledger_report_filters.sql \
   -f supabase/progress/verify.sql
 ```
 

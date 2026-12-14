@@ -1,40 +1,33 @@
 .journal-drawer .drill-header{align-items:center;padding:12px 18px}
 .journal-drawer .drill-close{font-size:22px;line-height:1}
 .journal-drawer .drill-heading h2{font-size:20px;line-height:26px;margin:0;white-space:nowrap}
-.journal-entry-panel.drill-drawer .drill-header{padding:14px 22px;background:var(--surface);color:var(--navy);border-color:var(--rule)}
+.journal-entry-panel.drill-drawer .drill-header{flex-wrap:nowrap;padding:14px 22px;background:var(--surface);color:var(--navy);border-color:transparent}
+.journal-entry-panel .drill-heading{flex-basis:0}
 .journal-entry-panel.drill-drawer .drill-header .drill-close{background:var(--surface);color:var(--navy);border-color:var(--rule)}
 .journal-entry-panel.drill-drawer .drill-header .drill-close:hover{background:var(--surface-2)}
 .journal-entry-panel.drill-drawer .drill-header .drill-close:focus-visible{--control-focus-color:var(--steel);--control-focus-border:inset 0 0 0 1px var(--steel)}
 .journal-content{container-type:inline-size;flex:1;min-height:0;overflow:auto;overscroll-behavior:none}
 .journal-detail{container-type:inline-size}
-.journal-section{padding:18px 22px}
-.journal-overview{padding:14px 22px 0}
-.journal-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:0;color:var(--ink-2);font-size:12px}
+.journal-section{padding:12px 22px}
 .journal-status{padding:2px 7px;border-radius:12px;background:#edf3ef;color:#295945;font-weight:650}
 .journal-status.pending{background:#e7f0fb;color:#254c78}
 .journal-status.rejected{background:#faeeee;color:#8a3533}
 .journal-section h3{margin:0 0 10px;color:var(--navy);font-size:15px;line-height:21px;font-weight:650}
-.journal-description{margin:7px 0 0;color:var(--ink);font-size:14px;font-weight:600;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
-.journal-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 18px;margin:0}
-.journal-fields>div{min-width:0}
-.journal-reference .journal-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
-.journal-record-link{color:var(--steel);text-underline-offset:2px}
-.journal-record-link svg{display:inline-block;width:13px;height:13px;vertical-align:middle}
-.journal-fields dt,.journal-notes h4{margin:0 0 3px;color:var(--ink-2);font-size:12px;font-weight:500}
-.journal-fields dd,.journal-reversal-label{margin:0;color:var(--ink);font-size:13px;line-height:18px;overflow-wrap:anywhere;white-space:pre-wrap}
-.journal-reversal-label{margin-top:10px}
+.journal-fields{display:grid;gap:7px;margin:0}
+.journal-fields>div{display:grid;grid-template-columns: clamp(104px, 20%, 148px) minmax(0, 1fr);gap:12px;align-items:baseline}
+.journal-source-action.btn.btn-quiet{min-height:24px;padding:2px 7px;gap:5px;font-size:12px;line-height:16px;text-decoration:none}
+.journal-source-action svg{width:12px;height:12px}
+.journal-fields dt{margin:0;color:var(--ink-2);font-size:12px;font-weight:500}
+.journal-fields dd{margin:0;color:var(--ink);font-size:13px;line-height:18px;overflow-wrap:anywhere;white-space:pre-wrap}
 .journal-section-heading{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
 .journal-section-heading h3{margin:0}
 .journal-section-heading span,.journal-empty{font-size:12px;color:var(--ink-2)}
-.journal-reference,.journal-actions{border-top:1px solid var(--rule)}
-.journal-notes,.journal-links{margin-top:12px}
 .journal-links{display:flex;flex-wrap:wrap;gap:8px 16px}
 .journal-links a{display:inline-flex;align-items:center;gap:5px;color:var(--steel);font-size:13px}
 .journal-links svg{width:14px;height:14px}
-.journal-notes p{margin:0;font-size:13px;line-height:19px;white-space:pre-wrap;overflow-wrap:anywhere}
-.journal-audit{padding:0 22px;border-top:1px solid var(--rule)}
-.journal-audit summary{padding:14px 0;color:var(--navy);cursor:pointer;font-size:13px;font-weight:650}
-.journal-audit .journal-fields{padding-bottom:16px}
+.journal-audit{margin-top:12px}
+.journal-audit summary{padding:6px 0;color:var(--navy);cursor:pointer;font-size:13px;font-weight:650}
+.journal-audit .journal-fields{margin-top:6px}
 .journal-actions{padding:12px 22px}
 .journal-actions .journal-reverse-action{color:#a12c29}
 /* Vertical wheel movement must reach the drawer when the table only overflows horizontally. */
@@ -55,12 +48,12 @@
 .general-ledger-table .ledger-entry-row:focus-visible{outline:2px solid var(--steel);outline-offset:-2px}
 @container (max-width:500px){
   .journal-section{padding:14px}
-  .journal-overview{padding:12px 14px 0}
-  .journal-audit{padding-inline:14px}
-  .journal-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
   .journal-account{min-width:128px}
   .journal-lines .account-pill-name{white-space:normal}
   .journal-lines thead th,.journal-lines tbody th,.journal-lines tbody td,.journal-lines tfoot th,.journal-lines tfoot td{padding-inline:7px}
+}
+@container (max-width:440px){
+  .journal-parties .journal-fields>div{grid-template-columns:minmax(0,1fr);gap:2px}
 }
 @media(max-width:420px){
   .journal-entry-panel.drill-drawer .drill-header{padding:10px 14px}
