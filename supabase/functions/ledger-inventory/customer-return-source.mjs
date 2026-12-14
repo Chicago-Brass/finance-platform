@@ -1,4 +1,5 @@
 import { customerReturnRules, planCustomerReturn, RETURN_MTA_BASE, RETURN_MTA_TABLE } from "./customer-returns.ts";
+import { RETURN_MTA_LEDGER } from "../_shared/schedule-mta.ts";
 import { IDs, validDate } from "./plan.ts";
 
 const OPS = "appHRH3XsxSDnNc6u";
@@ -25,6 +26,11 @@ const all = (records, field) => distinct(records.flatMap(record => links(record,
 const one = values => values.length === 1 ? values[0] : undefined;
 const qty = raw => typeof raw === "number" ? Math.round(raw * 10) : 0;
 
+export function isCustomerReturnCandidate(row) {
+  return row?.fields[mta.resolved] === true && !row.fields[RETURN_MTA_LEDGER.reverse] &&
+    Object.hasOwn(customerReturnRules, row.fields[mta.outcome]);
+}
+
 export function prepareCustomerReturns({ returns, originals, transactions, mirrors, lines, orders, vendors }, from, through) {
   const sources = records => new Map(records.map(row => [row.id, row]));
   const originalById = sources(originals), transactionById = sources(transactions), mirrorById = sources(mirrors);
@@ -33,7 +39,7 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
   for (const row of returns) {
     const f = row.fields;
     const action = f[mta.outcome];
-    if (!Object.hasOwn(customerReturnRules, action)) continue;
+    if (!Object.hasOwn(customerReturnRules, action) || f[RETURN_MTA_LEDGER.reverse]) continue;
     const receivedDate = one(distinct((f[mta.receivedDate] ?? []).map(day).filter(validDate)));
     try {
       const transactionId = one(links(row, mta.transaction));
@@ -89,22 +95,12 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
   return { ready, held };
 }
 
-export async function loadCustomerReturnSources(client, recordId) {
+export async function loadCustomerReturnSources(client, recordId, opsClient = client) {
   if (recordId !== undefined && !IDs.test(recordId)) throw new Error("Provide a Schedule return MTA record ID.");
-  const type = await client.sourceField(RETURN_MTA_BASE, RETURN_MTA_TABLE, mta.type);
-  const resolved = await client.sourceField(RETURN_MTA_BASE, RETURN_MTA_TABLE, mta.resolved);
-  const outcome = await client.sourceField(RETURN_MTA_BASE, RETURN_MTA_TABLE, mta.outcome);
-  const conditions = [`ARRAYJOIN(${type})="Return Transaction"`, resolved, outcome];
-  if (recordId) conditions.push(`RECORD_ID()=${JSON.stringify(recordId)}`);
-  const formula = `AND(${conditions.join(",")})`;
-  const returns = [];
-  let offset;
-  do {
-    const page = await client.querySourceRecords(RETURN_MTA_BASE, RETURN_MTA_TABLE, formula, Object.values(mta), offset);
-    offset = page.offset;
-    returns.push(...page.records);
-  } while (offset);
-  const get = (base, table, ids, fields) => client.readSourceRecords(base, table, ids, fields, false);
+  const fields = [...Object.values(mta), RETURN_MTA_LEDGER.reverse];
+  const returns = recordId ? await client.readSourceRecords(RETURN_MTA_BASE, RETURN_MTA_TABLE, [recordId], fields, false)
+    : await listResolvedReturns(client, fields);
+  const get = (base, table, ids, fields) => (base === OPS ? opsClient : client).readSourceRecords(base, table, ids, fields, false);
   const schedule = (table, ids, fields) => get(RETURN_MTA_BASE, table, ids, fields);
   const [originals, transactions] = await Promise.all([
     schedule(RETURN_MTA_TABLE, all(returns, mta.original), Object.values(mta)),
@@ -115,4 +111,20 @@ export async function loadCustomerReturnSources(client, recordId) {
   const orders = await get(OPS, OPS_PO, all(lines, line.po), Object.values(po));
   const vendors = await get(OPS, VENDOR, all(orders, po.vendor), [vendorName]);
   return { returns, originals, transactions, mirrors, lines, orders, vendors };
+}
+
+async function listResolvedReturns(client, fields) {
+  const type = await client.sourceField(RETURN_MTA_BASE, RETURN_MTA_TABLE, mta.type);
+  const resolved = await client.sourceField(RETURN_MTA_BASE, RETURN_MTA_TABLE, mta.resolved);
+  const outcome = await client.sourceField(RETURN_MTA_BASE, RETURN_MTA_TABLE, mta.outcome);
+  const conditions = [`ARRAYJOIN(${type})="Return Transaction"`, resolved, outcome];
+  const formula = `AND(${conditions.join(",")})`;
+  const returns = [];
+  let offset;
+  do {
+    const page = await client.querySourceRecords(RETURN_MTA_BASE, RETURN_MTA_TABLE, formula, fields, offset);
+    offset = page.offset;
+    returns.push(...page.records);
+  } while (offset);
+  return returns;
 }

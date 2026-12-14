@@ -62,12 +62,14 @@ before enabling a development writer. Production FIN metadata must contain produ
 
 ## Production scheduling
 
-Production enables 46 fully implemented T-Chart rules: 22 Expense, eight Invoice Entry and sixteen
-Payment, plus MAN-01 for direct manual journals. Partial, blocked, deferred and unrelated Other
-rules stay disabled. Their code is retained for later work.
-`supabase/operations/enable-fully-implemented.sql` captures this operational selection; migration
-or seed defaults are not proof of hosted enablement. Reapply the reviewed selection after a
-catalog seed/migration that changes enablement. Reversal remains available for stored originals.
+Production rule enablement is recorded in the hosted rule catalog and mirrored in
+`supabase/operations/enable-fully-implemented.sql`. Reapply the reviewed selection after a
+catalog seed or migration that changes enablement. Reversal remains available for stored originals.
+
+The Schedule and OPS native automations submit individual customer-return MTAs and count
+adjustment PO lines. The production-only `inventory-return-retries` job runs every five minutes.
+It retries MTAs already submitted by Schedule when the linked OPS disposition or Airtable
+writeback arrives later. It does not scan historical return records.
 
 The production-only `ledger-daily-dispatch` pg_cron job wakes every minute. Its private dispatcher
 starts one full posting run during the 23:00 hour in America/Chicago, keyed by the Chicago date.

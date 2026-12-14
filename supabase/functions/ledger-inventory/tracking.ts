@@ -54,11 +54,11 @@ export class InventoryAttemptRun {
       where ledger_rule_attempts.outcome<>'succeeded'`;
   }
 
-  async failed(sql: Sql) {
+  async finish(sql: Sql, outcome: "succeeded" | "failed") {
     if (!this.attempts.size) return;
     await sql.begin(async tx => {
       await tx`set local role service_role`;
-      await this.save(tx, "failed");
+      await this.save(tx, outcome);
     });
   }
 }

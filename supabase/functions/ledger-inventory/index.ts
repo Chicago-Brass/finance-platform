@@ -7,6 +7,9 @@ import { AirtableClient } from "../ledger-daily/airtable.ts";
 import { syncCommitmentPage } from "./commitments.ts";
 import { loadAirtableInventory } from "./airtable-source.mjs";
 import { planAirtableInventory } from "./airtable-plan.mjs";
+import { isCustomerReturnCandidate, loadCustomerReturnSources, prepareCustomerReturns } from "./customer-return-source.mjs";
+import { RETURN_MTA_TABLE } from "../_shared/schedule-mta.ts";
+import { ledgerWritebackToken } from "../_shared/ledger-writeback-token.ts";
 import { planCustomerReturn, type CustomerReturn } from "./customer-returns.ts";
 import { loadCountAdjustments, planStockCount, type StockCountAdjustment } from "./count-adjustments.ts";
 import { readDevelopLedgerReferences, syncLedgerLinks } from "../_shared/ledger-links.ts";
@@ -39,10 +42,10 @@ function requirePosted(result: PostingResult) {
     throw new Error("Inventory journals require an open accounting period and a posted source.");
 }
 
-async function developCountReferences(recordId: string) {
+async function developReferences(tableId: string, recordId: string) {
   return db().begin(async tx => {
     await tx`set local role service_role`;
-    return readDevelopLedgerReferences(tx, { tableId: OPS_LINE, recordId });
+    return readDevelopLedgerReferences(tx, { tableId, recordId });
   });
 }
 
@@ -60,7 +63,6 @@ async function postStockCount(run: InventoryAttemptRun, input: StockCountAdjustm
       where a.line_record_id=${input.id}`;
     if (saved) {
       if (!saved.same || !saved.active) throw new Error("This count adjustment already has a journal. Review its original posting.");
-      await run.save(tx, "succeeded");
       return { status: "duplicate", journalEntryIds: [saved.journal_id], identity };
     }
     const result = await postPayment(db(), event, { transaction: tx, inventory: true });
@@ -69,7 +71,6 @@ async function postStockCount(run: InventoryAttemptRun, input: StockCountAdjustm
       throw new Error("The existing count journal is missing its adjustment record.");
     await tx`insert into ledger_private.inventory_count_adjustments(line_record_id,identity,journal_id)
       values (${input.id},${tx.json(identity)},${result.journalEntryIds[0]}::uuid)`;
-    await run.save(tx, "succeeded");
     return { status: "posted", journalEntryIds: result.journalEntryIds, identity };
   });
 }
@@ -86,7 +87,6 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
     if (saved) {
       if (!saved.same || saved.status !== "posted")
         throw new Error("The return MTA already has a different posted disposition. Review its journal.");
-      await run.save(tx, "succeeded");
       return { status: "duplicate", journalEntryIds: [saved.journal_id] };
     }
     const originals = input.originals.map(row => row.id);
@@ -102,7 +102,6 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
       throw new Error("The existing return journal is missing its disposition record.");
     await tx`insert into ledger_private.inventory_customer_returns(return_mta_id,plan,journal_id)
       values (${input.id},${tx.json({ input, allocations })},${result.journalEntryIds[0]}::uuid)`;
-    await run.save(tx, "succeeded");
     return { status: "posted", journalEntryIds: result.journalEntryIds, allocations };
   });
 }
@@ -259,6 +258,57 @@ async function returnDirect(run: InventoryAttemptRun, input: Cancellation) {
   });
 }
 
+async function returnRetry(recordId: string, complete: boolean) {
+  await db().begin(async tx => {
+    await tx`set local role service_role`;
+    if (complete) {
+      await tx`delete from ledger_private.inventory_return_retries where record_id=${recordId}`;
+    } else {
+      await tx`insert into ledger_private.inventory_return_retries (record_id,retry_at)
+        values (${recordId},now() + interval '2 hours') on conflict (record_id) do nothing`;
+    }
+  });
+}
+
+async function claimReturnRetry() {
+  return db().begin(async tx => {
+    await tx`set local role service_role`;
+    const [retry] = await tx<{ record_id: string }[]>`with due as (
+      select record_id from ledger_private.inventory_return_retries where retry_at <= now()
+      order by retry_at,record_id limit 1 for update skip locked
+    ) update ledger_private.inventory_return_retries r set retry_at=now() + interval '2 hours'
+      from due where r.record_id=due.record_id returning r.record_id`;
+    return retry;
+  });
+}
+
+async function syncCustomerReturn(recordId: string, token: string, opsToken: string, dryRun: boolean, runKey?: unknown) {
+  const deadline = Date.now() + 90_000;
+  const client = new AirtableClient(token, deadline, fetch, { readOnly: true });
+  const ops = new AirtableClient(opsToken, deadline, fetch, { readOnly: true });
+  // Register before reading Airtable so a temporary API or writeback failure can be retried.
+  if (!dryRun) await returnRetry(recordId, false);
+  const evidence = await loadCustomerReturnSources(client, recordId, ops);
+  if (!isCustomerReturnCandidate(evidence.returns[0])) {
+    if (!dryRun) await returnRetry(recordId, true);
+    return { status: "skipped", reason: "No resolved customer return outcome, or Reverse Ledger is checked." };
+  }
+  const { ready, held } = prepareCustomerReturns(evidence, "0001-01-01", "9999-12-31");
+  if (!ready.length) return { status: "waiting", reason: held[0]?.reason ?? "The owning return and OPS disposition are incomplete." };
+  if (dryRun) return { status: "ready", rule: ready[0].plan.event.categories[0].ruleCode, date: ready[0].plan.event.entryDate };
+  const run = new InventoryAttemptRun(runKey);
+  try {
+    const result = await postCustomerReturn(run, ready[0].input);
+    const links = await syncLedgerLinks(db(), { tableId: RETURN_MTA_TABLE, recordId }, token, fetch, deadline);
+    await run.finish(db(), "succeeded");
+    await returnRetry(recordId, true);
+    return { ...result, ledgerPostings: links.postings };
+  } catch (error) {
+    await run.finish(db(), "failed").catch(() => console.error("Inventory attempt tracking failed."));
+    throw error;
+  }
+}
+
 Deno.serve(async request => {
   if (!sql && !production) return Response.json({ error: "Inventory is unavailable in this project." }, { status: 404 });
   const key = request.headers.get("apikey");
@@ -280,7 +330,7 @@ Deno.serve(async request => {
       const client = new AirtableClient(token, Date.now() + 85_000, fetch, { readOnly: true });
       return Response.json(await syncCommitmentPage(db(), client, input.from, input.to, input.dryRun === true));
     }
-    if (!service && input.mode !== "stock-count-sync") return Response.json({ error: "Unauthorized." }, { status: 401 });
+    if (!service && !["stock-count-sync", "customer-return-sync", "customer-return-retries"].includes(input.mode)) return Response.json({ error: "Unauthorized." }, { status: 401 });
     if (input.mode === "preview-source" && production) {
       const { from: start, to: through } = input;
       if (!validDate(start) || !validDate(through) || start > through)
@@ -297,32 +347,57 @@ Deno.serve(async request => {
       return Response.json(buildPlan(input.lines, input.bills));
     }
     if (input.mode === "stock-count-sync" && production) {
-      const token = Deno.env.get("LEDGER_OPS_AIRTABLE_WRITE_PAT");
+      const token = ledgerWritebackToken(OPS_LINE, production);
       if (!token) return Response.json({ error: "OPS ledger writeback is unavailable." }, { status: 503 });
       if (typeof input.recordId !== "string" || !IDs.test(input.recordId)) throw new Error("Provide one OPS PO line ID.");
       const deadline = Date.now() + 90_000;
       const client = new AirtableClient(token, deadline, fetch, { readOnly: true });
       const { ready, held } = await loadCountAdjustments(client, input.from, input.to, input.recordId);
+      if (input.dryRun === true && service) return Response.json(ready.length ? {
+        status: "ready", rule: ready[0].plan.event.categories[0].ruleCode, date: ready[0].input.adjustedOn,
+      } : { status: "skipped", reason: held[0]?.reason ?? "No eligible OPS count adjustment in the date range." });
+      if (input.dryRun === true) return Response.json({ error: "Use service authentication for a preview." }, { status: 401 });
       if (held.length || !ready.length) throw new Error(held[0]?.reason ?? "The OPS line has no eligible count adjustment in this date range.");
       run = new InventoryAttemptRun(input.runKey);
       const result = await postStockCount(run, ready[0].input);
       const links = await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId: input.recordId }, token, fetch, deadline);
+      await run.finish(db(), "succeeded");
       return Response.json({ ...result, ledgerPostings: links.postings });
+    }
+    if (["customer-return-sync", "customer-return-retries"].includes(input.mode) && production) {
+      const token = ledgerWritebackToken(RETURN_MTA_TABLE, production);
+      const opsToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT");
+      if (!token || !opsToken) return Response.json({ error: "Schedule writeback or OPS read access is unavailable." }, { status: 503 });
+      if (input.mode === "customer-return-retries") {
+        const retry = await claimReturnRetry();
+        if (!retry) return Response.json({ checked: 0 });
+        const { status } = await syncCustomerReturn(retry.record_id, token, opsToken, false);
+        return Response.json({ checked: 1, status });
+      }
+      if (typeof input.recordId !== "string" || !IDs.test(input.recordId)) throw new Error("Provide one Schedule return MTA ID.");
+      if (input.dryRun === true && !service) return Response.json({ error: "Use service authentication for a preview." }, { status: 401 });
+      return Response.json(await syncCustomerReturn(input.recordId, token, opsToken, input.dryRun === true, input.runKey));
     }
     if (production) return Response.json({ error: "Production inventory is available for preview." }, { status: 409 });
     if (input.mode === "customer-return-preview") return Response.json(planCustomerReturn(input.returnMta));
     if (input.mode === "stock-count-preview") return Response.json(planStockCount(input.adjustment));
-    if (input.mode === "stock-count-reverse") {
+    if (input.mode === "stock-count-reverse" || input.mode === "customer-return-reverse") {
+      const tableId = input.mode === "stock-count-reverse" ? OPS_LINE : RETURN_MTA_TABLE;
       const result = await reverseJournals(db(), {
-        source: { tableId: OPS_LINE, recordId: input.recordId }, reversalDate: input.reversalDate,
+        source: { tableId, recordId: input.recordId }, reversalDate: input.reversalDate,
       });
-      return Response.json({ ...result, ledgerReferences: await developCountReferences(input.recordId) });
+      return Response.json({ ...result, ledgerReferences: await developReferences(tableId, input.recordId) });
     }
     run = new InventoryAttemptRun(input.runKey);
-    if (input.mode === "customer-return-post") return Response.json(await postCustomerReturn(run, input.returnMta));
+    if (input.mode === "customer-return-post") {
+      const result = await postCustomerReturn(run, input.returnMta);
+      await run.finish(db(), "succeeded");
+      return Response.json({ ...result, ledgerReferences: await developReferences(RETURN_MTA_TABLE, input.returnMta.id) });
+    }
     if (input.mode === "stock-count-post") {
       const result = await postStockCount(run, input.adjustment);
-      return Response.json({ ...result, ledgerReferences: await developCountReferences(input.adjustment.id) });
+      await run.finish(db(), "succeeded");
+      return Response.json({ ...result, ledgerReferences: await developReferences(OPS_LINE, input.adjustment.id) });
     }
     if (input.mode === "stock-state") {
       const ids = input.lineIds as string[];
@@ -383,7 +458,7 @@ Deno.serve(async request => {
     return Response.json({ error: "Invalid inventory operation." }, { status: 400 });
   } catch (error) {
     if (sql && run) {
-      try { await run.failed(sql); }
+      try { await run.finish(sql, "failed"); }
       catch { console.error("Inventory attempt tracking failed."); }
     }
     return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 422 });

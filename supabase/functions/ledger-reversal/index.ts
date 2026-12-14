@@ -5,13 +5,12 @@ import { type ReversalRequest } from "./reversal.ts";
 import { reverseAndSync } from "./service.ts";
 import { PostingError } from "../ledger-payment/errors.ts";
 import { inDatabaseRegion } from "../_shared/database-region.ts";
-import { OPS_LINE } from "../_shared/ops-po-line.ts";
+import { ledgerWritebackToken } from "../_shared/ledger-writeback-token.ts";
 
 // ==================== CONFIGURATION ====================
 const environment = {
   databaseUrl: Deno.env.get("SUPABASE_DB_URL") ?? "",
   webhookSecret: Deno.env.get("LEDGER_WEBHOOK_SECRET") ?? "",
-  airtableToken: Deno.env.get("AIRTABLE_PAT") ?? "",
 };
 
 const sql = environment.databaseUrl
@@ -20,11 +19,8 @@ const sql = environment.databaseUrl
 
 // ==================== HTTP ENTRY ====================
 const region = { projectUrl: Deno.env.get("SUPABASE_URL") ?? "", executionRegion: Deno.env.get("SB_REGION") ?? "", webhookSecret: environment.webhookSecret };
-function reversalToken(event: ReversalRequest) {
-  if (event.source?.tableId !== OPS_LINE) return environment.airtableToken;
-  const production = region.projectUrl === "https://inzobaubbikyiekcfarj.supabase.co";
-  return production ? Deno.env.get("LEDGER_OPS_AIRTABLE_WRITE_PAT") ?? "" : "";
-}
+const production = region.projectUrl === "https://inzobaubbikyiekcfarj.supabase.co";
+const reversalToken = (event: ReversalRequest) => ledgerWritebackToken(event.source?.tableId, production);
 Deno.serve((request: Request) => inDatabaseRegion(request, "ledger-reversal", region, request =>
   handleRequest(request, environment, (event: ReversalRequest & { dashboard?: ReversalRequest }) => {
     // The wrapper makes an older deployed receiver reject this request instead of reversing the whole source.

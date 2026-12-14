@@ -42,6 +42,9 @@ async function main() {
 
 /** @type {Record<string, {reverse: string, reverseDate: string}>} */
 const SOURCE_FIELDS = {
+    tblwb6hTGQddUcwv3: { // Schedule customer return MTA
+        reverse: "fldBlOLpG4Sy2SItn", reverseDate: "fldxxPwQYoGcaetqy",
+    },
     tblWJa1fBZ5N3Gr2R: { // OPS count adjustment PO line
         reverse: "fldXO0mOsft92BcAA", reverseDate: "fldYiduwip2i6setZ",
     },
@@ -95,8 +98,8 @@ PURPOSE / RUNTIME
   One instance per owning table. Trigger: Reverse Ledger is checked, or Cancel Entry for Direct Journal Entries.
 INPUTS / SECRET
   sourceTableId: a configured FIN Payments, Invoices, Invoice Lines, Prepay Expenses Log
-    Depreciation Table, Shipping Records, Direct Journal Entries or OPS PO Lines ID from SOURCE_FIELDS.
-  Only posted STK-12A/B count adjustments can be reversed from OPS PO Lines.
+    Depreciation Table, Shipping Records, Direct Journal Entries, OPS PO Lines or Schedule MTA ID from SOURCE_FIELDS.
+  Only a standalone STK-12A/B adjustment or STK-08/09/10 customer return can be reversed from its owning inventory table.
   sourceRecordId: trigger's Airtable record ID.
   SOURCE_FIELDS holds the reverse checkbox and manual date-only field IDs for each table.
   ledgerReversalUrl: https://inzobaubbikyiekcfarj.supabase.co/functions/v1/ledger-reversal

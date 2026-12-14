@@ -6,9 +6,12 @@ import { LOAN_TABLE, LOAN_LINK_FIELDS } from "./loan-record.ts";
 import { MANUAL_TABLE, MANUAL_FIELDS } from "./manual-journal.ts";
 import { OPS_BASE, OPS_LINE, OPS_LINE_LEDGER } from "./ops-po-line.ts";
 
+import { RETURN_MTA_BASE, RETURN_MTA_TABLE, RETURN_MTA_LEDGER } from "./schedule-mta.ts";
+
 export const FIN_BASE = "app0Q1UMEdUeWl538";
 export const LINK_FIELDS = {
   [OPS_LINE]: { reference: OPS_LINE_LEDGER.reference, base: OPS_BASE },
+  [RETURN_MTA_TABLE]: { reference: RETURN_MTA_LEDGER.reference, base: RETURN_MTA_BASE },
   [LOAN_TABLE]: { reference: LOAN_LINK_FIELDS.reference },
   [MANUAL_TABLE]: { reference: MANUAL_FIELDS.reference, posted: MANUAL_FIELDS.posted },
   tblrnXm1HN9y6HPxY: { reference: "fldjKkpuYD0wdISuL" }, // Shipping Records
@@ -20,6 +23,7 @@ export const LINK_FIELDS = {
 } as const;
 export const REVERSE_FIELDS: Readonly<Record<string, {reverse: string; reverseDate: string}>> = {
   [OPS_LINE]: {reverse: OPS_LINE_LEDGER.reverse, reverseDate: OPS_LINE_LEDGER.reverseDate},
+  [RETURN_MTA_TABLE]: {reverse: RETURN_MTA_LEDGER.reverse, reverseDate: RETURN_MTA_LEDGER.reverseDate},
   [LOAN_TABLE]: {reverse: LOAN_LINK_FIELDS.reverse, reverseDate: LOAN_LINK_FIELDS.reverseDate},
   [MANUAL_TABLE]: {reverse: MANUAL_FIELDS.cancelled, reverseDate: MANUAL_FIELDS.reverseDate},
   tblrnXm1HN9y6HPxY: {reverse: "fld4Yt3NM58rdq8h7", reverseDate: "fldGuMWL4ZaEikHBW"},
@@ -108,7 +112,7 @@ async function ledgerLinkRows(tx: TransactionSql, source: LedgerSource) {
       o.entry_date::text, o.status::text, r.id::text as reversal_id, r.entry_date::text as reversal_date, o.posting_cycle::text
     from ledger_private.current_airtable_journals(${source.tableId},${source.recordId}) o
     left join public.journal_entries r on r.reverses_entry_id=o.id
-      and (r.status='posted' or (r.status='pending' and o.source_table<>${OPS_LINE}))
+      and (r.status='posted' or (r.status='pending' and o.source_table not in (${OPS_LINE},${RETURN_MTA_TABLE})))
     where o.source_system='airtable' and o.source_table=${source.tableId} and o.source_record_id=${source.recordId}
       and o.status in ('posted','pending') and o.reverses_entry_id is null
     order by o.rule_code, o.source_entry_key, o.id`;

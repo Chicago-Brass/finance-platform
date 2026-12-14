@@ -29,8 +29,9 @@ await main();
 
 /*
 DOCS
-  Native OPS automation. Watch Adjustment Context, Inventory Adjusted, Quantity, PO Line Cost,
-  Item, Line Source and the linked PO. Pass the trigger's sourceRecordId and the ledgerInventoryUrl.
+  Native OPS automation. Trigger when a Shortage or Overage line has an adjustment date, an item,
+  positive PO Line Cost, nonzero Quantity and Reverse Ledger unchecked. The worker also verifies
+  the dedicated Inventory Adjustment line or PO. Pass sourceRecordId and ledgerInventoryUrl.
   Use a separate Reverse Ledger checkbox automation with ledger-reversal.js.
   The Supabase worker rereads the source, validates the quantity and cost, and owns Ledger References.
   Exclude Ledger References and Reverse Date from posting triggers to prevent writeback loops.

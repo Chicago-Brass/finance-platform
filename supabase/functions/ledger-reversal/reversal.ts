@@ -5,6 +5,8 @@ import { PostingError } from "../ledger-payment/errors.ts";
 import { LOAN_TABLE } from "../_shared/loan-record.ts";
 import { MANUAL_TABLE } from "../_shared/manual-journal.ts";
 import { OPS_LINE } from "../_shared/ops-po-line.ts";
+import { RETURN_MTA_TABLE } from "../_shared/schedule-mta.ts";
+import { customerReturnRules } from "../ledger-inventory/customer-returns.ts";
 import { stockCountRules } from "../ledger-inventory/count-adjustments.ts";
 
 export interface ReversalRequest {
@@ -41,8 +43,10 @@ export interface ReversalResult {
 
 const PAYMENTS = "tblR61NG9i0giid28";
 const INVOICES = "tbldQXuqNEp8G5pfs";
-const SOURCES = [LOAN_TABLE, PAYMENTS, INVOICES, "tblV26TC0f6CKDneL", "tblC0dbO5UMXzHma9", "tbl1LgiUYt7Gc492d", "tblrnXm1HN9y6HPxY", MANUAL_TABLE, OPS_LINE];
+const SOURCES = [LOAN_TABLE, PAYMENTS, INVOICES, "tblV26TC0f6CKDneL", "tblC0dbO5UMXzHma9", "tbl1LgiUYt7Gc492d", "tblrnXm1HN9y6HPxY", MANUAL_TABLE, OPS_LINE, RETURN_MTA_TABLE];
 const countRules = new Set<string>(Object.values(stockCountRules).map(rule => rule.code));
+
+const returnRules = new Set<string>(Object.values(customerReturnRules).map(rule => rule.code));
 
 // ==================== CORE ====================
 
@@ -68,6 +72,11 @@ export async function reverseJournals(sql: Sql, request: ReversalRequest, option
     if (source.tableId === OPS_LINE &&
         (currentJournals.length !== 1 || !countRules.has(currentJournals[0].rule_code ?? ""))) {
       throw new PostingError("PO-line reversal requires one posted inventory count adjustment. Review other inventory journals with Finance.");
+    }
+    if (source.tableId === RETURN_MTA_TABLE &&
+        (currentJournals.length !== 1 || currentJournals[0].status !== "posted" ||
+          !returnRules.has(currentJournals[0].rule_code ?? ""))) {
+      throw new PostingError("MTA reversal requires one posted customer return journal.");
     }
     const withdrawn = await tx<{ id: string }[]>`select e.id::text from public.journal_entries e
       join public.ledger_posting_requests r on r.id=e.posting_request_id and r.kind='posting'

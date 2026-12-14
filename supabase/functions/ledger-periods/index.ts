@@ -1,7 +1,7 @@
 import postgres from "npm:postgres@3.4.9";
 import { changePeriod, reviewRequest, completeWriteback } from "./service.ts";
 import { PostingError } from "../ledger-payment/errors.ts";
-import { OPS_LINE } from "../_shared/ops-po-line.ts";
+import { ledgerWritebackToken } from "../_shared/ledger-writeback-token.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const production = url === "https://inzobaubbikyiekcfarj.supabase.co";
@@ -62,14 +62,12 @@ Deno.serve(async (request) => {
         body.reason,
         body.postingDate,
       );
-      const writebackToken = result.source.tableId === OPS_LINE
-        ? (production ? Deno.env.get("LEDGER_OPS_AIRTABLE_WRITE_PAT") : undefined)
-        : Deno.env.get("AIRTABLE_PAT");
+      const writebackToken = ledgerWritebackToken(result.source.tableId, production);
       return json(
         await completeWriteback(
           sql,
           result,
-          writebackToken ?? "",
+          writebackToken,
         ),
       );
     }

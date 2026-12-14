@@ -7,6 +7,7 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const tableId = "tblR61NG9i0giid28", recordId = "rec00000000000001";
 const original = "11111111-1111-4111-8111-111111111111", reversal = "22222222-2222-4222-8222-222222222222";
 const fieldIds = {
+    tblwb6hTGQddUcwv3: { reverse: "fldBlOLpG4Sy2SItn", reverseDate: "fldxxPwQYoGcaetqy" },
     tblWJa1fBZ5N3Gr2R: { reverse: "fldXO0mOsft92BcAA", reverseDate: "fldYiduwip2i6setZ" },
     tblCoBk0WB46B662R: { reverse: "flddPrINXnyy3oyBH", reverseDate: "fld1TFuRQFzFCpl1q", journalIds: "fldZ5cy7agivOFyCv", reversalIds: "fld07eKm90lD9REm0" },
     tblrnXm1HN9y6HPxY: { reverse: "fld4Yt3NM58rdq8h7", reverseDate: "fldGuMWL4ZaEikHBW", journalIds: "fldAnSta5oo9el7xm", reversalIds: "fldDSYAiyS6IjgAA7" },
@@ -69,7 +70,7 @@ function harness({ fields = {}, config = {}, ok = true, result, missing = false,
         assert.equal(h.calls[0].source.tableId, "tbldQXuqNEp8G5pfs"); assert.equal(h.calls[0].journalEntryIds, undefined);
     });
     await check("line and log sources reverse only their own journals", async () => {
-        for (const sourceTableId of ["tblV26TC0f6CKDneL", "tbl1LgiUYt7Gc492d", "tblC0dbO5UMXzHma9", "tblrnXm1HN9y6HPxY", "tblWJa1fBZ5N3Gr2R"]) {
+        for (const sourceTableId of ["tblV26TC0f6CKDneL", "tbl1LgiUYt7Gc492d", "tblC0dbO5UMXzHma9", "tblrnXm1HN9y6HPxY", "tblWJa1fBZ5N3Gr2R", "tblwb6hTGQddUcwv3"]) {
             const h = harness({ config: { sourceTableId }, fields: { reverseDate: "2026-10-15" } });
             await h.run(); assert.equal(h.calls[0].source.tableId, sourceTableId);
             assert.equal(h.state.reversalIds, null);

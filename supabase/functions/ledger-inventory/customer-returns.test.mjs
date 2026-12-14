@@ -59,3 +59,45 @@ test("a vendor return only qualifies once its linked Return PO is Fully Received
   incomplete.destinations[0].returnPoStatus = "Confirmed";
   assert.throws(() => planCustomerReturn(incomplete), /must be Fully Received/);
 });
+
+test("single-return loading reads the owner by ID and keeps OPS reads on the OPS client", async () => {
+  const { loadCustomerReturnSources } = await import("./customer-return-source.mjs");
+  const { RETURN_MTA_BASE, RETURN_MTA_LEDGER } = await import("../_shared/schedule-mta.ts");
+  const id = rid(80), original = rid(81), destination = rid(82), opsLine = rid(83);
+  const calls = [];
+  const schedule = {
+    async readSourceRecords(base, table, ids, fields) {
+      assert.equal(base, RETURN_MTA_BASE);
+      calls.push({ table, ids });
+      if (ids.includes(id)) {
+        assert.equal(table, RETURN_MTA_TABLE);
+        assert.ok(fields.includes(RETURN_MTA_LEDGER.reverse));
+        return [{ id, fields: { fldmqQKV8BkRVqDcS: [original], fldRXVl0j8qUyuvMN: [destination] } }];
+      }
+      if (ids.includes(destination)) return [{ id: destination, fields: { fldl2VLRmAYt4BqHX: opsLine } }];
+      return [];
+    },
+  };
+  const ops = {
+    async readSourceRecords(base, table, ids) {
+      assert.equal(base, "appHRH3XsxSDnNc6u");
+      calls.push({ table, ids });
+      return [];
+    },
+  };
+  const data = await loadCustomerReturnSources(schedule, id, ops);
+  assert.equal(data.returns[0].id, id);
+  assert.ok(calls.some(call => call.table === "tblWJa1fBZ5N3Gr2R" && call.ids.includes(opsLine)));
+});
+
+test("a return with its reversal checkbox checked stays out of posting", async () => {
+  const { prepareCustomerReturns } = await import("./customer-return-source.mjs");
+  const { RETURN_MTA_LEDGER } = await import("../_shared/schedule-mta.ts");
+  const row = { id: rid(90), fields: {
+    fld9Azgp37tOlRAGK: "Add To Stock", fldVGXv4qNnPqXclc: [day], [RETURN_MTA_LEDGER.reverse]: true,
+  } };
+  const sources = { returns: [row], originals: [], transactions: [], mirrors: [], lines: [], orders: [], vendors: [] };
+  assert.deepEqual(prepareCustomerReturns(sources, day, day), { ready: [], held: [] });
+  delete row.fields[RETURN_MTA_LEDGER.reverse];
+  assert.equal(prepareCustomerReturns(sources, day, day).held[0].id, row.id);
+});
