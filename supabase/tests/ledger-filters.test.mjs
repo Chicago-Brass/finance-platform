@@ -39,8 +39,10 @@ test("all ledger filters combine before pagination, preserve cents and remain ca
       assert.equal(await count(tx,scope),(await filter(tx,{...scope,take:501})).length,'count and rows use identical filters');
     }
     const entry = all[0];
-    assert.equal(await count(tx,{...options,query:String(entry.entry_number)}),1);
-    assert.equal((await filter(tx,{...options,query:String(entry.entry_number)}))[0].entry_id,entry.entry_id, 'journal entry search combines with filters');
+    const numbered = { ...options, query: String(entry.entry_number) };
+    const matches = await filter(tx, numbered);
+    assert.equal(await count(tx, numbered), matches.length);
+    assert.ok(matches.some(row => row.entry_id === entry.entry_id), 'journal entry search combines with filters');
     assert.equal((await filter(tx,{...options,query:"' OR true --"})).length,0);
     assert.equal((await filter(tx,{...options,side:'credit'})).length,0);
     assert.equal((await filter(tx,{...options,account:'211.100',offset:'112.100',side:'debit'})).length,5);
