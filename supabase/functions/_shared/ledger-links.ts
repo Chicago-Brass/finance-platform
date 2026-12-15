@@ -120,10 +120,10 @@ async function ledgerLinkRows(tx: TransactionSql, source: LedgerSource) {
   return rows;
 }
 
-export async function syncInventoryBillLinks(sql: Sql, ids: string[], token: string, fetcher: typeof fetch,
-    deadline: number, dryRun: boolean) {
-  const tableId = VENDOR_BILL;
+export async function syncInventorySourceLinks(sql: Sql, tableId: typeof VENDOR_BILL | typeof OPS_LINE, ids: string[], token: string,
+    fetcher: typeof fetch, deadline: number, dryRun: boolean) {
   const reference = LINK_FIELDS[tableId].reference;
+  const ownerRules = tableId === VENDOR_BILL ? ["STK-04A", "STK-04B"] : ["STK-02"];
   const url = linkUrl({tableId, recordId: ids[0]});
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   const pending: string[] = [];
@@ -151,7 +151,7 @@ export async function syncInventoryBillLinks(sql: Sql, ids: string[], token: str
       const edits: { id: string; fields: Record<string, string> }[] = [];
       for (const id of chunk) {
         const rows = await ledgerLinkRows(tx, { tableId, recordId: id });
-        if (!rows.some(row => row.status === "posted" && (row.rule === "STK-04A" || row.rule === "STK-04B")) ||
+        if (!rows.some(row => row.status === "posted" && ownerRules.includes(row.rule)) ||
             !prior.has(id)) {
           result.pending.push(id);
           continue;

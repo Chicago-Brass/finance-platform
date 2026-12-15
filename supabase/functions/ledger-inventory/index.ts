@@ -12,7 +12,7 @@ import { RETURN_MTA_TABLE } from "../_shared/schedule-mta.ts";
 import { ledgerWritebackToken } from "../_shared/ledger-writeback-token.ts";
 import { planCustomerReturn, type CustomerReturn } from "./customer-returns.ts";
 import { loadCountAdjustments, planStockCount, type StockCountAdjustment } from "./count-adjustments.ts";
-import { readDevelopLedgerReferences, syncInventoryBillLinks, syncLedgerLinks } from "../_shared/ledger-links.ts";
+import { readDevelopLedgerReferences, syncInventorySourceLinks, syncLedgerLinks } from "../_shared/ledger-links.ts";
 import { reverseJournals } from "../ledger-reversal/reversal.ts";
 import { accountingDate } from "../_shared/accounting-date.ts";
 import type { InventorySource } from "./customer-allocations.ts";
@@ -471,16 +471,17 @@ Deno.serve(async request => {
       const preview = input.dryRun === true ? { offset: input.offset, asOf: input.asOf } : undefined;
       return Response.json(await syncCommitmentPage(db(), client, schedule, input.from, input.to, preview));
     }
-    if (input.mode === "sync-bill-links" && production) {
+    if (["sync-bill-links", "sync-receipt-links"].includes(input.mode) && production) {
       const ids: unknown = input.recordIds;
       if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
-          ids.some(id => typeof id !== "string" || !IDs.test(id))) throw new Error("Provide up to 100 FIN invoice IDs.");
-      const token = Deno.env.get("AIRTABLE_PAT");
-      if (!token) return Response.json({ error: "FIN ledger writeback is unavailable." }, { status: 503 });
+          ids.some(id => typeof id !== "string" || !IDs.test(id))) throw new Error("Provide up to 100 Airtable record IDs.");
+      const tableId = input.mode === "sync-bill-links" ? FIN_INVOICE : OPS_LINE;
+      const token = ledgerWritebackToken(tableId, production);
+      if (!token) return Response.json({ error: "Inventory ledger writeback is unavailable." }, { status: 503 });
       const deadline = Date.now() + 85_000;
       const dryRun = input.dryRun !== false;
       const client = new AirtableClient(token, deadline, fetch, { readOnly: dryRun });
-      return Response.json(await syncInventoryBillLinks(db(), ids, token, client.fetch.bind(client), deadline, dryRun));
+      return Response.json(await syncInventorySourceLinks(db(), tableId, ids, token, client.fetch.bind(client), deadline, dryRun));
     }
     if (input.mode === "sync-vendor-bill" && production) return Response.json(await syncVendorBill(input));
     if (input.mode === "sync-ops-line" && production) {

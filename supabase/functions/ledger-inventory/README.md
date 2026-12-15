@@ -46,10 +46,11 @@ Send the full linked PO history in one group so partial bills and receipts use t
 The inventory writer accepts the legacy EXP-15 event when the date, payable and total ordinary product cost agree. The legacy journal remains the source for billed freight and branch allocation on settlement. A changed accounting date remains a review item.
 
 The daily invoice worker recognizes existing STK-04A/B journals under the same source when
-processing an EXP-15 candidate. The production `sync-bill-links` operation refreshes Ledger
-References for up to 100 invoices that already have a posted STK-04A/B journal. It defaults
-to dry run and returns any IDs whose references could not be confirmed. It writes only the
-reference field and preserves other environments' entries.
+processing an EXP-15 candidate. The production `sync-bill-links` and `sync-receipt-links`
+operations refresh Ledger References for up to 100 invoices with a posted STK-04A/B journal
+or PO lines with a posted STK-02 journal. They default to dry run and return any IDs whose
+references could not be confirmed. They write only the reference field and preserve other
+environments' entries.
 
 When STK-04A and STK-04B are enabled, the FIN worker checks ordinary product bills against their
 owning OPS purchase orders before the legacy posting. Eligible invoices post under the inventory
