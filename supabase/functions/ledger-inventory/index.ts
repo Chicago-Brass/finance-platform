@@ -16,6 +16,8 @@ import { readDevelopLedgerReferences, syncInventorySourceLinks, syncLedgerLinks 
 import { reverseJournals } from "../ledger-reversal/reversal.ts";
 import { accountingDate } from "../_shared/accounting-date.ts";
 import type { InventorySource } from "./customer-allocations.ts";
+import { cancelledAssignment, currentStock, RETURN_TO_STOCK, RETURN_TO_STOCK_ON } from "./stock-intake.ts";
+import { OPS_BASE } from "../_shared/ops-po-line.ts";
 
 const url = Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "");
 const dbUrl = Deno.env.get("SUPABASE_DB_URL");
@@ -247,16 +249,16 @@ async function syncVendorBill(input: { recordId: string; entryDate: string; gros
   }
 }
 
-async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string) {
+async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, deadline = Date.now() + 80_000) {
   if (typeof recordId !== "string" || !IDs.test(recordId)) throw new Error("Provide one OPS PO line ID.");
   const token = Deno.env.get("AIRTABLE_PAT");
   const linkedToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? token;
   const opsToken = ledgerWritebackToken(OPS_LINE, production);
   if (!token || !linkedToken || !opsToken) throw new Error("FIN or OPS ledger access is unavailable.");
-  const deadline = Date.now() + 80_000;
   const scheduleToken = ledgerWritebackToken(RETURN_MTA_TABLE, production) ?? linkedToken;
   const through = accountingDate(new Date().toISOString());
-  const data: { opsLines?: InventorySource[]; bills?: InventorySource[] } = await loadAirtableInventory({ start: "0001-01-01", through, token, linkedToken,
+  const data: { opsLines?: InventorySource[]; bills?: InventorySource[]; assignments?: InventorySource[];
+    scheduleMtas?: InventorySource[] } = await loadAirtableInventory({ start: "0001-01-01", through, token, linkedToken,
     scheduleToken, deadline, lineIds: [recordId], invoiceIds: undefined });
   const raw = data.opsLines?.find(row => row.id === recordId);
   if (!raw || raw.fields.fldXO0mOsft92BcAA) return { status: "skipped" };
@@ -271,16 +273,41 @@ async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string) {
   });
   const run = new InventoryAttemptRun(runKey);
   let changed = false;
+  const cancelled = cancelledAssignment(raw, data.assignments ?? []);
+  if (cancelled) {
+    const costs = await db().begin(async tx => {
+      await tx`set local role service_role`;
+      return tx<{ invoice: string; processed: boolean }[]>`
+        select c.invoice_record_id as invoice, exists(
+          select from ledger_private.inventory_direct_returns r where r.line_record_id=c.line_record_id
+            and r.invoice_record_id=c.invoice_record_id and r.cancellation_id=${cancelled.cancellation}
+        ) as processed
+        from ledger_private.inventory_bill_costs c join public.journal_entries j on j.id=c.journal_id
+        where c.line_record_id=${line.id} and not c.stock and c.quantity_tenths >= ${cancelled.quantity}
+          and j.entry_date<=${cancelled.date} and j.status='posted'
+          and not exists (select from public.journal_entries r where r.reverses_entry_id=j.id and r.status in ('posted','pending'))`;
+    });
+    if (costs.length === 1 && !costs[0].processed) {
+      const { available } = currentStock(raw, data.scheduleMtas ?? [], line, through, snapshot);
+      const baseline = snapshot?.available ?? 0;
+      if (available - baseline !== cancelled.quantity)
+        return { status: "waiting", reason: "The approved cancellation does not match the newly available stock quantity." };
+      if (dryRun) return { status: "ready", rule: "STK-06", date: cancelled.date, quantity: cancelled.quantity };
+      const result = await returnDirect(run, { line, invoice: costs[0].invoice, ...cancelled,
+        initialize: !snapshot, expectedVersion: snapshot?.version });
+      const links = await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId }, opsToken, fetch, deadline);
+      return { status: result.status, journalEntryIds: links.journalEntryIds };
+    }
+    if (costs.length !== 1) return { status: "waiting", reason: "The approved cancellation has no unique posted bill cost." };
+  }
   if (snapshot && line.customerQuantity !== undefined) {
-    const available = line.quantity - line.customerQuantity;
-    const modified = [raw.fields.fldpFMDdB2S7otkT3, raw.fields.fldl2P3sBpVOGyjGR].filter(Boolean).sort().at(-1);
-    if (available !== snapshot.available && typeof modified === "string") {
-      const date = accountingDate(modified);
-      const code = available < snapshot.available ? "STK-05" : "STK-06";
-      if (dryRun) return { status: "ready", rule: code, date, quantity: Math.abs(snapshot.available - available) };
-      await observe(run, { line, date, ordered: line.quantity, available, expectedVersion: snapshot.version,
-        assignmentQuantities: line.customerQuantity ? [line.customerQuantity] : [] });
-      changed = true;
+    const observation = currentStock(raw, data.scheduleMtas ?? [], line, through, snapshot);
+    if (observation.available !== snapshot.available) {
+      const code = observation.available < snapshot.available ? "STK-05" : "STK-06";
+      if (dryRun) return { status: "ready", rule: code, date: observation.date,
+        quantity: Math.abs(snapshot.available - observation.available) };
+      const result = await observe(run, observation);
+      changed = result.status === "posted";
     }
   } else if (line.received && !selected.group.bills.length && !(data.bills ?? []).some(row =>
     row.fields.fld9e6yDIv0PtBDV0 === "AP" && row.fields.fld2YNpvvqweloE6S !== "Voided" && !row.fields.fldbovm1ab4HOZDBe)) {
@@ -342,7 +369,10 @@ async function observe(run: InventoryAttemptRun, input: Observation) {
   });
 }
 
-interface Cancellation { line: Line; invoice: string; cancellation: string; date: string; quantity: number }
+interface Cancellation {
+  line: Line; invoice: string; cancellation: string; date: string; quantity: number;
+  initialize?: boolean; expectedVersion?: number;
+}
 async function returnDirect(run: InventoryAttemptRun, input: Cancellation) {
   const { line, invoice, cancellation, date, quantity } = input;
   if (!IDs.test(line.id) || !IDs.test(line.po) || !IDs.test(invoice) || !IDs.test(cancellation) || !validDate(date) ||
@@ -366,11 +396,17 @@ async function returnDirect(run: InventoryAttemptRun, input: Cancellation) {
           select 1 from public.journal_entries reversal where reversal.reverses_entry_id=j.id and reversal.status='posted')
       group by c.quantity_tenths,c.cents`;
     if (!bill || bill.returned + quantity > bill.quantity) throw new Error("Cancellation exceeds the customer order's posted bill quantity.");
-    const [snapshot] = await tx<{ ordered: number; available: number; date: string }[]>`
-      select ordered_tenths as ordered,available_tenths as available,observed_on::text as date
+    const [snapshot] = await tx<Snapshot[]>`
+      select ordered_tenths as ordered,available_tenths as available,observed_on::text as date,version
       from ledger_private.inventory_snapshots where line_record_id=${line.id}`;
+    if (input.expectedVersion !== undefined && snapshot?.version !== input.expectedVersion)
+      throw new Error("The stock snapshot changed. Refresh the source before retrying.");
     if (snapshot && date < snapshot.date)
       throw new Error("The cancellation predates the stock snapshot. Verify whether the snapshot already includes those units.");
+    if (input.initialize && snapshot)
+      throw new Error("The stock snapshot changed. Refresh the source before retrying.");
+    if (input.initialize && (!Number.isSafeInteger(line.quantity) || line.quantity < quantity))
+      throw new Error("The returned units exceed the ordered quantity.");
     if (snapshot && snapshot.available + quantity > snapshot.ordered)
       throw new Error("The direct cancellation units already appear to be available in stock.");
 
@@ -390,9 +426,61 @@ async function returnDirect(run: InventoryAttemptRun, input: Cancellation) {
         set available_tenths=available_tenths+${quantity},observed_on=${date},version=version+1
         where line_record_id=${line.id}`;
     }
+    if (input.initialize) {
+      await tx`insert into ledger_private.inventory_snapshots
+        (line_record_id,ordered_tenths,available_tenths,observed_on,version)
+        values (${line.id},${line.quantity},${quantity},${date},0)`;
+    }
     await run.save(tx, "succeeded");
     return { status: "posted", quantity, amount: cents(amount), journalEntryIds: result.journalEntryIds };
   });
+}
+
+async function syncStockChanges(dryRun: boolean) {
+  const token = ledgerWritebackToken(OPS_LINE, production);
+  if (!token) throw new Error("OPS ledger access is unavailable.");
+  const client = new AirtableClient(token, Date.now() + 25_000, fetch, { readOnly: true });
+  const [returnFlag, returnDate] = await Promise.all([
+    client.sourceField(OPS_BASE, OPS_LINE, RETURN_TO_STOCK),
+    client.sourceField(OPS_BASE, OPS_LINE, RETURN_TO_STOCK_ON),
+  ]);
+  const after = new Date(Date.now() - 3 * 86400000).toISOString();
+  const candidates: string[] = [];
+  let offset: string | undefined;
+  do {
+    const page = await client.querySourceRecords(OPS_BASE, OPS_LINE,
+      `AND(${returnFlag},IS_AFTER(${returnDate},DATETIME_PARSE("${after}")))`, [RETURN_TO_STOCK], offset);
+    candidates.push(...page.records.map(row => row.id));
+    offset = page.offset;
+  } while (offset);
+  const selected = await db().begin(async tx => {
+    await tx`set local role service_role`;
+    await tx`select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('inventory:stock-check',0))`;
+    const ids = await tx<{ id: string }[]>`
+      select l.id from (
+        select line_record_id as id from ledger_private.inventory_snapshots
+        union select unnest(${candidates}::text[])
+      ) l left join ledger_private.inventory_stock_checks c on c.line_record_id=l.id
+      where c.checked_at is null or c.checked_at < now() - interval '10 minutes'
+      order by c.checked_at nulls first,l.id limit 5`;
+    if (!dryRun && ids.length) await tx`
+      insert into ledger_private.inventory_stock_checks(line_record_id,checked_at)
+      select unnest(${ids.map(row => row.id)}::text[]),now()
+      on conflict (line_record_id) do update set checked_at=excluded.checked_at`;
+    return ids;
+  });
+  const results: Record<string, number> = {};
+  // The watcher shares Airtable's request budget with native hooks.
+  for (const { id } of selected) {
+    try {
+      const { status } = await syncOpsLine(id, dryRun, undefined, Date.now()+17_000);
+      results[status] = (results[status] ?? 0) + 1;
+    } catch (error) {
+      console.error("Inventory stock check failed", { id, error: error instanceof Error ? error.message : "Unknown error" });
+      results.failed = (results.failed ?? 0) + 1;
+    }
+  }
+  return { checked: selected.length, candidates: candidates.length, results };
 }
 
 async function returnRetry(recordId: string, complete: boolean) {
@@ -471,11 +559,12 @@ Deno.serve(async request => {
       const preview = input.dryRun === true ? { offset: input.offset, asOf: input.asOf } : undefined;
       return Response.json(await syncCommitmentPage(db(), client, schedule, input.from, input.to, preview));
     }
-    if (["sync-bill-links", "sync-receipt-links"].includes(input.mode) && production) {
+    if (["sync-bill-links", "sync-receipt-links", "sync-return-links"].includes(input.mode) && production) {
       const ids: unknown = input.recordIds;
       if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
           ids.some(id => typeof id !== "string" || !IDs.test(id))) throw new Error("Provide up to 100 Airtable record IDs.");
-      const tableId = input.mode === "sync-bill-links" ? FIN_INVOICE : OPS_LINE;
+      const tableId = input.mode === "sync-bill-links" ? FIN_INVOICE
+        : input.mode === "sync-return-links" ? RETURN_MTA_TABLE : OPS_LINE;
       const token = ledgerWritebackToken(tableId, production);
       if (!token) return Response.json({ error: "Inventory ledger writeback is unavailable." }, { status: 503 });
       const deadline = Date.now() + 85_000;
@@ -484,6 +573,7 @@ Deno.serve(async request => {
       return Response.json(await syncInventorySourceLinks(db(), tableId, ids, token, client.fetch.bind(client), deadline, dryRun));
     }
     if (input.mode === "sync-vendor-bill" && production) return Response.json(await syncVendorBill(input));
+    if (input.mode === "sync-stock-changes" && production) return Response.json(await syncStockChanges(input.dryRun === true));
     if (input.mode === "sync-ops-line" && production) {
       return Response.json(await syncOpsLine(input.recordId, input.dryRun === true, input.runKey));
     }

@@ -18,8 +18,11 @@ The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Int
 - STK-05 and STK-06 track the delta from the durable stock snapshot. Fresh replays calculate
   available stock from ordered units and customer MTA quantities. The first verified stock bill
   supplies the opening snapshot for a line with MTA evidence. Stock returns restore the original
-  issue cost. A verified direct cancellation also updates the snapshot so the next observation
-  does not record the same return again.
+  issue cost. Production checks existing snapshots for quantity edits in the owning Schedule
+  MTA, including edits that leave the OPS links unchanged. It also checks recent OPS Return to
+  Stock changes for a reciprocally linked approved cancellation and a unique posted customer bill
+  cost. A direct cancellation updates available quantity in the same transaction as its journal.
+  The production cron invokes `ledger_private.dispatch_inventory_stock_changes()`.
 - STK-07 records a whole bank or card payment against posted inventory bills using the existing product payment allocator. Existing EXP-16 and PAY-08 journals stay identifiable as settlement history. Mixed or legacy payments use their existing route. PAY-10 still records discounts. The writer prevents duplicate inventory and legacy bills or payments.
 
 Receipt journals use the vendor name from the owning OPS PO. Bill journals use their linked FIN vendor names. Bank/card and discount replays resolve display names with the same helper as the daily worker. A resumed replay uses booked deductions once per source.

@@ -120,10 +120,12 @@ async function ledgerLinkRows(tx: TransactionSql, source: LedgerSource) {
   return rows;
 }
 
-export async function syncInventorySourceLinks(sql: Sql, tableId: typeof VENDOR_BILL | typeof OPS_LINE, ids: string[], token: string,
+export async function syncInventorySourceLinks(sql: Sql, tableId: typeof VENDOR_BILL | typeof OPS_LINE | typeof RETURN_MTA_TABLE, ids: string[], token: string,
     fetcher: typeof fetch, deadline: number, dryRun: boolean) {
   const reference = LINK_FIELDS[tableId].reference;
-  const ownerRules = tableId === VENDOR_BILL ? ["STK-04A", "STK-04B"] : ["STK-02"];
+  const ownerRules = tableId === VENDOR_BILL ? ["STK-04A", "STK-04B"]
+    : tableId === RETURN_MTA_TABLE ? ["STK-08", "STK-09", "STK-10"]
+    : ["STK-02", "STK-05", "STK-06", "STK-12A", "STK-12B"];
   const url = linkUrl({tableId, recordId: ids[0]});
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   const pending: string[] = [];
