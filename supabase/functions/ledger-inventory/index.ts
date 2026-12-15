@@ -1,10 +1,10 @@
 import postgres, { type TransactionSql } from "npm:postgres@3.4.9";
 import { postPayment, type LedgerPaymentEvent, type PostingResult } from "../ledger-payment/ledger.ts";
-import { buildPlan, cents, FIN_INVOICE, IDs, lineEvent, OPS_LINE, prorate, validDate, type Bill, type Commitment, type Line, type PostedInventory } from "./plan.ts";
+import { buildPlan, cents, FIN_INVOICE, IDs, lineEvent, OPS_LINE, prorate, validDate, type Bill, type AllocatedCommitment, type Commitment, type Line, type PostedInventory } from "./plan.ts";
 import { checkObservation, stockDelta, type Observation, type Snapshot } from "./stock.ts";
 import { InventoryAttemptRun } from "./tracking.ts";
 import { AirtableClient } from "../ledger-daily/airtable.ts";
-import { syncCommitmentPage } from "./commitments.ts";
+import { calculateCommitments, saveCommitments, syncCommitmentPage } from "./commitments.ts";
 import { loadAirtableInventory } from "./airtable-source.mjs";
 import { planAirtableInventory } from "./airtable-plan.mjs";
 import { isCustomerReturnCandidate, loadCustomerReturnSources, prepareCustomerReturns } from "./customer-return-source.mjs";
@@ -12,7 +12,7 @@ import { RETURN_MTA_TABLE } from "../_shared/schedule-mta.ts";
 import { ledgerWritebackToken } from "../_shared/ledger-writeback-token.ts";
 import { planCustomerReturn, type CustomerReturn } from "./customer-returns.ts";
 import { loadCountAdjustments, planStockCount, type StockCountAdjustment } from "./count-adjustments.ts";
-import { readDevelopLedgerReferences, syncLedgerLinks } from "../_shared/ledger-links.ts";
+import { readDevelopLedgerReferences, syncInventoryBillLinks, syncLedgerLinks } from "../_shared/ledger-links.ts";
 import { reverseJournals } from "../ledger-reversal/reversal.ts";
 
 const url = Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "");
@@ -106,7 +106,7 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
   });
 }
 
-async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[], commitments: Commitment[], from?: string) {
+async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[], commitments: (Commitment | AllocatedCommitment)[], from?: string) {
   return await db().begin(async tx => {
     await lock(tx, lines.map(line => line.id));
     const posted: PostedInventory = { receipts: new Map(), releases: new Map() };
@@ -130,6 +130,7 @@ async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[],
       }
     }
     const plan = buildPlan(lines, bills, posted, from);
+    const linesById = new Map(lines.map(line => [line.id, line]));
     const results: PostingResult[] = [];
     for (const event of plan.events) {
       if (from && event.entryDate < from) continue;
@@ -138,14 +139,19 @@ async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[],
       // prove the original receipt exists in this database before clearing its GRNI.
       if (event.invoiceRecordId) {
         const release = event.categories.filter(row => row.ruleCode.startsWith("STK-03"));
+        const byLine = new Map<string, number>();
         for (const posting of release.flatMap(row => row.postings)) {
+          const [line] = posting.sourceRecordIds!;
+          byLine.set(line, (byLine.get(line) ?? 0) + Math.round(Number(posting.amount) * 100));
+        }
+        for (const [line, required] of byLine) {
           const [balance] = await tx<{ cents: string }[]>`
             select coalesce(sum((l.credit-l.debit)*100),0)::bigint::text as cents
             from public.journal_lines l join public.journal_entries j on j.id=l.entry_id
             where j.status='posted' and j.rule_code in ('STK-02','STK-03A','STK-03B')
               and l.account_code='211.200' and j.entry_date<=${event.entryDate}
-              and l.airtable_record_ids @> ${posting.sourceRecordIds!}::text[]`;
-          if (Number(balance.cents) < Math.round(Number(posting.amount) * 100)) throw new Error("The matched receipt GRNI is not open in develop.");
+              and l.airtable_record_ids @> ${[line]}::text[]`;
+          if (Number(balance.cents) < required) throw new Error("The matched receipt GRNI is not open in develop.");
         }
       }
       const result = await postPayment(db(), event, { transaction: tx, inventory: true, allowAdditionalCategories: true });
@@ -157,14 +163,30 @@ async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[],
           (invoice_record_id, line_record_id, quantity_tenths, cents, stock, journal_id)
           values (${cost.bill}, ${cost.line}, ${cost.quantity}, ${cost.cents}, ${cost.stock}, ${journal!.journalEntryId!}::uuid)
           on conflict do nothing`;
+        const line = linesById.get(cost.line)!;
+        if (cost.stock && line.customerQuantity !== undefined) {
+          await tx`insert into ledger_private.inventory_snapshots
+            (line_record_id,ordered_tenths,available_tenths,observed_on,version)
+            values (${line.id},${line.quantity},${line.quantity - line.customerQuantity},${event.entryDate},0)
+            on conflict(line_record_id) do nothing`;
+        }
       }
     }
     for (const po of commitments) {
-      if (!IDs.test(po.id) || !validDate(po.date) || !Number.isSafeInteger(po.quantity) || po.quantity <= 0 ||
-          !Number.isSafeInteger(po.cents) || po.cents <= 0) throw new Error("Invalid confirmed customer PO.");
+      if (!IDs.test(po.id) || !validDate(po.date) || !Number.isSafeInteger(po.quantity) || po.quantity < 0 ||
+          !Number.isSafeInteger(po.cents) || po.cents < 0) throw new Error("Invalid confirmed customer PO.");
       run.commitment(po.id);
-      await tx`insert into ledger_private.inventory_commitments(po_record_id, confirmed_on, quantity_tenths, cents)
-        values (${po.id}, ${po.date}, ${po.quantity}, ${po.cents}) on conflict do nothing`;
+      if ("asOf" in po) {
+        if (!validDate(po.asOf) || po.date > po.asOf || !Number.isSafeInteger(po.shippedQuantity) ||
+            po.shippedQuantity < 0 || po.shippedQuantity > po.quantity || !Number.isSafeInteger(po.shippedCents) ||
+            po.shippedCents < 0 || po.shippedCents > po.cents)
+          throw new Error("Invalid shipped customer commitment.");
+        await saveCommitments(tx, [po]);
+      } else {
+        if (!po.quantity || !po.cents) throw new Error("Invalid legacy confirmed customer PO.");
+        await tx`insert into ledger_private.inventory_commitments(po_record_id, confirmed_on, quantity_tenths, cents)
+          values (${po.id}, ${po.date}, ${po.quantity}, ${po.cents}) on conflict do nothing`;
+      }
     }
     await run.save(tx, "succeeded");
     return { issues: plan.issues, results, commitments: commitments.length };
@@ -237,12 +259,20 @@ async function returnDirect(run: InventoryAttemptRun, input: Cancellation) {
     const [bill] = await tx<{ quantity: number; cents: string; returned: number }[]>`
       select c.quantity_tenths as quantity, c.cents::text, coalesce(sum(r.quantity_tenths),0)::integer as returned
       from ledger_private.inventory_bill_costs c join public.journal_entries j on j.id=c.journal_id
-      left join ledger_private.inventory_direct_returns r using (invoice_record_id, line_record_id)
+      left join ledger_private.inventory_direct_returns r using (invoice_record_id, line_record_id, stock)
       where c.invoice_record_id=${invoice} and c.line_record_id=${line.id} and not c.stock and j.status='posted'
         and j.entry_date<=${date} and not exists (
           select 1 from public.journal_entries reversal where reversal.reverses_entry_id=j.id and reversal.status='posted')
       group by c.quantity_tenths,c.cents`;
     if (!bill || bill.returned + quantity > bill.quantity) throw new Error("Cancellation exceeds the customer order's posted bill quantity.");
+    const [snapshot] = await tx<{ ordered: number; available: number; date: string }[]>`
+      select ordered_tenths as ordered,available_tenths as available,observed_on::text as date
+      from ledger_private.inventory_snapshots where line_record_id=${line.id}`;
+    if (snapshot && date < snapshot.date)
+      throw new Error("The cancellation predates the stock snapshot. Verify whether the snapshot already includes those units.");
+    if (snapshot && snapshot.available + quantity > snapshot.ordered)
+      throw new Error("The direct cancellation units already appear to be available in stock.");
+
     const cost = Number(bill.cents);
     const amount = prorate(cost, bill.returned + quantity, bill.quantity) - prorate(cost, bill.returned, bill.quantity);
     if (!amount) throw new Error("Cancellation rounds to zero cost.");
@@ -251,8 +281,14 @@ async function returnDirect(run: InventoryAttemptRun, input: Cancellation) {
     run.event(entry);
     const result = await postPayment(db(), entry, { transaction: tx, inventory: true, allowAdditionalCategories: true });
     requirePosted(result);
-    await tx`insert into ledger_private.inventory_direct_returns values (${invoice}, ${line.id}, ${cancellation},
+    await tx`insert into ledger_private.inventory_direct_returns
+      (invoice_record_id,line_record_id,cancellation_id,quantity_tenths,cents,journal_id) values (${invoice}, ${line.id}, ${cancellation},
       ${quantity}, ${amount}, ${result.journalEntryIds[0]}::uuid)`;
+    if (snapshot) {
+      await tx`update ledger_private.inventory_snapshots
+        set available_tenths=available_tenths+${quantity},observed_on=${date},version=version+1
+        where line_record_id=${line.id}`;
+    }
     await run.save(tx, "succeeded");
     return { status: "posted", quantity, amount: cents(amount), journalEntryIds: result.journalEntryIds };
   });
@@ -327,8 +363,23 @@ Deno.serve(async request => {
     if (input.mode === "sync-commitments" && production) {
       const token = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? Deno.env.get("AIRTABLE_PAT");
       if (!token) return Response.json({ error: "OPS read access is unavailable." }, { status: 503 });
-      const client = new AirtableClient(token, Date.now() + 85_000, fetch, { readOnly: true });
-      return Response.json(await syncCommitmentPage(db(), client, input.from, input.to, input.dryRun === true));
+      const deadline = Date.now() + 85_000;
+      const client = new AirtableClient(token, deadline, fetch, { readOnly: true });
+      const scheduleToken = ledgerWritebackToken(RETURN_MTA_TABLE, production) ?? token;
+      const schedule = scheduleToken === token ? client : new AirtableClient(scheduleToken, deadline, fetch, { readOnly: true });
+      const preview = input.dryRun === true ? { offset: input.offset, asOf: input.asOf } : undefined;
+      return Response.json(await syncCommitmentPage(db(), client, schedule, input.from, input.to, preview));
+    }
+    if (input.mode === "sync-bill-links" && production) {
+      const ids: unknown = input.recordIds;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
+          ids.some(id => typeof id !== "string" || !IDs.test(id))) throw new Error("Provide up to 100 FIN invoice IDs.");
+      const token = Deno.env.get("AIRTABLE_PAT");
+      if (!token) return Response.json({ error: "FIN ledger writeback is unavailable." }, { status: 503 });
+      const deadline = Date.now() + 85_000;
+      const dryRun = input.dryRun !== false;
+      const client = new AirtableClient(token, deadline, fetch, { readOnly: dryRun });
+      return Response.json(await syncInventoryBillLinks(db(), ids, token, client.fetch.bind(client), deadline, dryRun));
     }
     if (!service && !["stock-count-sync", "customer-return-sync", "customer-return-retries"].includes(input.mode)) return Response.json({ error: "Unauthorized." }, { status: 401 });
     if (input.mode === "preview-source" && production) {
@@ -338,7 +389,8 @@ Deno.serve(async request => {
       const token = Deno.env.get("AIRTABLE_PAT");
       const linkedToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? token;
       if (!token || !linkedToken) return Response.json({ error: "FIN or OPS read access is unavailable." }, { status: 503 });
-      const data = await loadAirtableInventory({ start, through, token, linkedToken, deadline: Date.now() + 115_000 });
+      const scheduleToken = ledgerWritebackToken(RETURN_MTA_TABLE, production) ?? linkedToken;
+      const data = await loadAirtableInventory({ start, through, token, linkedToken, scheduleToken, deadline: Date.now() + 115_000 });
       const { result, mismatches, rejectedPlans } = planAirtableInventory(data);
       return Response.json({ result, mismatches, rejectedPlans });
     }
@@ -379,6 +431,11 @@ Deno.serve(async request => {
       return Response.json(await syncCustomerReturn(input.recordId, token, opsToken, input.dryRun === true, input.runKey));
     }
     if (production) return Response.json({ error: "Production inventory is available for preview." }, { status: 409 });
+    if (input.mode === "commitments-preview") {
+      if (!validDate(input.asOf) || !Array.isArray(input.orders) || !Array.isArray(input.lines) || !Array.isArray(input.mtas))
+        throw new Error("Provide a valid date and the PO, PO line and MTA records.");
+      return Response.json(calculateCommitments(input.orders, input.lines, input.mtas, input.asOf));
+    }
     if (input.mode === "customer-return-preview") return Response.json(planCustomerReturn(input.returnMta));
     if (input.mode === "stock-count-preview") return Response.json(planStockCount(input.adjustment));
     if (input.mode === "stock-count-reverse" || input.mode === "customer-return-reverse") {

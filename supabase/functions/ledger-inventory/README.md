@@ -1,11 +1,25 @@
 # Inventory posting
 
-The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Intranet/_layouts/15/doc2.aspx?sourcedoc=%7BF609079B-B392-421C-A170-878D5E60CD60%7D) defines STK-01 through STK-07. The endpoint authenticates with the target project's service key. Hosted develop can post and replay. Production exposes the existing source preview, confirmed-PO dispatcher and count entrypoints. The rule catalog controls which routes can post.
+The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Intranet/_layouts/15/doc2.aspx?sourcedoc=%7BF609079B-B392-421C-A170-878D5E60CD60%7D) defines the inventory rules. Hosted develop can post and replay with its service key. Production uses the ledger webhook secret for the confirmed-PO dispatcher, customer return and stock count intake, and verified bill reference refresh. The rule catalog controls which routes can post.
 
-- STK-01 records the original confirmed customer PO quantity and cost in `ledger_private.inventory_commitments`.
+- STK-01 tracks confirmed Standard PO quantities from linked customer MTAs at PO line cost. The
+  Ship Out Date releases those MTA units from the outstanding balance. Both sides are tracking only.
+  After discovering newly confirmed POs, the nightly sync refreshes open commitments and older
+  rows that still need their first MTA calculation. The read-only preview accepts the next
+  Airtable cursor and a valuation date so a historical confirmation range can be checked
+  against shipments through the current date.
 - STK-02 reads the OPS PO line's Received Date, raw ordered or partial received quantity, and raw unit cost. It accrues only the unbilled amount.
-- STK-03A/B and STK-04A/B run in the same transaction for a matched vendor bill. GRNI clears at original receipt cost. AP records the gross bill, including billed freight. Purchase For Stock controls whether the merchandise debit goes to on-hand stock or COGS. A consistent Securing Branch from FIN Transactions takes precedence over the invoice branch fallback.
-- STK-05 and STK-06 track the delta from the durable stock snapshot. The source scan verifies the current Available Quantity In Stock against reciprocal MTA links and their raw quantities. The first observation establishes a baseline. Stock returns restore the cost of prior issues. A verified direct cancellation returns the billed cost and quantity to the stock cost used by later issues.
+- STK-03A/B and STK-04A/B run in the same transaction for a matched vendor bill. GRNI clears only
+  the matched receipt from that PO line at original receipt cost. AP records the gross bill
+  including billed freight. Verified MTA units on the bill go to COGS at invoiced cost. The
+  remaining billed merchandise goes to On-Hand Stock. For a partial bill on a mixed line, provide
+  reviewed customer quantities if the other allocations do not prove the split. A consistent
+  Securing Branch from FIN Transactions takes precedence over the invoice branch fallback.
+- STK-05 and STK-06 track the delta from the durable stock snapshot. Fresh replays calculate
+  available stock from ordered units and customer MTA quantities. The first verified stock bill
+  supplies the opening snapshot for a line with MTA evidence. Stock returns restore the original
+  issue cost. A verified direct cancellation also updates the snapshot so the next observation
+  does not record the same return again.
 - STK-07 records a whole bank or card payment against posted inventory bills using the existing product payment allocator. Existing EXP-16 and PAY-08 journals stay identifiable as settlement history. Mixed or legacy payments use their existing route. PAY-10 still records discounts. The writer prevents duplicate inventory and legacy bills or payments.
 
 Receipt journals use the vendor name from the owning OPS PO. Bill journals use their linked FIN vendor names. Bank/card and discount replays resolve display names with the same helper as the daily worker. A resumed replay uses booked deductions once per source.
@@ -23,9 +37,19 @@ node --test supabase/functions/ledger-inventory/plan.test.mjs
 
 The replay can also accept reviewed document allocations as its third argument. It checks those against the current linked lines, gross, date and quantities. Pass `--normal-purchases` for the initial historical cohort, before Purchase For Stock was in use. `--bounded` keeps earlier source records as context and starts journal writes on the selected date. For same-day receipt and bill dates, the replay applies the bill first because Airtable stores the receipt as a date. Incomplete allocations are held while the unambiguous AP accrual can still post.
 
+A fresh snapshot reads Schedule MTA links, quantities and shipment dates. Historical snapshots
+without those fields use their original classification. Present-day MTA links alone cannot
+prove a historical bill's original assignment.
+
 Send the full linked PO history in one group so partial bills and receipts use the same chronology. Already posted receipts and releases keep their recorded amounts. A later bill can refine the merchandise split of an earlier bill with the same booked date and account totals. The existing journal retains its identity and a change to its date, amount or accounts goes to review.
 
 The inventory writer accepts the legacy EXP-15 event when the date, payable and total ordinary product cost agree. The legacy journal remains the source for billed freight and branch allocation on settlement. A changed accounting date remains a review item.
+
+The daily invoice worker recognizes existing STK-04A/B journals under the same source when
+processing an EXP-15 candidate. The production `sync-bill-links` operation refreshes Ledger
+References for up to 100 invoices that already have a posted STK-04A/B journal. It defaults
+to dry run and returns any IDs whose references could not be confirmed. It writes only the
+reference field and preserves other environments' entries.
 
 The source loader uses read-only Airtable calls. The stock checkpoint and all test journals live in develop. The Airtable snapshot field is available for a separately authorized writeback.
 
@@ -40,8 +64,8 @@ share a lock on each original MTA and preserve the recorded disposition and quan
 - STK-08 restores cost from COGS to On-Hand Stock after the linked OPS line confirms Add To Stock.
 - STK-09 restores cost from COGS to Pending Return Processing after the linked Return PO reaches
   Fully Received. The vendor credit is a later AP event.
-- STK-10 restores cost to On-Hand Stock and writes it off to Inventory Adjustments in one journal.
-  The linked OPS line must show Dispose Stock and an actual Stock Disposed Date.
+- STK-10 debits Inventory Adjustments and credits COGS at original item cost. The linked OPS
+  line must show Dispose Stock and an actual Stock Disposed Date.
 
 The replay reads Schedule and OPS via Airtable, then sends verified evidence to hosted develop.
 Use a private output directory. The optional final argument restricts the replay to one return MTA.

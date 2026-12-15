@@ -129,3 +129,39 @@ test('Stock consumption posts only each delta and restores the recorded issue co
   assert.throws(() => stockDelta(first, { ordered: 100, available: 80, version: 1, date }, original, [two]), /snapshot version/);
   assert.throws(() => checkObservation({ ...first, assignmentQuantities: [] }), /raw customer assignments/);
 });
+
+test('the full mixed bill clears only the partially received line and splits actual invoice cost by MTA units', () => {
+  const mixed = line(1, { customerQuantity: 40, received: { date: '2026-10-02', quantity: 50 } });
+  const invoice = bill(20, [mixed], 11_000, '2026-10-03', {
+    allocations: [{ lineId: mixed.id, quantity: 100, cents: 11_000 }],
+  });
+  const plan = buildPlan([mixed], [invoice]);
+  assert.deepEqual(pairs(plan), [
+    ['STK-02', '131.200', '211.200', '50.00'],
+    ['STK-03A', '211.200', '131.200', '20.00'],
+    ['STK-04A', '004.010', '211.100', '44.00'],
+    ['STK-03B', '211.200', '131.200', '30.00'],
+    ['STK-04B', '131.300', '211.100', '66.00'],
+  ]);
+  assert.deepEqual(plan.costs, [
+    { bill: invoice.id, line: mixed.id, quantity: 40, cents: 4400, stock: false },
+    { bill: invoice.id, line: mixed.id, quantity: 60, cents: 6600, stock: true },
+  ]);
+});
+
+test('partial mixed bills need evidence of the customer units on that bill', () => {
+  const mixed = line(1, { customerQuantity: 40 });
+  const first = bill(20, [mixed], 5_000);
+  const second = bill(21, [mixed], 5_000, '2026-10-04');
+  const ambiguous = buildPlan([mixed], [first, second]);
+  assert.equal(ambiguous.events.filter(row => row.invoiceRecordId).length, 0);
+  assert.ok(ambiguous.issues.every(issue => issue.kind === 'bill'));
+  const proved = buildPlan([mixed], [{ ...first, allocations: [
+    { lineId: mixed.id, quantity: 50, customerQuantity: 40, cents: 5000 },
+  ] }, second]);
+  assert.deepEqual(pairs(proved).filter(([rule]) => rule.startsWith('STK-04')), [
+    ['STK-04A', '004.010', '211.100', '40.00'],
+    ['STK-04B', '131.300', '211.100', '10.00'],
+    ['STK-04B', '131.300', '211.100', '50.00'],
+  ]);
+});

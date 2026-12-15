@@ -1,10 +1,13 @@
+import { RETURN_MTA_BASE as SCHEDULE, RETURN_MTA_TABLE } from '../_shared/schedule-mta.ts';
+import { CUSTOMER_MTA, CUSTOMER_MTA_SOURCE_FIELDS, customerMtaIds } from './customer-allocations.ts';
+
 const FIN = 'app0Q1UMEdUeWl538', OPS = 'appHRH3XsxSDnNc6u';
 const table = {
   bill: 'tbldQXuqNEp8G5pfs', invoiceLine: 'tblV26TC0f6CKDneL', payment: 'tblR61NG9i0giid28',
   finPo: 'tblKYrjzqdjVydWwf', account: 'tblJ2RF8vlOhNMBKR',
   transaction: 'tblKAChQnBIblK2gS',
   opsPo: 'tbluu8xLl2sH5K6Bl', line: 'tblWJa1fBZ5N3Gr2R', assignment: 'tblI12Jyi2GxrpLKo',
-  finVendor: 'tblDGCN79j6WPg9nl', opsVendor: 'tblPVl7P9QsZJZ6VV',
+  finVendor: 'tblDGCN79j6WPg9nl', opsVendor: 'tblPVl7P9QsZJZ6VV', scheduleMtas: RETURN_MTA_TABLE,
 };
 const fields = {
   bill: ['fld14k21jz6vjaXoy','fldMZyzqDidRujeZS','fld9e6yDIv0PtBDV0','fldXwodwAuXLJt5rP','fld2YNpvvqweloE6S','fldSungTQU5nIEIvi','fldGR6gQtFWyhcXXl','fldXJoZAnIqZEogOy','fldfXz4ZPzcTJfoy6','fldm5nXoW7MrwjkhW','fldjIeCk9utD91Rq6','fldnPvmnWzmfgBq3m','fldF0uqCMkPgwuIes','fldeNFOgl9OBHPlNm','fldcIaoLYHgegP17m','fldbovm1ab4HOZDBe','fldYZBfXWpNCWd0sg','fldzBwCXyQQMSTf7p','fld0ZBBYwAzGrbVtC','fldyxP8o3WMBayaGq','fld4Fw8cDmGn7CkIV','fld77UN3hpnMagzkj','fldkYIjJT4WPz46eR','fld77J1UXfKXyeJgo','fldt5PjqGDrINUYT5','fldxrIWmy2nNlMTKo','fldxUmaAhUJjAGnrw'],
@@ -19,12 +22,14 @@ const fields = {
   opsPo: ['fldHPzffArRiUOPQq','fldnOBGoogIDSpfOZ','fldVLpL547vSa9kLA','fldyZuyA1aVuppuhW','fldMxcusA9HqH3w1p','fldmcZJHN9rU6Hx5w','fldMn8dYlPzQrOX04','fldwQapzS10261spQ','fld2Hl3xfBE8uEvgj','fldEYG4BJwotG1Ph7','fldsjvKmBfaWuAny0','fldEZtfVQfKVR2u8j','fldcf6ZeUBCr08xxV','fldaAQ665uB9Ly26H','fldwOZ3IYWXUrUnU1','fldNRedEJfUHK6dOU'],
   line: ['fldUzdIRoms8NNaC3','fldRlZ44L2rxIIKVk','fldFqpyWo0yFpaaLV','fldLUAp5MOfd1Zh3q','fldPabsQCU720JJA8','fldRazqEU2g0dMr07','fldBs1gT2XyYW4DED','fldpESgdr8JuTzKPH','fld7nm9bfocUuT8td','fldMSFjEYFAPyvdFm','fldEMUpFMD4XupgTv','fldob6YNdYhSm7uUu','fldY9T0Qxah7Kx9iF','fldcoAGtDRAvHTtVp','fldyYtqfYSWG3k7Wn','fldS2UFUap28Lf5ho','fldLSM3z1FZcz2XJs','fldm3rV2NYqMkTa4P','fldO4j2lDldc7G7GJ','fldvzstom7nrfI7F7','fldOrNEXfUoKCrtMY','fldRxXa1h6rZ4QgYG','fldYT5FkehyvLTnqM','fldImnNYtKCGNNkY2'],
 };
+fields.scheduleMtas = Object.values(CUSTOMER_MTA);
+fields.line = [...new Set([...fields.line, ...CUSTOMER_MTA_SOURCE_FIELDS])];
 fields.opsPo.push('fldlByyUNYX9DKjfZ'); // Vendor link from the owning OPS PO.
 
-export async function loadAirtableInventory({start,through,token,linkedToken=token,savePart=undefined,cachedSchemas={},fetcher=fetch,log=()=>{},deadline=Infinity}) {
+export async function loadAirtableInventory({start,through,token,linkedToken=token,scheduleToken=linkedToken,savePart=undefined,cachedSchemas={},fetcher=fetch,log=()=>{},deadline=Infinity}) {
   const data={};
-  const authorize = base => ({authorization:'Bearer '+(base===OPS?linkedToken:token)});
-  const schemas = Object.fromEntries(await Promise.all(Object.entries({fin: FIN, ops: OPS}).map(async ([key,base]) => {
+  const authorize = base => ({authorization:'Bearer '+(base===FIN?token:base===SCHEDULE?scheduleToken:linkedToken)});
+  const schemas = Object.fromEntries(await Promise.all(Object.entries({fin: FIN, ops: OPS, schedule: SCHEDULE}).map(async ([key,base]) => {
     if (cachedSchemas[key]) return [key, cachedSchemas[key]];
     const r=await fetcher('https://api.airtable.com/v0/meta/bases/'+base+'/tables',
       {headers:authorize(base),signal:AbortSignal.timeout(30000)});
@@ -34,7 +39,7 @@ export async function loadAirtableInventory({start,through,token,linkedToken=tok
     return [key,tables];
   })));
   const name = (key, id) => {
-    const t=[...schemas.fin,...schemas.ops].find(t=>t.id===table[key]);
+    const t=[...schemas.fin,...schemas.ops,...schemas.schedule].find(t=>t.id===table[key]);
     const f=t?.fields.find(f=>f.id===id);
     if (!f) throw Error('Unknown schema field '+key+' '+id);
     return '{'+f.name+'}';
@@ -58,7 +63,7 @@ export async function loadAirtableInventory({start,through,token,linkedToken=tok
     throw Error('Airtable retries exhausted '+url.pathname);
   }
   async function list(key, formula) {
-    const base=['opsPo','line','assignment','opsVendor'].includes(key)?OPS:FIN;
+    const base=key==='scheduleMtas'?SCHEDULE:['opsPo','line','assignment','opsVendor'].includes(key)?OPS:FIN;
     const url=new URL('https://api.airtable.com/v0/'+base+'/'+table[key]);
     url.searchParams.set('returnFieldsByFieldId','true');
     if(formula)url.searchParams.set('filterByFormula',formula);
@@ -132,11 +137,14 @@ export async function loadAirtableInventory({start,through,token,linkedToken=tok
     byId('payment',productPayments.flatMap(r=>[...links(r,'fldnR14dyPcbdOeap'),...links(r,'fldhPoUMiayOepHRt')]),indexes(payments)),
     byId('bill',productPayments.flatMap(r=>links(r,'fldzPDwsJ1ZT2tVIs')),indexes(bills)),
   ]);
-  const [assignments, transactions, finVendors, opsVendors] = await Promise.all([
+  const [assignments, transactions, finVendors, opsVendors, scheduleMtas] = await Promise.all([
     byId('assignment', opsLines.filter(r=>r.fields.fldm3rV2NYqMkTa4P||r.fields.fldUzdIRoms8NNaC3).flatMap(r=>[...links(r,'fldvzstom7nrfI7F7'),...links(r,'fldFqpyWo0yFpaaLV')])),
     byId('transaction', secondLevel[1].flatMap(r=>links(r,'fldxUmaAhUJjAGnrw'))),
     byId('finVendor', secondLevel[1].flatMap(r=>links(r,'fld77UN3hpnMagzkj'))),
     byId('opsVendor', opsPos.flatMap(r=>links(r,'fldlByyUNYX9DKjfZ'))),
+    byId('scheduleMtas', opsLines.flatMap(row => {
+      try { return customerMtaIds(row.fields); } catch { return []; }
+    })),
   ]);
   const seenJobs = new Set(transactions.map(r=>r.fields.fldF3GSkEg033ncMH));
   const missingJobs = [...new Set(relatedFin.flatMap(r=>(r.fields.fldLKPkMDlN5hT8T5??'').match(/\b\d+\b/g)??[]).map(Number))]
@@ -145,7 +153,7 @@ export async function loadAirtableInventory({start,through,token,linkedToken=tok
     const field = name('transaction','fldF3GSkEg033ncMH');
     transactions.push(...await list('transaction',`OR(${missingJobs.slice(index,index+60).map(number=>field+'='+number).join(',')})`));
   }
-  await Promise.all(Object.entries({opsLines,invoiceLines,payments:secondLevel[0],bills:secondLevel[1],assignments,transactions,finVendors,opsVendors}).map(([k,rows])=>save(k,rows)));
+  await Promise.all(Object.entries({opsLines,invoiceLines,payments:secondLevel[0],bills:secondLevel[1],assignments,transactions,finVendors,opsVendors,scheduleMtas}).map(([k,rows])=>save(k,rows)));
   log({opsPos:opsPos.length,opsLines:opsLines.length,bills:secondLevel[1].length,invoiceLines:invoiceLines.length,payments:secondLevel[0].length,relatedProductPayments:productPayments.length});
   return data;
 }

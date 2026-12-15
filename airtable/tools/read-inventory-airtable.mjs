@@ -12,7 +12,7 @@ const root = resolve(output);
 await mkdir(root, { mode: 0o700, recursive: true });
 
 const cachedSchemas={};
-await Promise.all(['fin','ops'].map(async key=>{
+await Promise.all(['fin','ops','schedule'].map(async key=>{
   try { cachedSchemas[key]=JSON.parse(await readFile(resolve(root,key+'-schema.json'),'utf8')); }
   catch (error) { if (error.code!=='ENOENT') throw error; }
 }));

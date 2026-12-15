@@ -1,4 +1,6 @@
 import { buildPlan } from './plan.ts';
+import { customerAllocation, repeatedMtaLinks } from './customer-allocations.ts';
+import { calculateCommitments } from './commitments.ts';
 
 export function planAirtableInventory(data, { documents = [], normalPurchases = false } = {}) {
   const { start, through } = data.scope;
@@ -12,6 +14,9 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
   const vendorNames = (ids, vendors, field) => unique((ids ?? [])
     .map(id => vendors.get(id)?.[field]?.trim()).filter(Boolean));
   const within = day => day >= start && day <= through;
+  const allocationRows = data.scheduleMtas ? index(data.scheduleMtas) : undefined;
+  const repeatedAllocations = allocationRows ? repeatedMtaLinks(data.opsLines) : undefined;
+  const allocationHolds = [];
   const branchNames = new Set(['Chicago', 'Milwaukee', 'Minneapolis', 'Overhead']);
   const sourceBranches = f => unique([f.fldt5PjqGDrINUYT5, ...(f.fld77J1UXfKXyeJgo ?? [])].filter(value => branchNames.has(value)));
   const jobById = index(data.transactions);
@@ -48,6 +53,7 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     const rawLines = source.fldwQapzS10261spQ ?? [];
     const poExtras = [source.fldEYG4BJwotG1Ph7, source.fldsjvKmBfaWuAny0, source.fldEZtfVQfKVR2u8j, source.fldcf6ZeUBCr08xxV].reduce((sum, value) => sum + cents(value), 0);
     const group = [];
+    let incompleteAllocation = false;
     for (const lineId of rawLines) {
       const field = lines.get(lineId);
       if (!field || !field.fld7nm9bfocUuT8td?.includes(id) || field.fldLSM3z1FZcz2XJs || field.fldRazqEU2g0dMr07 !== 'Standard Item') continue;
@@ -58,19 +64,39 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
       const receivedQuantity = Math.round((field.fldcoAGtDRAvHTtVp ?? field.fldMSFjEYFAPyvdFm) * 10);
       if (receivedDate && (!Number.isSafeInteger(receivedQuantity) || receivedQuantity <= 0 || receivedQuantity > quantity)) continue;
       const finPo = finMirrors.get(id) ?? undefined;
-      group.push({ id: lineId, po: id, finPo, quantity, poCost, poExtras, stock: !normalPurchases && Boolean(field.fldm3rV2NYqMkTa4P),
+      let customerQuantity;
+      if (allocationRows && !normalPurchases) {
+        try {
+          const assigned = customerAllocation({ id: lineId, fields: field }, allocationRows, undefined, repeatedAllocations).assigned;
+          if (assigned > quantity) throw new Error('Customer MTAs exceed the ordered quantity.');
+          customerQuantity = assigned;
+        } catch (error) {
+          allocationHolds.push({ id, line: lineId, error: error.message });
+          incompleteAllocation = true;
+          continue;
+        }
+      }
+      const stock = customerQuantity === undefined ? !normalPurchases && Boolean(field.fldm3rV2NYqMkTa4P) : customerQuantity === 0;
+      group.push({ id: lineId, po: id, finPo, quantity, poCost, poExtras, stock, customerQuantity,
         name: field.fldpESgdr8JuTzKPH, vendorNames: vendorNames(source.fldlByyUNYX9DKjfZ, opsVendors, 'fldr94k5LMJE2P8NH'),
         ...(receivedDate && receivedDate <= through ? { received: { date: receivedDate, quantity: receivedQuantity } } : {}) });
     }
-    if (!group.length) continue;
+    if (!group.length || incompleteAllocation) continue;
     byPo.set(id, group);
     const confirmed = date(source.fldnOBGoogIDSpfOZ);
     const customerLines = group.filter(line => !line.stock);
     const value = customerLines.reduce((sum, line) => sum + line.poCost, 0);
-    if (confirmed && source.fldVLpL547vSa9kLA?.length && value > 0 &&
+    if (!allocationRows && confirmed && source.fldVLpL547vSa9kLA?.length && value > 0 &&
         ['Confirmed', 'Fully Received'].includes(source.fld2Hl3xfBE8uEvgj) && within(confirmed)) {
       commitments.set(id, { id, date: confirmed, cents: value, quantity: customerLines.reduce((sum, line) => sum + line.quantity, 0) });
     }
+  }
+
+  if (allocationRows) {
+    const tracked = calculateCommitments(data.opsPos.filter(row => within(date(row.fields.fldnOBGoogIDSpfOZ))),
+      data.opsLines, data.scheduleMtas, through);
+    for (const row of tracked.candidates) if (byPo.has(row.id)) commitments.set(row.id, row);
+    for (const id of tracked.held) allocationHolds.push({ id, error: 'Confirmed PO tracking requires verifiable MTAs and ship dates.' });
   }
 
   for (const [id, source] of allBills) {
@@ -120,7 +146,8 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     const reviewed = docByBill.get(id);
     if (reviewed?.date === day && reviewed.gross === gross && reviewed.allocations.every(a => bill.lineIds.includes(a.lineId)) &&
         reviewed.allocations.reduce((total, row) => total + row.merchandise, 0) === gross - freight) {
-      bill.allocations = reviewed.allocations.map(a => ({ lineId: a.lineId, quantity: Math.round(a.quantity * 10), cents: a.merchandise }));
+      bill.allocations = reviewed.allocations.map(a => ({ lineId: a.lineId, quantity: Math.round(a.quantity * 10), cents: a.merchandise,
+        ...(a.customerQuantity != null && { customerQuantity: Math.round(a.customerQuantity * 10) }) }));
       reusedDocuments.add(id);
     }
     bills.set(id, { bill, poLinks });
@@ -163,7 +190,7 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     groups.push(group);
   }
 
-  const prepared = [], rejectedPlans = [];
+  const prepared = [], rejectedPlans = [...allocationHolds];
   for (const group of groups) {
     try {
       prepared.push({ group, plan: buildPlan(group.lines, group.bills) });

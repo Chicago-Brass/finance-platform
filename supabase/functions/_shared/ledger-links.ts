@@ -82,6 +82,7 @@ export function serializeLedgerReferences(
 export interface LedgerSource { tableId: string; recordId: string }
 export interface LedgerReference { rule: string; key: string; datetime: string; id: string }
 export interface LedgerLinks { postings: LedgerReference[]; journalEntryIds: string[]; reversalJournalEntryIds: string[] }
+const VENDOR_BILL = "tbldQXuqNEp8G5pfs";
 interface WritebackFailure { operation: "PATCH" | "GET" | "DATABASE"; status: number | null; attempt: number; reason: "http" | "network" | "timeout" | "budget" | "invalid_response" | "mismatch" | "database"; databaseCode?: string }
 class AirtableRequestError extends Error {
   readonly details: WritebackFailure;
@@ -117,6 +118,78 @@ async function ledgerLinkRows(tx: TransactionSql, source: LedgerSource) {
       and o.status in ('posted','pending') and o.reverses_entry_id is null
     order by o.rule_code, o.source_entry_key, o.id`;
   return rows;
+}
+
+export async function syncInventoryBillLinks(sql: Sql, ids: string[], token: string, fetcher: typeof fetch,
+    deadline: number, dryRun: boolean) {
+  const tableId = VENDOR_BILL;
+  const reference = LINK_FIELDS[tableId].reference;
+  const url = linkUrl({tableId, recordId: ids[0]});
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const pending: string[] = [];
+  const verified: string[] = [];
+  const changed: string[] = [];
+  const selected = [...new Set(ids)].sort();
+  for (let start = 0; start < selected.length; start += 10) {
+    const chunk = selected.slice(start, start + 10);
+    const read = async () => {
+      const parameters = new URLSearchParams({
+        filterByFormula: `OR(${chunk.map(id => `RECORD_ID()=${JSON.stringify(id)}`).join(",")})`,
+        returnFieldsByFieldId: "true",
+      });
+      parameters.append("fields[]", reference);
+      const response = await request(`${url}?${parameters}`, { headers }, fetcher, deadline);
+      return new Map<string, unknown>(response.records.map((row: { id: string; fields: Record<string, unknown> }) =>
+        [row.id, row.fields[reference]]));
+    };
+    const result = await sql.begin(async tx => {
+      await tx`set local role service_role`;
+      await tx`set local statement_timeout='15s'`;
+      for (const recordId of chunk) await lockLedgerSource(tx, { tableId, recordId });
+      const prior = await read();
+      const result = { pending: [] as string[], verified: [] as string[], changed: [] as string[] };
+      const edits: { id: string; fields: Record<string, string> }[] = [];
+      for (const id of chunk) {
+        const rows = await ledgerLinkRows(tx, { tableId, recordId: id });
+        if (!rows.some(row => row.status === "posted" && (row.rule === "STK-04A" || row.rule === "STK-04B")) ||
+            !prior.has(id)) {
+          result.pending.push(id);
+          continue;
+        }
+        try {
+          const desired = serializeLedgerReferences(rows, prior.get(id));
+          if (desired === prior.get(id)) result.verified.push(id);
+          else edits.push({ id, fields: { [reference]: desired } });
+        } catch {
+          result.pending.push(id);
+        }
+      }
+      if (!edits.length) return result;
+      if (dryRun) {
+        result.changed.push(...edits.map(row => row.id));
+        return result;
+      }
+      try {
+        await request(url, { method: "PATCH", headers, body: JSON.stringify({ records: edits }) }, fetcher, deadline, 1);
+      } catch (error) {
+        if (!(error instanceof AirtableRequestError)) throw error;
+        // A timed-out PATCH can already have saved. Verify the current links before retrying.
+      }
+      const saved = await read();
+      for (const row of edits) {
+        if (saved.get(row.id) !== row.fields[reference]) result.pending.push(row.id);
+        else {
+          result.changed.push(row.id);
+          result.verified.push(row.id);
+        }
+      }
+      return result;
+    });
+    pending.push(...result.pending);
+    verified.push(...result.verified);
+    changed.push(...result.changed);
+  }
+  return { checked: selected.length, verified: verified.length, changed: changed.length, pending };
 }
 
 function ledgerLinks(rows: Awaited<ReturnType<typeof ledgerLinkRows>>): LedgerLinks {

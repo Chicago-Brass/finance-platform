@@ -13,6 +13,7 @@ export interface Line {
   quantity: number; // Tenths of a unit.
   poCost: number; // Total ordered cost, in cents.
   stock: boolean;
+  customerQuantity?: number; // Verified MTA quantity, in tenths. Absent in legacy replay payloads.
   poExtras?: number;
   received?: { date: string; quantity: number };
   branch?: string;
@@ -26,7 +27,7 @@ export interface Bill {
   gross: number;
   freight: number;
   branch?: string;
-  allocations?: { lineId: string; quantity: number; cents: number }[];
+  allocations?: { lineId: string; quantity: number; cents: number; customerQuantity?: number }[];
   name?: string;
   vendors?: string[];
   vendorNames?: string[];
@@ -37,9 +38,14 @@ export interface Commitment {
   quantity: number;
   cents: number;
 }
+export interface AllocatedCommitment extends Commitment {
+  shippedQuantity: number;
+  shippedCents: number;
+  asOf: string;
+}
 type Category = LedgerPaymentEvent["categories"][number];
-type Share = { line: Line; nominal: number; billed: number; quantity?: number };
-type State = { line: Line; ordered: number; billed: number; billedQuantity: number; accrued: number; cleared: number; uncertain: boolean; quantityKnown: boolean };
+type Share = { line: Line; nominal: number; billed: number; quantity?: number; customerQuantity?: number };
+type State = { line: Line; ordered: number; billed: number; billedQuantity: number; customerBilled: number; accrued: number; cleared: number; uncertain: boolean; quantityKnown: boolean };
 export type Issue = { id: string; kind: "bill" | "match" | "receipt"; cents: number };
 export interface PostedInventory {
   receipts: Map<string, { cents: number; date: string; branch?: string }>;
@@ -156,13 +162,13 @@ function sharesFor(bill: Bill, states: State[]): Share[] {
   if (!merchandise) return [];
   if (bill.allocations) {
     const byId = new Map(states.map(s => [s.line.id, s]));
-    const shares = bill.allocations.map(({ lineId, quantity, cents: billed }) => {
+    const shares = bill.allocations.map(({ lineId, quantity, cents: billed, customerQuantity }) => {
       const state = byId.get(lineId);
       if (!state || !state.quantityKnown || !Number.isSafeInteger(quantity) || quantity <= 0 ||
           quantity + state.billedQuantity > state.line.quantity || !money(billed))
         throw new Error("Invoice allocation exceeds remaining PO line quantities.");
       const nominal = prorate(state.ordered, state.billedQuantity + quantity, state.line.quantity) - state.billed;
-      return { line: state.line, nominal, billed, quantity };
+      return { line: state.line, nominal, billed, quantity, customerQuantity };
     });
     if (new Set(shares.map(s => s.line.id)).size !== shares.length || shares.reduce((sum, s) => sum + s.billed, 0) !== merchandise)
       throw new Error("Invoice allocation must equal billed merchandise.");
@@ -206,6 +212,21 @@ function sharesFor(bill: Bill, states: State[]): Share[] {
   return [];
 }
 
+function customerUnits(share: Share, state: State): number | undefined {
+  const line = state.line;
+  const assigned = line.customerQuantity ?? (line.stock ? 0 : line.quantity);
+  const remainingCustomer = assigned - state.customerBilled;
+  const remainingStock = line.quantity - state.billedQuantity - remainingCustomer;
+  if (share.quantity === undefined) {
+    if (share.customerQuantity !== undefined || (assigned > 0 && assigned < line.quantity)) return undefined;
+    return assigned === 0 ? 0 : -1;
+  }
+  const least = Math.max(0, share.quantity - remainingStock);
+  const most = Math.min(share.quantity, remainingCustomer);
+  const exact = share.customerQuantity ?? (least === most ? least : undefined);
+  return typeof exact === "number" && Number.isSafeInteger(exact) && exact >= least && exact <= most ? exact : undefined;
+}
+
 /**
  * Build a chronological, immutable receipt and bill plan. Same-day bills precede receipts
  * because the source stores dates without a time. Receipt accruals use original PO cost.
@@ -218,10 +239,12 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
   for (const line of lines) {
     if (!IDs.test(line.id) || !IDs.test(line.po) || states.has(line.id) || !money(line.poCost) ||
         !Number.isSafeInteger(line.quantity) || line.quantity <= 0 || typeof line.stock !== "boolean" ||
+        (line.customerQuantity !== undefined && (!money(line.customerQuantity) || line.customerQuantity > line.quantity ||
+          line.stock !== (line.customerQuantity === 0))) ||
         (line.received && (!validDate(line.received.date) || !Number.isSafeInteger(line.received.quantity) ||
                            line.received.quantity <= 0 || line.received.quantity > line.quantity)))
       throw new Error("Invalid OPS PO line or receipt.");
-    states.set(line.id, { line, ordered: line.poCost, billed: 0, billedQuantity: 0, accrued: 0, cleared: 0, uncertain: false, quantityKnown: true });
+    states.set(line.id, { line, ordered: line.poCost, billed: 0, billedQuantity: 0, customerBilled: 0, accrued: 0, cleared: 0, uncertain: false, quantityKnown: true });
   }
   if (new Set(bills.map(b => b.id)).size !== bills.length) throw new Error("A bill must be provided once.");
   const billGroups = new Map<string, { lines: string[]; cost: number; extra: number; bills: Bill[] }>();
@@ -300,27 +323,47 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
     }
     const merchandise = bill.gross - bill.freight;
     const shares = sharesFor(bill, linked);
-    for (const share of shares) {
-      const s = states.get(share.line.id)!;
-      const split = s.line.stock ? "B" : "A";
-      const releaseRule = `STK-03${split}`;
-      const cleared = bookedReleases.some(release => release.rule === releaseRule) ? 0 : Math.min(share.nominal, s.accrued - s.cleared);
+    const splits = shares.map(share => {
+      const state = states.get(share.line.id)!;
+      const customer = customerUnits(share, state);
+      return { share, state, customer };
+    });
+    if (splits.some(row => row.customer === undefined)) {
+      for (const s of linked) s.uncertain = true;
+      issues.push({ id: bill.id, kind: "bill", cents: bill.gross });
+      continue;
+    }
+    for (const { share, state: s, customer } of splits) {
+      const cleared = Math.min(share.nominal, s.accrued - s.cleared);
       s.billed += share.nominal;
-      s.cleared += cleared;
       s.billedQuantity += share.quantity ?? 0;
+      s.customerBilled += Math.max(0, customer!);
       s.quantityKnown &&= share.quantity !== undefined;
-      if (cleared) {
-        const posting = pair(GRNI, UNBILLED, cleared, s.line, bill);
-        const original = posted?.receipts.get(s.line.id);
-        if (original) posting.branch = original.branch ?? [];
-        category(categories, releaseRule, posting);
+      const customerPart = (amount: number) => share.quantity
+        ? prorate(amount, customer!, share.quantity)
+        : customer === -1 ? amount : 0;
+      const customerCost = customerPart(share.billed);
+      const customerClear = customerPart(cleared);
+      for (const part of [
+        { stock: false, qty: Math.max(0, customer!), cost: customerCost, clear: customerClear },
+        { stock: true, qty: (share.quantity ?? 0) - Math.max(0, customer!), cost: share.billed - customerCost, clear: cleared - customerClear },
+      ]) {
+        const split = part.stock ? "B" : "A";
+        const releaseRule = `STK-03${split}`;
+        if (part.clear && !bookedReleases.some(release => release.rule === releaseRule)) {
+          const posting = pair(GRNI, UNBILLED, part.clear, s.line, bill);
+          const original = posted?.receipts.get(s.line.id);
+          if (original) posting.branch = original.branch ?? [];
+          category(categories, releaseRule, posting);
+          s.cleared += part.clear;
+        }
+        if (part.cost) category(categories, `STK-04${split}`, pair(part.stock ? STOCK : COGS, AP, part.cost, s.line, bill));
+        if (part.cost && part.qty) costs.push({ bill: bill.id, line: s.line.id, quantity: part.qty, cents: part.cost, stock: part.stock });
       }
-      if (share.billed) category(categories, `STK-04${split}`, pair(s.line.stock ? STOCK : COGS, AP, share.billed, s.line, bill));
-      if (share.billed && share.quantity) costs.push({ bill: bill.id, line: s.line.id, quantity: share.quantity, cents: share.billed, stock: s.line.stock });
     }
     if (merchandise && !shares.length) {
       const stock = linked.every(s => s.line.stock);
-      const customer = linked.every(s => !s.line.stock);
+      const customer = linked.every(s => (s.line.customerQuantity ?? (s.line.stock ? 0 : s.line.quantity)) === s.line.quantity);
       if (!stock && !customer) {
         for (const s of linked) s.uncertain = true;
         issues.push({ id: bill.id, kind: "bill", cents: bill.gross });

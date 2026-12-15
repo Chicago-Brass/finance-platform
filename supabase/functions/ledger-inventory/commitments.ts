@@ -1,91 +1,140 @@
-import type { Sql } from "npm:postgres@3.4.9";
+import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import type { AirtableClient } from "../ledger-daily/airtable.ts";
-import { OPS_LINE, validDate, type Commitment } from "./plan.ts";
+import { OPS_BASE as OPS } from "../_shared/ops-po-line.ts";
+import { OPS_LINE, IDs, prorate, validDate, type AllocatedCommitment } from "./plan.ts";
 import { InventoryAttemptRun } from "./tracking.ts";
+import { CUSTOMER_MTA_SOURCE_FIELDS, customerAllocation, readCustomerMtas, repeatedMtaLinks, type InventorySource } from "./customer-allocations.ts";
 
-const OPS = "appHRH3XsxSDnNc6u";
 const ORDERS = "tbluu8xLl2sH5K6Bl";
 const PO = { confirmed: "fldnOBGoogIDSpfOZ", type: "fldHPzffArRiUOPQq", status: "fld2Hl3xfBE8uEvgj",
-  adjustment: "fldyZuyA1aVuppuhW", orders: "fldVLpL547vSa9kLA", lines: "fldwQapzS10261spQ" };
+  adjustment: "fldyZuyA1aVuppuhW", lines: "fldwQapzS10261spQ" };
 const LINE = { po: "fld7nm9bfocUuT8td", type: "fldRazqEU2g0dMr07", quantity: "fldMSFjEYFAPyvdFm",
-  unitCost: "fldEMUpFMD4XupgTv", rounding: "fldob6YNdYhSm7uUu",
-  returned: "fldLSM3z1FZcz2XJs", forStock: "fldm3rV2NYqMkTa4P" };
-const confirmed = new Set(["Confirmed", "Fully Received"]);
+  unitCost: "fldEMUpFMD4XupgTv", rounding: "fldob6YNdYhSm7uUu", returned: "fldLSM3z1FZcz2XJs" };
+const confirmed = ["Confirmed", "Partially Received", "Fully Received"];
 
-type Source = { id: string; fields: Record<string, unknown> };
-
-export function calculateCommitments(orders: Source[], lines: Source[]) {
-  const lineById = new Map(lines.map(l => [l.id, l.fields]));
-  const candidates: Commitment[] = [];
+export function calculateCommitments(orders: InventorySource[], lines: InventorySource[], mtas: InventorySource[], asOf: string) {
+  const lineById = new Map(lines.map(line => [line.id, line]));
+  const mtaById = new Map(mtas.map(mta => [mta.id, mta.fields]));
+  const repeated = repeatedMtaLinks(lines);
+  const candidates: AllocatedCommitment[] = [];
   const held: string[] = [];
   for (const { id, fields: f } of orders) {
-    const date = f[PO.confirmed];
-    const customerOrders = f[PO.orders];
-    if (f[PO.type] !== "Standard PO" || !confirmed.has(String(f[PO.status])) || f[PO.adjustment] ||
-        !Array.isArray(customerOrders) || customerOrders.length === 0 || typeof date !== "string" || !validDate(date)) continue;
+    const confirmation = f[PO.confirmed];
+    const date = typeof confirmation === "string" ? confirmation.slice(0, 10) : "";
+    if (f[PO.type] !== "Standard PO" || !confirmed.includes(String(f[PO.status])) ||
+        f[PO.adjustment] || !validDate(date) || date > asOf) continue;
     const ids = f[PO.lines];
     if (!Array.isArray(ids) || ids.length === 0) continue;
-    let cost = 0, quantity = 0, incomplete = false;
-    for (const lineId of new Set(ids)) {
-      const l = lineById.get(lineId);
-      const parents = l?.[LINE.po];
-      if (!l || !Array.isArray(parents) || !parents.includes(id)) {
-        incomplete = true;
-        continue;
+    const totals = { id, date, asOf, cents: 0, quantity: 0, shippedCents: 0, shippedQuantity: 0 };
+    try {
+      for (const lineId of new Set(ids)) {
+        const line = lineById.get(lineId);
+        const l = line?.fields;
+        const parents = l?.[LINE.po];
+        if (!line || !l || !Array.isArray(parents) || parents.length !== 1 || parents[0] !== id)
+          throw new Error("The confirmed PO has a missing or unrelated line.");
+        if (l[LINE.type] !== "Standard Item" || l[LINE.returned]) continue;
+        const { assigned, shipped } = customerAllocation(line, mtaById, asOf, repeated);
+        if (!assigned) continue;
+        const q = Number(l[LINE.quantity]);
+        const ordered = Math.round(q * 10);
+        const unitCost = l[LINE.unitCost];
+        const cents = Math.round((q * Number(unitCost) + Number(l[LINE.rounding] ?? 0)) * 100);
+        if (typeof unitCost !== "number" || !Number.isSafeInteger(ordered) || ordered < assigned ||
+            !Number.isSafeInteger(cents) || cents < 0 || Math.abs(q * 10 - ordered) > 1e-7)
+          throw new Error("The MTA quantity or original PO line cost could not be verified.");
+        totals.quantity += assigned;
+        totals.cents += prorate(cents, assigned, ordered);
+        totals.shippedQuantity += shipped;
+        totals.shippedCents += prorate(cents, shipped, ordered);
       }
-      if (l[LINE.type] !== "Standard Item" || l[LINE.returned] || l[LINE.forStock]) continue;
-      const q = Number(l[LINE.quantity]);
-      const unitCost = l[LINE.unitCost];
-      const cents = Math.round((q * Number(unitCost) + Number(l[LINE.rounding] ?? 0)) * 100);
-      const tenths = Math.round(q * 10);
-      if (typeof unitCost !== "number" || !Number.isSafeInteger(cents) || cents < 0 ||
-          !Number.isSafeInteger(tenths) || tenths <= 0) {
-        incomplete = true;
-        continue;
-      }
-      cost += cents;
-      quantity += tenths;
+      if (![totals.quantity, totals.cents, totals.shippedQuantity, totals.shippedCents].every(Number.isSafeInteger))
+        throw new Error("The PO commitment exceeds safe precision.");
+      candidates.push(totals);
+    } catch {
+      held.push(id);
     }
-    if (incomplete || !Number.isSafeInteger(cost) || !Number.isSafeInteger(quantity)) held.push(id);
-    else if (cost && quantity) candidates.push({ id, date, cents: cost, quantity });
   }
   return { candidates, held };
 }
 
-export async function syncCommitmentPage(sql: Sql, client: AirtableClient, from: string, to: string, dryRun: boolean) {
+export async function saveCommitments(tx: TransactionSql, candidates: AllocatedCommitment[]) {
+  return tx`insert into ledger_private.inventory_commitments
+      (po_record_id, confirmed_on, quantity_tenths, cents, shipped_quantity_tenths, shipped_cents, allocation_as_of)
+    select item.id,item.date,item.quantity,item.cents,item."shippedQuantity",item."shippedCents",item."asOf"
+    from jsonb_to_recordset(${tx.json(candidates.map(item => ({ ...item })))})
+      as item(id text,date date,quantity integer,cents bigint,"shippedQuantity" integer,"shippedCents" bigint,"asOf" date)
+    on conflict(po_record_id) do update set confirmed_on=excluded.confirmed_on,
+      quantity_tenths=excluded.quantity_tenths,cents=excluded.cents,shipped_quantity_tenths=excluded.shipped_quantity_tenths,
+      shipped_cents=excluded.shipped_cents,allocation_as_of=excluded.allocation_as_of
+    where (inventory_commitments.allocation_as_of is null or inventory_commitments.allocation_as_of <= excluded.allocation_as_of)
+      and row(inventory_commitments.confirmed_on,inventory_commitments.quantity_tenths,inventory_commitments.cents,
+        inventory_commitments.shipped_quantity_tenths,inventory_commitments.shipped_cents,inventory_commitments.allocation_as_of)
+        is distinct from row(excluded.confirmed_on,excluded.quantity_tenths,excluded.cents,
+          excluded.shipped_quantity_tenths,excluded.shipped_cents,excluded.allocation_as_of)
+    returning po_record_id`;
+}
+
+type Checkpoint = { state: { offset?: string; refresh?: boolean; after?: string; inventoryDone?: boolean } };
+
+export async function syncCommitmentPage(sql: Sql, client: AirtableClient, schedule: AirtableClient, from: string, to: string,
+    preview?: { offset?: string; asOf?: string }) {
   if (!validDate(from) || !validDate(to) || from > to) throw new Error("Invalid confirmed PO date range.");
+  const asOf = preview?.asOf ?? to;
+  if (!validDate(asOf) || asOf < to || (preview?.offset !== undefined &&
+      (typeof preview.offset !== "string" || preview.offset.length > 512)))
+    throw new Error("Invalid commitment preview date or cursor.");
   const suffix = `commitments:${from}:${to}`;
   const key = "inventory:" + suffix;
-  type Checkpoint = { state: { offset?: string; inventoryDone?: boolean } };
-  const [checkpoint] = dryRun ? [] : await sql<Checkpoint[]>`
+  const [checkpoint] = preview ? [] : await sql<Checkpoint[]>`
     select state from public.ledger_daily_runs where run_key=${key}`;
-  const offset = checkpoint?.state.offset;
-  if (checkpoint?.state.inventoryDone) return { status: "done" };
-  const date = await client.sourceField(OPS, ORDERS, PO.confirmed);
-  const type = await client.sourceField(OPS, ORDERS, PO.type);
-  const status = await client.sourceField(OPS, ORDERS, PO.status);
-  const adjustment = await client.sourceField(OPS, ORDERS, PO.adjustment);
-  const formula = `AND(${date}>=DATETIME_PARSE("${from}"),${date}<DATEADD(DATETIME_PARSE("${to}"),1,'days'),${type}="Standard PO",OR(${status}="Confirmed",${status}="Fully Received"),NOT(${adjustment}))`;
-  const page = await client.querySourceRecords(OPS, ORDERS, formula, Object.values(PO), offset);
-  const lineIds = page.records.flatMap(({ fields }) => fields[PO.lines] ?? []);
-  const raw = await client.readSourceRecords(OPS, OPS_LINE, lineIds, Object.values(LINE), false);
-  const { candidates, held } = calculateCommitments(page.records, raw);
-  if (dryRun) return { status: "preview", candidates, held, hasMore: Boolean(page.offset) };
+  const state = checkpoint?.state;
+  if (state?.inventoryDone) return { status: "done" };
+
+  let orders: InventorySource[], offset: string | undefined, after: string | undefined;
+  if (state?.refresh) {
+    const due = await sql<{ po_record_id: string }[]>`
+      select po_record_id from ledger_private.inventory_commitments
+      where confirmed_on < ${from}::date and (allocation_as_of is null or allocation_as_of < ${to}::date)
+        and (quantity_tenths > shipped_quantity_tenths or quantity_tenths = 0)
+        and po_record_id > ${state.after ?? ""}
+      order by po_record_id limit 30`;
+    orders = await client.readSourceRecords(OPS, ORDERS, due.map(row => row.po_record_id), Object.values(PO), false);
+    if (due.length === 30) after = due.at(-1)?.po_record_id;
+  } else {
+    const date = await client.sourceField(OPS, ORDERS, PO.confirmed);
+    const type = await client.sourceField(OPS, ORDERS, PO.type);
+    const status = await client.sourceField(OPS, ORDERS, PO.status);
+    const adjustment = await client.sourceField(OPS, ORDERS, PO.adjustment);
+    const statusFilter = confirmed.map(value => `${status}="${value}"`).join(",");
+    const formula = `AND(${date}>=DATETIME_PARSE("${from}"),${date}<DATEADD(DATETIME_PARSE("${to}"),1,'days'),${type}="Standard PO",OR(${statusFilter}),NOT(${adjustment}))`;
+    const page = await client.querySourceRecords(OPS, ORDERS, formula, Object.values(PO), preview?.offset ?? state?.offset);
+    orders = page.records;
+    offset = page.offset;
+  }
+  const lineIds = orders.flatMap(({ fields }) => {
+    const links = fields[PO.lines];
+    return Array.isArray(links) ? links.filter(id => typeof id === "string" && IDs.test(id)) : [];
+  });
+  const raw = await client.readSourceRecords(OPS, OPS_LINE, lineIds, [...Object.values(LINE), ...CUSTOMER_MTA_SOURCE_FIELDS], false);
+  const mtas = await readCustomerMtas(schedule, raw);
+  const { candidates, held } = calculateCommitments(orders, raw, mtas, asOf);
+  if (preview) return { status: "preview", candidates, held, hasMore: Boolean(offset), offset };
   return await sql.begin(async tx => {
     await tx`set local role service_role`;
     await tx`select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(${key},0))`;
     const [current] = await tx<Checkpoint[]>`
       select state from public.ledger_daily_runs where run_key=${key}`;
-    if (current?.state.inventoryDone || current?.state.offset !== offset) return { status: "checkpoint advanced" };
+    if (current?.state.inventoryDone || current?.state.offset !== state?.offset ||
+        current?.state.refresh !== state?.refresh || current?.state.after !== state?.after)
+      return { status: "checkpoint advanced" };
     const [rule] = await tx`select enabled from public.ledger_rules where rule_code='STK-01' and active and retired_at is null for share`;
     if (!rule?.enabled) return { status: "disabled" };
-    const inserted = await tx`insert into ledger_private.inventory_commitments(po_record_id, confirmed_on, quantity_tenths, cents)
-      select item.id,item.date,item.quantity,item.cents
-      from jsonb_to_recordset(${tx.json(candidates.map(item => ({ ...item })))})
-        as item(id text,date date,quantity integer,cents bigint)
-      on conflict(po_record_id) do nothing returning po_record_id`;
+    const changed = await saveCommitments(tx, candidates);
+    const done = Boolean(state?.refresh && !after);
     await tx`insert into public.ledger_daily_runs(run_key,state)
-      values (${key},${tx.json({ mode: "inventory-commitments", done: true, inventoryDone: !page.offset, ...(page.offset ? { offset: page.offset } : {}) })})
+      values (${key},${tx.json({ mode: "inventory-commitments", done: true, inventoryDone: done,
+        ...(offset ? { offset } : { refresh: true, ...(after ? { after } : {}) }) })})
       on conflict(run_key) do update set state=excluded.state,updated_at=now()`;
     const run = new InventoryAttemptRun(suffix);
     for (const item of candidates) run.commitment(item.id);
@@ -93,6 +142,6 @@ export async function syncCommitmentPage(sql: Sql, client: AirtableClient, from:
     const review = new InventoryAttemptRun(suffix);
     for (const id of held) review.commitment(id);
     await review.save(tx, "failed");
-    return { status: page.offset ? "continue" : "done", posted: inserted.length, reviewed: candidates.length, held: held.length };
+    return { status: done ? "done" : "continue", posted: changed.length, reviewed: candidates.length, held: held.length };
   });
 }

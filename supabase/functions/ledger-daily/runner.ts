@@ -361,6 +361,10 @@ export async function runLedgerSync(runKey: string, requested: RunState, deps: D
           throw new Error("Source has historical reversals; restoration is not implemented.");
         } else {
           const existing = state.repostId ? [] : await ledger.findCategory(category.tableId, recordId, category.code);
+          if (!state.repostId && category.code === "EXP-15" && !existing.length) {
+            existing.push(...await ledger.findCategory(category.tableId, recordId, "STK-04A"),
+              ...await ledger.findCategory(category.tableId, recordId, "STK-04B"));
+          }
           // Both receipt legs post together, so a credit-only receipt has no AR category to replay.
           const allCreditReceipt = !state.repostId && category.code === "INV-16" && !existing.length
             && (await ledger.findCategory(category.tableId, recordId, "PAY-03")).some(reference => reference.key === "");

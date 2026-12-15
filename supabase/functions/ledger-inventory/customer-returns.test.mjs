@@ -24,10 +24,10 @@ test("restock and vendor routing restore cost under the return MTA, using the fi
   assert.deepEqual(pairs(stock), [["131.300", "004.010", "1.51"]]);
   assert.deepEqual(pairs(vendor), [["131.400", "004.010", "1.51"]]);
 });
-test("customer disposal restores COGS and writes off stock in one journal", () => {
+test("customer disposal debits inventory adjustments against original COGS", () => {
   const dispose = planCustomerReturn(input("For Disposal")).event;
   assert.equal(dispose.categories[0].ruleCode, "STK-10");
-  assert.deepEqual(pairs(dispose), [["131.300", "004.010", "1.51"], ["009.102", "131.300", "1.51"]]);
+  assert.deepEqual(pairs(dispose), [["009.102", "004.010", "1.51"]]);
 });
 test("restoring the remainder recovers exactly the original cost and over-returns are rejected", () => {
   const result = planCustomerReturn(input(), new Map([[rid(4), 15]]));

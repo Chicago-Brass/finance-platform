@@ -1,12 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { customerAllocation, repeatedMtaLinks } from '../../supabase/functions/ledger-inventory/customer-allocations.ts';
 import { checkObservation } from '../../supabase/functions/ledger-inventory/stock.ts';
 
 const [root, mode = 'preview'] = process.argv.slice(2);
 if (!root || !['preview','post'].includes(mode)) throw Error('Pass a fresh private Airtable snapshot and preview or post.');
 const load = name => readFile(resolve(root, name + '.json'),'utf8').then(JSON.parse);
+const scheduleMtas = await load('scheduleMtas').catch(error => { if (error.code !== 'ENOENT') throw error; });
+const scheduleById = scheduleMtas && new Map(scheduleMtas.map(row => [row.id, row.fields]));
 const [lines, orders, finOrders, assignments, inventory] = await Promise.all(
   ['opsLines','opsPos','finPos','assignments','inventory-plan'].map(load));
+const repeated = scheduleById ? repeatedMtaLinks(lines) : undefined;
 const orderById = new Map(orders.map(row => [row.id,row.fields]));
 const finByOps = new Map(finOrders.map(row => [row.fields.fldSjPb6jFHcEFx0E,row.id]));
 const assignmentById = new Map(assignments.map(row => [row.id,row.fields]));
@@ -15,8 +19,10 @@ const date = chicagoDay.format(new Date());
 const observations = [], cancellations = [], held = [];
 const costByLine = new Map();
 const bookedLines = new Map();
+const plannedStockLines = new Set();
 for (const { group, plan } of inventory.prepared) {
   for (const line of group.lines) bookedLines.set(line.id, line);
+  for (const cost of plan.costs) if (cost.stock) plannedStockLines.add(cost.line);
   const dates = new Map(group.bills.map(bill => [bill.id, bill.date]));
   for (const cost of plan.costs.filter(row => !row.stock)) {
     const rows = costByLine.get(cost.line) ?? [];
@@ -33,8 +39,8 @@ for (const { id, fields } of lines) {
   const booked = bookedLines.get(id);
   const line = { id, po, finPo: finByOps.get(po), branch: booked?.branch,
     name: booked?.name, vendorNames: booked?.vendorNames };
-  if (!fields.fldm3rV2NYqMkTa4P) {
-    if (!fields.fldUzdIRoms8NNaC3 || !fields.fldRlZ44L2rxIIKVk || !fields.fldY9T0Qxah7Kx9iF) continue;
+  const explicitStock = Boolean(fields.fldm3rV2NYqMkTa4P);
+  if (!explicitStock && fields.fldUzdIRoms8NNaC3 && fields.fldRlZ44L2rxIIKVk && fields.fldY9T0Qxah7Kx9iF) {
     const returnedOn = chicagoDay.format(new Date(fields.fldRlZ44L2rxIIKVk));
     const costs = (costByLine.get(id) ?? []).filter(row => row.date <= returnedOn);
     const markers = [...new Set([...(fields.fldvzstom7nrfI7F7 ?? []), ...(fields.fldFqpyWo0yFpaaLV ?? [])])]
@@ -51,6 +57,21 @@ for (const { id, fields } of lines) {
       continue;
     }
   }
+  if (scheduleById) {
+    const plannedStock = plannedStockLines.has(id);
+    if (mode === 'preview' && !explicitStock && !plannedStock) continue;
+    try {
+      const ordered = Math.round(fields.fldMSFjEYFAPyvdFm * 10);
+      const { assigned } = customerAllocation({ id, fields }, scheduleById, undefined, repeated);
+      const input = { line, date, ordered, available: ordered - assigned, assignmentQuantities: assigned ? [assigned] : [] };
+      checkObservation(input);
+      observations.push({ ...input, initialize: explicitStock || plannedStock });
+    } catch {
+      held.push(id);
+    }
+    continue;
+  }
+  if (!explicitStock) continue;
   const linked = (fields.fldvzstom7nrfI7F7 ?? []).map(rec => assignmentById.get(rec));
   if (linked.some(row => !row?.fldRSPfLfMi279MNk?.includes(id) || row.fldQmsTUmHpu9QGzW !== 'Standard Transaction')) {
     held.push(id);
@@ -101,8 +122,9 @@ for (let i = 0; i < observations.length; i += 100) {
   if (!batch.length) continue;
   const states = await request({ mode:'stock-state', lineIds:batch.map(input => input.line.id) });
   const versions = new Map(states.map(row => [row.id,row.version]));
-  for (const observation of batch) {
+  for (const { initialize, ...observation } of batch) {
     observation.expectedVersion = versions.get(observation.line.id);
+    if (scheduleById && observation.expectedVersion === undefined && !initialize) continue;
     try {
       const outcome = await request({ mode:'observe', observation });
       outcomes[outcome.status] = (outcomes[outcome.status] ?? 0) + 1;

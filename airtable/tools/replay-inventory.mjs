@@ -10,6 +10,7 @@ const root = resolve(directory);
 const names = ['scope', 'ap', 'bills', 'finPos', 'opsPos', 'opsLines', 'invoiceLines', 'inWindowReceipts', 'transactions', 'finVendors', 'opsVendors'];
 const load = name => readFile(resolve(root, name + '.json'), 'utf8').then(JSON.parse);
 const data = Object.fromEntries(await Promise.all(names.map(async name => [name, await load(name)])));
+try { data.scheduleMtas = await load('scheduleMtas'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 const documents = documentFile ? JSON.parse(await readFile(documentFile, 'utf8')).matched.flatMap(row => row.events) : [];
 const { start } = data.scope;
 const { result, prepared, mismatches, rejectedPlans, excludedBills } = planAirtableInventory(data, { documents, normalPurchases });
