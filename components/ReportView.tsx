@@ -72,18 +72,17 @@ export function useReportDisplay(summary: boolean, viewLabel: string): ReportDis
 }
 
 /** Display controls stay in the page shell, even before financial data arrives. */
-export function ReportDisplayControls({ display, summary = false, children }: { display: ReportDisplayState; summary?: boolean; children?: ReactNode }) {
-  const { query, setQuery } = display;
+export function ReportDisplayControls({ display, children }: { display: ReportDisplayState; children?: ReactNode }) {
+  const { query, setQuery, summary } = display;
   return <>
-    <SearchField label="Search accounts" placeholder={summary ? "Search in Details" : "Name or account number"} value={query} disabled={summary} onChange={setQuery} title={summary ? "Choose Details to search individual accounts." : undefined} />
+    <SearchField label="Search accounts" placeholder={summary ? "Search in Details" : "Name or account number"} value={summary ? "" : query} disabled={summary} onChange={setQuery} title={summary ? "Choose Details to search individual accounts." : undefined} />
     {children}
   </>;
 }
 
 export function reportRows(report: Report, display: Pick<ReportDisplayState, "summary" | "query" | "collapsed">) {
-  const filtered = filterReportLines(report.lines, display.query);
-  if (display.summary) return filtered;
-  return visibleLines(filtered, display.collapsed);
+  if (display.summary) return report.lines;
+  return visibleLines(filterReportLines(report.lines, display.query), display.collapsed);
 }
 
 export function statementExport(report: Report, display: ReportDisplayState) {
@@ -145,7 +144,7 @@ export function ReportView({ report, analytics, drill, display }: {
   const { collapsed, setCollapsed, query, summary } = display;
   const canCollapse = useMemo(() => collapsibleIds(report.lines), [report.lines]);
   const hasAccounts = report.lines.some(line => line.accountCode);
-  const searching = hasAccounts && query.trim() !== "";
+  const searching = !summary && hasAccounts && query.trim() !== "";
   const rows = useMemo(() => reportRows(report, { summary, query, collapsed }), [report, summary, query, collapsed]);
   const matchingAccounts = rows.filter(line => line.kind === "account").length;
   const toggle = (id: string) => setCollapsed(previous => {

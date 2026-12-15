@@ -105,6 +105,18 @@ test('Income Statement and Balance Sheet searches hide headings, all totals and 
   assert.doesNotMatch(derived,/No accounts match/);
 });
 
+test('Summary hides a retained account query from controls and exports until Details is restored', () => {
+  const state = display({ summary: true, query: '004.006' });
+  const controls = () => renderToStaticMarkup(React.createElement(view.ReportDisplayControls, { display: state }));
+  assert.doesNotMatch(controls(), /004\.006/);
+  const summary = view.statementExport({ lines }, state);
+  assert.deepEqual(summary.rows, lines);
+  assert.doesNotMatch(summary.context, /Search|collapsed/);
+  state.summary = false;
+  assert.match(controls(), /004\.006/);
+  assert.deepEqual(view.reportRows({ lines }, state).map(row => row.id), ['Returns']);
+});
+
 test('Summary leaves all groups visible without disclosure controls or inherited Details collapse state', () => {
   const report = { title: 'Income Statement (summary)', columns: [], checks: [], lines: [
     line('Operating expenses', 'section', 0),

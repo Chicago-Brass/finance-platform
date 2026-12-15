@@ -69,7 +69,7 @@ function StatementShell({ title, period, branch, controls, exports, data, displa
     />
     <FilterBar mobileSummary={<>{period}<small>{branchLabel(branch)} · {display.viewLabel} · {display.summary ? "Summary" : "Details"}{!display.summary && display.query.trim() && ` · "${display.query.trim()}"`}</small></>} className="statement-control-bar no-print" label={`${title} controls`}>
       {controls}
-      <Button className="control-reset" disabled={!branch && !display.query && display.collapsed.size === 0} onClick={() => { display.setQuery(""); if (branch) { const next = new URLSearchParams(params); next.delete("branch"); navigate(`?${next}`); } }}>Reset</Button>
+      <Button className="control-reset" disabled={!branch && (display.summary || (!display.query && display.collapsed.size === 0))} onClick={() => { display.setQuery(""); if (branch) { const next = new URLSearchParams(params); next.delete("branch"); navigate(`?${next}`); } }}>Reset</Button>
     </FilterBar>
     <ReportDataPanel query={data} analytics>{children}</ReportDataPanel>
   </article>;
@@ -80,7 +80,7 @@ export function IncomeStatementWorkspace({ data, options: initial }: { data: Rep
   const options = { ...initial, grain: view.grain, summary: view.summary };
   const build = useCallback((value: IncomeStatementData) => buildIncomeStatementView(value, view.grain, view.summary).report, [view.grain, view.summary]);
   return <StatementShell title="Income Statement" branch={initial.branch} period={`${formatDate(monthStart(initial.year, initial.from))} to ${formatDate(monthEnd(initial.toYear ?? initial.year, initial.to))}`} data={data} display={display}
-    controls={<ReportDisplayControls display={display} summary={view.summary}><ReportFilters options={options} /><BranchFilter value={options.branch} /><ReportViewControls grains={INCOME_GRAINS} {...view} /></ReportDisplayControls>}
+    controls={<ReportDisplayControls display={display}><ReportFilters options={options} /><BranchFilter value={options.branch} /><ReportViewControls grains={INCOME_GRAINS} {...view} /></ReportDisplayControls>}
     exports={<ExportArea data={data} build={build} display={display} />}>
     {data.data && <IncomeData data={data.data} grain={view.grain} summary={view.summary} display={display} />}
   </StatementShell>;
@@ -97,7 +97,7 @@ export function BalanceSheetWorkspace({ data, options: initial }: { data: Report
   const options = { ...initial, grain: view.grain, summary: view.summary };
   const build = useCallback((value: BalanceSheetData) => buildBalanceSheetView(value, view.grain, view.summary).report, [view.grain, view.summary]);
   return <StatementShell title="Balance Sheet" branch={initial.branch} period={`As of ${formatDate(initial.asOf)}`} data={data} display={display}
-    controls={<ReportDisplayControls display={display} summary={view.summary}><BalanceSheetFilters options={options} /><BranchFilter value={options.branch} /><ReportViewControls grains={BALANCE_GRAINS} {...view} /></ReportDisplayControls>}
+    controls={<ReportDisplayControls display={display}><BalanceSheetFilters options={options} /><BranchFilter value={options.branch} /><ReportViewControls grains={BALANCE_GRAINS} {...view} /></ReportDisplayControls>}
     exports={<ExportArea data={data} build={build} display={display} />}>
     {data.data && <BalanceData data={data.data} grain={view.grain} summary={view.summary} display={display} />}
   </StatementShell>;
