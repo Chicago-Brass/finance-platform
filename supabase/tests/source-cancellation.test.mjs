@@ -13,7 +13,7 @@ const url = process.env.LEDGER_TEST_DATABASE_URL;
 if (!url || !["127.0.0.1", "localhost"].includes(new URL(url).hostname)) throw Error("Use the disposable ledger test runner.");
 const sql = postgres(url, { prepare: false, max: 6, onnotice() {} });
 const manager = "cancellation-manager@example.test";
-await sql`insert into public.app_users(email,role,can_manage_periods) values (${manager},'finance',true)`;
+await sql`insert into public.app_users(email,role,can_manage_periods,can_approve_postings) values (${manager},'finance',true,true)`;
 await sql`insert into public.accounting_periods(period_month,status) values ('2096-09-01','closed') on conflict(period_month) do update set status='closed'`;
 const sources = [
   ["tblR61NG9i0giid28", "paymentRecordId", "sent", "PAY-09"],

@@ -32,6 +32,12 @@ docker exec "$container_name" createdb -U postgres ledger_check
 docker exec "$container_name" psql -X -q -v ON_ERROR_STOP=1 -U supabase_admin -d ledger_check \
   -c 'create schema extensions; create extension supabase_vault; create extension pg_net with schema extensions;'
 for file in "$test_dir/fixtures/supabase-platform.sql" "$@" "$project_dir/supabase/seed.sql"; do
+  # Later rule migrations reference the chart before the remaining catalog is seeded.
+  case "$file" in
+    *20261123065202_payroll_insurance_withholding.sql)
+      sed -n '/^insert into public.accounts /,/^on conflict do nothing;/{p; /^on conflict do nothing;/q;}' "$project_dir/supabase/seed.sql" |
+        docker exec -i "$container_name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d ledger_check ;;
+  esac
   docker exec -i "$container_name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d ledger_check < "$file"
 done
 docker exec -i "$container_name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d ledger_check < "$test_dir/fixtures/open-periods.sql"

@@ -17,7 +17,6 @@
 .journal-links{display:flex;flex-wrap:wrap;gap:8px 16px}
 .journal-links a{display:inline-flex;align-items:center;gap:5px;color:var(--steel);font-size:13px}
 .journal-links svg{width:14px;height:14px}
-.journal-audit{margin-top:12px}
 .journal-audit summary{padding:6px 0;color:var(--navy);cursor:pointer;font-size:13px;font-weight:650}
 .journal-audit .journal-fields{margin-top:6px}
 .journal-actions{padding:12px 22px}

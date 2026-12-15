@@ -180,7 +180,7 @@ Public configuration does not bypass authentication, the allowlist or RLS.
 
 ## Period controls
 
-`/periods` uses the existing report layout with its own paginated user-scoped read API and shared journal/detail drawers. User actions call the `ledger-periods` Edge endpoint using the signed-in JWT; the server checks `can_manage_periods` from the live app-user record. Closing and reopening do not approve pending records. Individual reviewed exceptions can post while a period stays closed. See [Period management](../docs/period-management.md).
+`/periods` uses the existing report layout with its own paginated user-scoped read API and shared journal/detail drawers. User actions call the `ledger-periods` Edge endpoint using the signed-in JWT; the server checks `can_manage_periods` from the live app-user record. Closing and reopening do not approve pending records. Review approval also requires `can_approve_postings`. The reviewer may keep the original date or choose another date without opening either period. See [Period management](../docs/period-management.md).
 
 ## Branch report scope
 

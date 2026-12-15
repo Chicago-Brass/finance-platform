@@ -18,14 +18,16 @@ import {
 } from "../_shared/period-review.ts";
 import { LINK_FIELDS, syncLedgerLinks } from "../_shared/ledger-links.ts";
 
-export async function requireManager(tx: TransactionSql, email: string) {
+export async function requireManager(tx: TransactionSql, email: string, approval = false) {
   const [user] =
-    await tx`select email from public.app_users where email=${email.toLowerCase()} and active and can_manage_periods for share`;
+    await tx`select email, can_approve_postings from public.app_users where email=${email.toLowerCase()} and active and can_manage_periods for share`;
   if (!user)
     throw new PostingError(
       "You do not have permission to manage periods.",
       "42501",
     );
+  if (approval && !user.can_approve_postings)
+    throw new PostingError("You do not have permission to approve journal postings.", "42501");
 }
 
 export function validateMonth(month: string) {
@@ -125,7 +127,7 @@ export async function reviewRequest(
   try {
     return await sql.begin(async (tx) => {
       await tx`set local role service_role`;
-      await requireManager(tx, email);
+      await requireManager(tx, email, action === "approve");
       const [lookup] =
         await tx`select source_table,source_record_id,accounting_date::text from public.ledger_posting_requests where id=${requestId}::uuid`;
       if (!lookup) throw new PostingError("Review request not found.");
@@ -182,15 +184,8 @@ export async function reviewRequest(
           writebackPending: rejected.length > 0 && Object.hasOwn(LINK_FIELDS, source.tableId),
         };
       }
-      if (postingDate) {
-        const destination = postingDate.slice(0, 7) + "-01";
-        if (destination === lookup.accounting_date.slice(0, 7) + "-01")
-          throw new PostingError("Choose a date in a different open month.");
+      if (postingDate && postingDate.slice(0, 7) !== lookup.accounting_date.slice(0, 7))
         await lockPeriod(tx, postingDate);
-        const [period] = await tx`select ledger_private.period_accepts_posting(${postingDate}::date) as open`;
-        if (!period?.open)
-          throw new PostingError("The destination month must be open.", "23505");
-      }
       const entryDate = postingDate ?? lookup.accounting_date;
       await tx`update public.ledger_posting_requests set status='approved',approval_txid=txid_current(),
         approved_entry_date=${postingDate ?? null}::date,reviewed_by=${email},reviewed_at=now(),review_reason=${reason.trim()},
@@ -251,7 +246,7 @@ export async function reviewRequest(
     if (!(error instanceof PostingError && error.code === "42501")) {
       await sql.begin(async (tx) => {
         await tx`set local role service_role`;
-        await requireManager(tx, email);
+        await requireManager(tx, email, action === "approve");
         const message =
           error instanceof PostingError
             ? error.message

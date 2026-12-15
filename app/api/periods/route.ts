@@ -77,7 +77,7 @@ export async function GET(request: Request) {
     const [membership, periods, rows] = await Promise.all([
       client
         .from("app_users")
-        .select("can_manage_periods")
+        .select("active,can_manage_periods,can_approve_postings")
         .eq("email", String(auth.claims.email).toLowerCase())
         .single(),
       client
@@ -93,6 +93,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       {
         canManage: membership.data.can_manage_periods,
+        canApprove: Boolean(membership.data.active && membership.data.can_manage_periods && membership.data.can_approve_postings),
         periods: periods.data,
         rows: rows.data,
         total: rows.count,

@@ -9,3 +9,7 @@ do $$ begin
   if not exists(select 1 from pg_roles where rolname = 'service_role') then create role service_role bypassrls; end if;
 end $$;
 grant usage on schema auth to anon, authenticated, service_role;
+
+create or replace function auth.uid() returns uuid language sql stable as $$
+  select nullif(auth.jwt()->>'sub','')::uuid
+$$;

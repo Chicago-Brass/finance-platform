@@ -29,8 +29,12 @@ Close period and Reopen period appear only in month grouping for authorized user
 do not change several months at once. Posted journals show the same ledger-line columns as General
 Ledger for the selected accounting period. Selecting a line opens the full journal with that line selected.
 Selecting a review row opens the shared journal drawer with a posting review panel above the entry.
-Authorized reviewers can keep
-the original accounting date as an exception or choose a new date in a different open month. Both
+Approval requires an active period manager with `app_users.can_approve_postings`. The migration
+defaults this permission to false. During rollout grant it only to the verified accounts for Mae,
+Peter and Kurt in each environment before enabling the new Edge service. Everyone else sees a
+read-only posting panel. The service and journal trigger recheck permission at posting time.
+Reviewers can keep the original accounting date or choose any valid date, including dates in the
+same month, closed months and months without a period record. This never opens a period. Both
 decisions require a reason. The review preserves the original request date, journal IDs and source
 date, and records the original and final posting dates in history. Requests awaiting Airtable
 writeback still offer Retry links without posting another journal.

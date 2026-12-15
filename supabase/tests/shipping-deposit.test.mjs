@@ -37,7 +37,7 @@ test('deposit budgets stay isolated and negative shipments retain their sign',as
 
 test('closed-period approval rechecks deposit availability instead of posting a stale cap',async()=>{
  const {reviewRequest}=await import('../functions/ledger-periods/service.ts');
- const manager='shipping-period-manager@example.test';await sql`insert into public.app_users(email,role,can_manage_periods) values (${manager},'finance',true)`;
+ const manager='shipping-period-manager@example.test';await sql`insert into public.app_users(email,role,can_manage_periods,can_approve_postings) values (${manager},'finance',true,true)`;
  await sql`insert into public.accounting_periods(period_month,status) values ('2096-04-01','closed') on conflict(period_month) do update set status='closed'`;
  const dep=await funding(30),pending=shipment(31,dep,500000);pending.entryDate='2096-04-02';
  const held=await postCappedShipment(sql,pending);assert.equal(held.status,'pending_review');

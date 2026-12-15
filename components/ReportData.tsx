@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { cachedReport, readReport, ReportRequestError } from "@/lib/reports/report-data-client";
 import type { InitialReportRead, ReportCache } from "@/lib/reports/report-data-client";
@@ -78,15 +78,23 @@ export function useReportQuery<T>(url: string | null): ReportQuery<T> {
   }, [url, revision, attempt, cache, read]);
 
   const current = result?.url === url && result.revision === revision && result.attempt === attempt ? result : null;
-  const cached = url === null ? undefined : cachedReport<T>(cache, url);
+  const peek = useReportPeek();
+  const cached = url === null ? undefined : peek<T>(url);
   const data = url === null ? undefined : cached !== undefined ? cached : current?.data;
   const error = current?.error ?? false;
   return { data, pending: url !== null && data === undefined && !error, error, retry };
 }
 
+// Streamed requests can settle between SSR and hydration. Keep the first
+// snapshot empty on both sides without delaying subsequent client navigation.
+const subscribe = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
 export function useReportPeek() {
   const { cache } = useData();
-  return useCallback(<T,>(url: string) => cachedReport<T>(cache, url), [cache]);
+  const hydrated = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
+  return useCallback(<T,>(url: string) => hydrated ? cachedReport<T>(cache, url) : undefined, [cache, hydrated]);
 }
 
 export function useReportRevision() { return useData().revision; }

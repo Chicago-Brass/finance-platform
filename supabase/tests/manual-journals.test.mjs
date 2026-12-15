@@ -34,7 +34,7 @@ test('confirmed missing manual writeback rolls back the journal; a partially sav
  const partial=async(_url,options={})=>options.method==='PATCH'?Response.json({}):Response.json({records:[{id:id(12104),fields:{[F.posted]:true}}]});await assert.rejects(()=>postAndSync(sql,event(12104),'synthetic',partial),e=>e.outcome==='unconfirmed');assert.equal(await count(id(12104)),1);
 });
 test('cancelling an unposted manual entry withdraws its pending closed-period request',async()=>{
- const manager='manual-period-manager@example.test';await sql`insert into app_users(email,role,can_manage_periods) values(${manager},'finance',true)`;
+ const manager='manual-period-manager@example.test';await sql`insert into app_users(email,role,can_manage_periods,can_approve_postings) values(${manager},'finance',true,true)`;
  await sql`update accounting_periods set status='closed' where period_month='2098-04-01'`;
  const e=event(12105);e.entryDate='2098-04-18';const held=await postPayment(sql,e);assert.equal(held.status,'pending_review');assert.equal(await count(e.manualJournalRecordId),0);
  const reversed=await reverseJournals(sql,{source:{tableId:T,recordId:e.manualJournalRecordId},reversalDate:'2026-11-18'});assert.equal(reversed.reversedCount,0);

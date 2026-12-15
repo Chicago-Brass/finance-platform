@@ -15,7 +15,7 @@ if (!url || !["127.0.0.1", "localhost"].includes(new URL(url).hostname))
 const sql = postgres(url, { prepare: false, max: 6, onnotice: () => {} });
 const manager = "period-manager@example.test",
   viewer = "period-viewer@example.test";
-await sql`insert into public.app_users(email,role,can_manage_periods) values (${manager},'finance',true),(${viewer},'admin',false)`;
+await sql`insert into public.app_users(email,role,can_manage_periods,can_approve_postings) values (${manager},'finance',true,true),(${viewer},'admin',false,false)`;
 const id = (n) => "rec" + String(n).padStart(14, "0");
 const event = (n, date = "2097-05-15") => ({
   paymentRecordId: id(n),
@@ -334,8 +334,7 @@ test("moving a pending posting preserves its journal and source date, records bo
   await changePeriod(sql, manager, "open", "2197-10-01", "Open destination");
   const held = await postPayment(sql, source);
   assert.equal(held.status, "pending_review");
-  await assert.rejects(() => reviewRequest(sql, manager, held.requestId, "approve", "Same month", "2197-09-19"), /different open month/);
-  await assert.rejects(() => reviewRequest(sql, manager, held.requestId, "approve", "Unknown month", "2297-02-01"), /destination month must be open/);
+  await assert.rejects(() => reviewRequest(sql, manager, held.requestId, "approve", "Invalid date", "2197-02-30"), /valid posting date/);
   const approved = await reviewRequest(sql, manager, held.requestId, "approve", "Move to open month", "2197-10-05");
   assert.deepEqual(approved.journalEntryIds, held.journalEntryIds);
   assert.equal(approved.postingDate, "2197-10-05");
@@ -382,4 +381,22 @@ test("a legacy pending request without saved journals can post on an open date",
   const [row] = await sql`select entry_date::text,source_date::text from public.journal_entries where id=${approved.journalEntryIds[0]}::uuid`;
   assert.deepEqual(row,{entry_date:"2197-10-15",source_date:"2197-09-18"});
   assert.equal((await postPayment(sql, e)).duplicateCount, 1);
+});
+
+test("only an approver can post into a closed or unconfigured month without opening it", async () => {
+  const other = "close-only@example.test";
+  await sql`insert into public.app_users(email,role,can_manage_periods) values (${other},'finance',true)`;
+  await changePeriod(sql, manager, "close", "2196-06-01", "Lock source");
+  await changePeriod(sql, manager, "close", "2196-07-01", "Lock destination");
+  for (const [n,date] of [[9781,"2196-06-11"],[9782,"2196-07-12"],[9783,"2297-02-01"]]) {
+    const held = await postPayment(sql,event(n,"2196-06-03"));
+    for (const choice of [undefined,date])
+      await assert.rejects(reviewRequest(sql,other,held.requestId,"approve","No permission",choice),e=>e.code==="42501");
+    const result = await reviewRequest(sql,manager,held.requestId,"approve","Reviewed",date);
+    assert.deepEqual(result.journalEntryIds,held.journalEntryIds);
+    const [saved]=await sql`select entry_date::text,period_month::text,status from journal_entries where id=${held.journalEntryIds[0]}::uuid`;
+    assert.deepEqual(saved,{entry_date:date,period_month:date.slice(0,7)+"-01",status:"posted"});
+    const periods=await sql`select status from accounting_periods where period_month=${saved.period_month}::date`;
+    assert.equal(periods[0]?.status,n===9783?undefined:"closed");
+  }
 });

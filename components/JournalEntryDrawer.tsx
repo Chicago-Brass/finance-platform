@@ -20,6 +20,13 @@ import "./journal-entry-drawer.css";
 type Field = [string, ReactNode];
 const timestamp = (value: string | null) => value ? new Date(value).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) : null;
 
+export function JournalAudit({ items }: { items: Field[] }) {
+  return <details className="journal-section journal-audit">
+    <summary>Technical identifiers</summary>
+    <JournalFields items={items} />
+  </details>;
+}
+
 export function JournalFields({ items }: { items: Field[] }) {
   const fields = items.filter(([, value]) => value != null && value !== "");
   return fields.length ? <dl className="journal-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : null;
@@ -129,27 +136,19 @@ export function JournalEntryDetails({ entry, selectedLineId, linkedInvoices = []
       <JournalFields items={sourceFields} />
     </section>
     <JournalLines lines={entry.lines} selectedLineId={selectedLineId} sourceUrl={sourceUrl} />
-    <section className="journal-section" aria-label="Posting metadata">
-      <h3>Posting metadata</h3>
-      <JournalFields items={[
-        ["Posted", timestamp(entry.posted_at)],
-        ["Posted by", systemPosted ? null : entry.posted_by],
-      ]} />
-      <details className="journal-audit">
-        <summary>Technical identifiers</summary>
-        <JournalFields items={[
-          ["Journal ID", entry.id],
-          ["Source table", entry.source_table],
-          ["Source record ID", entry.source_record_id === entry.id ? null : entry.source_record_id],
-          ["Source event", entry.source_event_type],
-          ["Source system", entry.source_system?.replace(/^./, letter => letter.toUpperCase())],
-          ["Posting rule", entry.rule_code],
-          ["Created", timestamp(entry.created_at)],
-          ["Created by", entry.created_by],
-          ["Posting account", systemPosted ? entry.posted_by : null],
-        ]} />
-      </details>
-    </section>
+    <JournalAudit items={[
+      ["Posted", timestamp(entry.posted_at)],
+      ["Posted by", systemPosted ? null : entry.posted_by],
+      ["Journal ID", entry.id],
+      ["Source table", entry.source_table],
+      ["Source record ID", entry.source_record_id === entry.id ? null : entry.source_record_id],
+      ["Source event", entry.source_event_type],
+      ["Source system", entry.source_system?.replace(/^./, letter => letter.toUpperCase())],
+      ["Posting rule", entry.rule_code],
+      ["Created", timestamp(entry.created_at)],
+      ["Created by", entry.created_by],
+      ["Posting account", systemPosted ? entry.posted_by : null],
+    ]} />
   </div>;
 }
 

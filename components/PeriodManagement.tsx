@@ -21,7 +21,7 @@ import { ledgerEntryParam } from "./ledger-table-utils";
 import { useDrawerUrl } from "./useDrawerUrl";
 import { DrawerHeader, DetailDrawer } from "./DetailDrawer";
 import type { JournalEntry } from "@/lib/reports/journal-entry";
-import { JournalDrawer, JournalEntryDrawer, JournalEntryDetails, JournalFields, JournalLines, JournalSourceAction } from "./JournalEntryDrawer";
+import { JournalAudit, JournalDrawer, JournalEntryDrawer, JournalEntryDetails, JournalFields, JournalLines, JournalSourceAction } from "./JournalEntryDrawer";
 import type { ReviewSidebarRecord } from "@/lib/reports/sidebar-bounded-server";
 import { useSidebarRecords } from "./useSidebarRecords";
 import { SidebarRecordsFooter } from "./SidebarRecords";
@@ -89,6 +89,7 @@ type History = {
 };
 type Data = {
   canManage: boolean;
+  canApprove: boolean;
   periods: Period[];
   rows: (Review | AmountReview | LedgerRow | History)[];
   accounts?: LedgerAccountOption[];
@@ -173,28 +174,30 @@ export function ReviewPostingControls({ originalDate, today, busy, error, onAppr
   const [move, setMove] = useState(false);
   const [date, setDate] = useState(today);
   const [reason, setReason] = useState("");
-  const sameMonth = move && date.slice(0, 7) === originalDate.slice(0, 7);
+  const ready = !busy && !!reason.trim() && (!move || !!date);
   return <form className="period-review-controls" onSubmit={event => {
     event.preventDefault();
-    if (!busy && reason.trim() && (!move || (date && !sameMonth))) onApprove(reason.trim(), move ? date : undefined);
+    if (ready) onApprove(reason.trim(), move ? date : undefined);
   }}>
-    <h3>Posting review</h3>
+    <div className="review-policy">
+      <h3>Posting review</h3>
+      <span>Choose any month. Closed months stay closed.</span>
+    </div>
     <fieldset disabled={busy}>
-      <legend>Posting date</legend>
-      <label><input type="radio" name="review-posting-mode" checked={!move} onChange={() => setMove(false)} /> Keep {formatDate(originalDate)}</label>
-      <label><input type="radio" name="review-posting-mode" checked={move} onChange={() => setMove(true)} /> Post in a different open month</label>
-      {move && <FilterField label="New posting date" htmlFor="review-posting-date">
-        <input id="review-posting-date" type="date" value={date} onChange={event => setDate(event.target.value)} required />
-      </FilterField>}
-      {sameMonth && <p role="status">Choose a date in a different month.</p>}
+      <legend className="sr-only">Posting date</legend>
+      <label><input type="radio" name="review-posting-mode" checked={!move} onChange={() => setMove(false)} /> Record date ({formatDate(originalDate)})</label>
+      <label><input type="radio" name="review-posting-mode" checked={move} onChange={() => setMove(true)} /> Choose another date</label>
     </fieldset>
-    <FilterField label="Reason" htmlFor="review-posting-reason">
-      <textarea id="review-posting-reason" value={reason} onChange={event => setReason(event.target.value)} maxLength={2000} required disabled={busy} rows={2} />
+    {move && <FilterField label="New posting date" htmlFor="review-posting-date">
+      <input disabled={busy} id="review-posting-date" type="date" max="9999-12-31" value={date} onChange={event => setDate(event.target.value)} required />
+    </FilterField>}
+    <FilterField className={move ? "" : "review-reason-wide"} label="Reason" htmlFor="review-posting-reason">
+      <textarea id="review-posting-reason" value={reason} onChange={event => setReason(event.target.value)} maxLength={2000} required disabled={busy} rows={1} />
     </FilterField>
-    {error && <p className="period-error" role="alert">{error}</p>}
-    <Button variant="primary" type="submit" disabled={busy || !reason.trim() || (move && (!date || sameMonth))}>
-      {busy ? "Posting..." : move ? "Post on new date" : "Approve original date"}
+    <Button variant="primary" type="submit" disabled={!ready}>
+      {busy ? "Posting..." : "Approve and post"}
     </Button>
+    {error && <p className="period-error" role="alert">{error}</p>}
   </form>;
 }
 
@@ -239,7 +242,7 @@ export function PeriodManagement() {
     [page, setPage] = useState(1),
     [version, reload] = useState(0);
   const [error, setError] = useState("");
-  const [previous, setPrevious] = useState<(Pick<Data, "periods" | "canManage"> & { range: PeriodRange; revision: number }) | null>(null);
+  const [previous, setPrevious] = useState<(Pick<Data, "periods" | "canManage" | "canApprove"> & { range: PeriodRange; revision: number }) | null>(null);
   const [reason, setReason] = useState(""),
     [defer, setDefer] = useState(false),
     [busy, setBusy] = useState(false),
@@ -262,10 +265,10 @@ export function PeriodManagement() {
   // A tab or page change only invalidates the records, not the range overview.
   const overview = data ?? (previous?.range === range && previous.revision === revision ? previous : null);
   useEffect(() => {
-    if (data) setPrevious({ range, revision, periods: data.periods, canManage: data.canManage });
+    if (data) setPrevious({ range, revision, periods: data.periods, canManage: data.canManage, canApprove: data.canApprove });
   }, [data, range, revision]);
   const action: Action | null = overview?.canManage && actionMonth && (
-    actionType === "open" || actionType === "close" || (requestId && (actionType === "approve" || actionType === "reject"))
+    actionType === "open" || actionType === "close" || (requestId && ((actionType === "approve" && overview.canApprove) || actionType === "reject"))
   ) ? { action: actionType, month: actionMonth, requestId, repairLinks, label: repairLinks ? "Repair Airtable links"
     : actionType === "open" ? "Reopen period" : actionType === "close" ? "Close period" : actionType === "approve" ? "Approve posting" : "Reject posting" } : null;
   const clearAction = { reviewEntry: null, periodAction: null, actionMonth: null, actionRequest: null, repairLinks: null };
@@ -550,7 +553,7 @@ export function PeriodManagement() {
                         )}
                       </td>
                       <td>
-                        <PeriodReviewActions status={row.status} writebackPending={row.writeback_pending} canManage={data.canManage}
+                        <PeriodReviewActions status={row.status} writebackPending={row.writeback_pending} canManage={row.status === "rejected" ? data.canManage : data.canApprove}
                           onView={() => { setError(""); setSelected(row.id); }} onAllow={() => begin(reviewAction(row))} />
                       </td>
                     </tr>
@@ -657,14 +660,20 @@ export function PeriodManagement() {
         >
           {detailError ? <p className="drill-state" role="alert">{detailError}</p>
             : !review ? <div className="loading-surface" role="status"><span>Loading request...</span></div> : <>
-              {overview?.canManage && review.status === "pending" && (
+              {overview && review.status === "pending" && !overview.canApprove && (
+                <div className="period-review-readonly">
+                  <strong>Posting review</strong>
+                  <span>Only Mae, Peter and Kurt can approve and post this entry.</span>
+                </div>
+              )}
+              {overview?.canApprove && review.status === "pending" && (
                 <ReviewPostingControls key={`controls/${review.id}`} originalDate={review.accounting_date} today={today}
                   busy={busy} error={error} onApprove={(reason, postingDate) => void submit({
                     ...reviewAction(review), postingDate,
                   }, reason)} />
               )}
               {review.last_error && <p className="period-error" role="alert">{review.last_error}</p>}
-              {overview?.canManage && canRetryReviewLinks(review.status, review.writeback_pending) && (
+              {(review.status === "rejected" ? overview?.canManage : overview?.canApprove) && canRetryReviewLinks(review.status, review.writeback_pending) && (
                 <div className="period-review-retry">
                   <Button variant="primary" onClick={() => begin(reviewAction(review))}>
                     Retry link writeback
@@ -774,23 +783,15 @@ function ReviewPostingRecords({ review }: { review: Review }) {
       }))}
     />}
     {(list.pending || list.error || list.hasMore) && <SidebarRecordsFooter state={list} />}
-    <section className="journal-section" aria-label="Posting metadata">
-      <h3>Posting metadata</h3>
-      <JournalFields items={[
-        ["Received", stamp(review.created_at)],
-        ["Posted", review.approved_entry_date && formatDate(review.approved_entry_date)],
-        ["Reviewed by", review.reviewed_by],
-        ["Review reason", review.review_reason],
-      ]} />
-      <details className="journal-audit">
-        <summary>Technical identifiers</summary>
-        <JournalFields items={[
-          ["Review request ID", review.id],
-          ["Source event", review.event_type],
-          ["Source table", review.source_table],
-          ["Source record ID", review.source_record_id],
-        ]} />
-      </details>
-    </section>
+    <JournalAudit items={[
+      ["Received", stamp(review.created_at)],
+      ["Posted", review.approved_entry_date && formatDate(review.approved_entry_date)],
+      ["Reviewed by", review.reviewed_by],
+      ["Review reason", review.review_reason],
+      ["Review request ID", review.id],
+      ["Source event", review.event_type],
+      ["Source table", review.source_table],
+      ["Source record ID", review.source_record_id],
+    ]} />
   </div>;
 }
