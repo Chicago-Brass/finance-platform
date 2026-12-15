@@ -284,7 +284,14 @@
 @media (max-width: 760px) {
   .period-page .report-header .report-heading { flex: 0 0 auto; }
   .period-page .report-header { align-items: center; gap: 4px 8px; }
-  .period-page .filter-control-bar { column-gap: 8px; }
+  .period-page .report-header-actions { grid-column: 1 / -1; width: 100%; }
+  .period-page .filter-control-bar { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; }
+  .period-page .filter-control-bar :is(.period-range-control, .period-grouping) { min-width: 0; width: 100%; }
+  .period-page .period-action { grid-column: 1 / -1; justify-self: end; }
+  .period-page .period-picker-trigger span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 350px) {
+  .period-page .period-picker-trigger svg { display: none; }
 }
 @media (max-width: 850px) {
   .period-tabs { overflow-x: auto; flex-shrink: 0; white-space: nowrap; }
