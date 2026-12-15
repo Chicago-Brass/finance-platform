@@ -122,7 +122,10 @@ official mark's alpha exactly; exports retain the original dark logo for white p
   its own prior-year earnings baseline. Annual columns are snapshots, never summed.
 - Account search on Income Statement, Balance Sheet and Trial Balance shows matching account
   rows without section/subtotal/grand-total rows or full-report success summaries. Clearing the
-  search restores them. Statement exports use the same visible rows. Other display filters keep
+  search restores them. Excel and direct PDF downloads use the same visible statement rows, branch, dates,
+  view and display settings. Search exports omit totals. Collapsed sections preserve statement totals.
+  PDF generation loads on demand in the browser. Wide reports repeat account labels across column groups.
+  Other display filters keep
   their existing totals; Trial Balance account-type filtering alone preserves all-account totals.
 - General Ledger uses 100 lines per page and one lookahead, sorted by date, entry and line number.
   `filter_ledger` applies global search, account/offset, side, account type, T-Chart rule and inclusive

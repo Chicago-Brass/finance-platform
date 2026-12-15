@@ -101,6 +101,7 @@ export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapsho
       else if (options.grain !== "single") {
         const completeMonth = period.to === monthEnd(Number(period.to.slice(0, 4)), Number(period.to.slice(5, 7)));
         sublabel = completeMonth ? period.to.slice(0, 4) : formatDate(period.to);
+        if (!completeMonth && options.grain === "month") sublabel = sublabel.replace(/^\S+ /, "");
       }
       return { key: period.key, label: periodHeading(period.to, options.grain), sublabel, kind: "amount" as const };
     }),

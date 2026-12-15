@@ -27,7 +27,7 @@ import { FilterBar } from "./FilterControls";
 import "./statement-controls.css";
 
 const INCOME_GRAINS: { value: IncomeGrain; label: string }[] = [{ value: "month", label: "Monthly" }, { value: "quarter", label: "Quarterly" }, { value: "year", label: "Annual" }];
-const BALANCE_GRAINS: { value: BalanceGrain; label: string }[] = [{ value: "single", label: "As of" }, { value: "month", label: "Monthly" }, { value: "quarter", label: "Quarterly" }, { value: "year", label: "Annual" }];
+const BALANCE_GRAINS: { value: BalanceGrain; label: string }[] = [{ value: "single", label: "As of" }, ...INCOME_GRAINS];
 
 /** Mode changes use the already loaded data window; history keeps shareable URLs without a read. */
 function useStatementView<G extends string>(initialGrain: G, initialSummary: boolean) {
@@ -76,7 +76,7 @@ function StatementShell({ title, period, branch, controls, exports, data, displa
 }
 
 export function IncomeStatementWorkspace({ data, options: initial }: { data: ReportQuery<IncomeStatementData>; options: IncomeStatementOptions }) {
-  const view = useStatementView(initial.grain, initial.summary), display = useReportDisplay(view.summary);
+  const view = useStatementView(initial.grain, initial.summary), display = useReportDisplay(view.summary, BALANCE_GRAINS.find(item => item.value === view.grain)!.label);
   const options = { ...initial, grain: view.grain, summary: view.summary };
   const build = useCallback((value: IncomeStatementData) => buildIncomeStatementView(value, view.grain, view.summary).report, [view.grain, view.summary]);
   return <StatementShell title="Income Statement" branch={initial.branch} period={`${formatDate(monthStart(initial.year, initial.from))} to ${formatDate(monthEnd(initial.toYear ?? initial.year, initial.to))}`} data={data} display={display}
@@ -93,7 +93,7 @@ function IncomeData({ data, grain, summary, display }: { data: IncomeStatementDa
 }
 
 export function BalanceSheetWorkspace({ data, options: initial }: { data: ReportQuery<BalanceSheetData>; options: BalanceSheetOptions }) {
-  const view = useStatementView(initial.grain, initial.summary), display = useReportDisplay(view.summary);
+  const view = useStatementView(initial.grain, initial.summary), display = useReportDisplay(view.summary, BALANCE_GRAINS.find(item => item.value === view.grain)!.label);
   const options = { ...initial, grain: view.grain, summary: view.summary };
   const build = useCallback((value: BalanceSheetData) => buildBalanceSheetView(value, view.grain, view.summary).report, [view.grain, view.summary]);
   return <StatementShell title="Balance Sheet" branch={initial.branch} period={`As of ${formatDate(initial.asOf)}`} data={data} display={display}

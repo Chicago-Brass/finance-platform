@@ -358,3 +358,25 @@ test('PDF printing hides the fixed skip link and compacts wide financial tables'
   assert.match(css, /\.no-print[^}]*display:\s*none\s*!important/);
   assert.match(css, /@media print\s*\{[\s\S]*?\.report-page \.fin-table th, \.report-page \.fin-table td \{ padding: 3px 4px;/);
 });
+
+test('statement downloads share the selected rows and disclose hidden accounts', () => {
+  const report = { lines };
+  const filtered = view.statementExport(report, display({ viewLabel: 'Monthly', query: '004.006' }));
+  assert.deepEqual(filtered.rows.map(row => row.id), ['Returns']);
+  assert.match(filtered.context, /Monthly · Details.*004.006.*totals hidden/);
+  const collapsed = view.statementExport(report, display({ viewLabel: 'Quarterly', collapsed: new Set(['Revenue']) }));
+  assert.match(collapsed.context, /Quarterly · Details.*Totals include hidden accounts/);
+  assert.ok(!collapsed.rows.some(row => row.id === 'Returns'));
+  assert.ok(collapsed.rows.some(row => row.id === 'Net income'));
+});
+
+test('PDF repeats account and date bands for wide reports and supports empty results', () => {
+  const { reportPdf } = load(path.join(root, 'lib/reports/export-pdf.ts'));
+  const columns = Array.from({length: 25}, (_, i) => ({key: String(i), label: 'Month ' + i, kind:'amount'}));
+  const report = {title:'Income Statement', entity:'Chicago Brass Inc.', periodLabel:'2025 to 2026', columns, checks:[], lines};
+  const pdf = reportPdf(report, lines, 'Monthly · Details');
+  assert.ok(pdf.getNumberOfPages() > 1);
+  assert.ok(pdf.output().startsWith('%PDF-'));
+  const empty = reportPdf({...report, columns: columns.slice(0,1)}, [], 'No matches');
+  assert.equal(empty.getNumberOfPages(), 1);
+});

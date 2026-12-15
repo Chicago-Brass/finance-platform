@@ -58,16 +58,17 @@ export function drillTargets(report: Report): DrillTarget[] {
 
 export type ReportDisplayState = {
   summary?: boolean;
+  viewLabel: string;
   query: string;
   collapsed: Set<string>;
   setQuery: (query: string) => void;
   setCollapsed: Dispatch<SetStateAction<Set<string>>>;
 };
 
-export function useReportDisplay(summary: boolean): ReportDisplayState {
+export function useReportDisplay(summary: boolean, viewLabel: string): ReportDisplayState {
   const [query, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  return { summary, query, collapsed, setQuery: value => { setSearch(value); setCollapsed(new Set()); }, setCollapsed };
+  return { summary, viewLabel, query, collapsed, setQuery: value => { setSearch(value); setCollapsed(new Set()); }, setCollapsed };
 }
 
 /** Display controls stay in the page shell, even before financial data arrives. */
@@ -85,10 +86,38 @@ export function reportRows(report: Report, display: Pick<ReportDisplayState, "su
   return visibleLines(filtered, display.collapsed);
 }
 
+export function statementExport(report: Report, display: ReportDisplayState) {
+  const rows = reportRows(report, display);
+  const search = !display.summary && display.query.trim();
+  const note = search ? `Search "${search}" - matching accounts only, totals hidden.`
+    : rows.length < report.lines.length ? "Sections collapsed. Totals include hidden accounts." : "";
+  const context = [display.viewLabel, display.summary ? "Summary" : "Details", note].filter(Boolean).join(" · ");
+  return { rows, context };
+}
+
 export function ReportExportButtons(props: { report: Report; display: ReportDisplayState } | { report?: undefined }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  async function save(format: "excel" | "pdf") {
+    if (!props.report || busy) return;
+    const { report, display } = props;
+    const { rows, context } = statementExport(report, display);
+    setError(false);
+    try {
+      if (format === "excel") return downloadExcel(report, rows, context);
+      setBusy(true);
+      const { downloadPdf } = await import("@/lib/reports/export-pdf");
+      downloadPdf(report, rows, context);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
   return <>
-    <Button disabled={!props.report} onClick={() => props.report && downloadExcel(props.report, reportRows(props.report, props.display))}><ReportIcon name="excel" />Export Excel</Button>
-    <Button disabled={!props.report} onClick={() => window.print()}><ReportIcon name="pdf" />Export PDF</Button>
+    {error && <span role="alert">Export failed. Please retry.</span>}
+    <Button disabled={!props.report || busy} onClick={() => save("excel")}><ReportIcon name="excel" />Export Excel</Button>
+    <Button disabled={!props.report || busy} onClick={() => save("pdf")}><ReportIcon name="pdf" />{busy ? "Preparing PDF..." : "Export PDF"}</Button>
   </>;
 }
 
@@ -116,9 +145,8 @@ export function ReportView({ report, analytics, drill, display }: {
   const canCollapse = useMemo(() => collapsibleIds(report.lines), [report.lines]);
   const hasAccounts = report.lines.some(line => line.accountCode);
   const searching = hasAccounts && query.trim() !== "";
-  const filtered = useMemo(() => filterReportLines(report.lines, query), [report.lines, query]);
-  const rows = useMemo(() => summary ? filtered : visibleLines(filtered, collapsed), [summary, filtered, collapsed]);
-  const matchingAccounts = filtered.filter(line => line.kind === "account").length;
+  const rows = useMemo(() => reportRows(report, { summary, query, collapsed }), [report, summary, query, collapsed]);
+  const matchingAccounts = rows.filter(line => line.kind === "account").length;
   const toggle = (id: string) => setCollapsed(previous => {
     const next = new Set(previous);
     if (next.has(id)) next.delete(id); else next.add(id);

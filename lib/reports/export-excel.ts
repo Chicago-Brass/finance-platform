@@ -150,7 +150,7 @@ const col = (i: number) => {
   return s;
 };
 
-export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines): Uint8Array {
+export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines, context?: string): Uint8Array {
   const st = new Styles();
   const accountRowsOnly = lines.length < report.lines.length && lines.every(line => line.kind === "account");
   const ncol = report.columns.length + 1;
@@ -168,28 +168,41 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
   r = 1; row("", 22);
   r = 2; row("", 22);
   r = 3; row("", 8);
-  r = 4; row(textCell(0, report.entity, st.get({ font: 5 })));
-  r = 5; row(textCell(0, report.title, st.get({ font: 2 })), 24);
-  r = 6; row(textCell(0, `${report.periodLabel} · ${report.basis}`, st.get({ font: 3 })));
-  let next = 7;
-  if (lines.length < report.lines.length) {
-    r = next++; row(textCell(0, accountRowsOnly ? "Only matching account rows are included. Report totals are hidden." : "Some detail rows are hidden. Financial totals include all accounts.", st.get({ font: 3 })));
+  const labelWidth = 52;
+  const amountWidth = 18;
+  const pagesWide = Math.max(1, Math.ceil(report.columns.length / 7));
+  const metaColumns = Math.min(3, report.columns.length);
+  const merges: string[] = [];
+  let next = 4;
+  function metadata(value: string, font = 3) {
+    r = next++;
+    if (metaColumns) merges.push(`<mergeCell ref="A${r}:${col(metaColumns)}${r}"/>`);
+    const height = font === 2 ? 25 : 15 * wrappedLines(value, labelWidth + metaColumns * amountWidth);
+    row(textCell(0, value, st.get({ font, wrap: true, middle: true })), Math.min(409, height));
+  }
+  metadata(report.entity, 5);
+  metadata(context ? report.title.replace(/ \(summary\)$/, "") : report.title, 2);
+  metadata(`${report.periodLabel} · ${report.basis}`);
+  if (context) metadata(context);
+  else if (lines.length < report.lines.length) {
+    metadata(accountRowsOnly ? "Only matching account rows are included. Report totals are hidden." : "Some detail rows are hidden. Financial totals include all accounts.");
   }
   r = next++; row("");
 
   // Column header band
   const headRow = next++;
   r = headRow;
-  const hs = st.get({ font: 4, fill: 2, right: true, wrap: true });
+  const hs = st.get({ font: 4, fill: 2, right: true, wrap: true, middle: true });
   row(
-    textCell(0, "", st.get({ font: 4, fill: 2 })) +
+    textCell(0, "Account", st.get({ font: 4, fill: 2, middle: true })) +
       report.columns.map((c, i) => textCell(i + 1, c.sublabel ? `${c.label}\n${c.sublabel}` : c.label, hs)).join(""),
-    42,
+    34,
   );
 
+  if (!lines.length) metadata("No accounts match your search.");
   for (const l of lines) {
     r = next++;
-    const indent = Math.min(l.depth * 2, 8);
+    const indent = accountRowsOnly ? 0 : Math.min(l.depth, 4);
     const isTot = l.kind === "total" || l.kind === "grandTotal";
     const labelStyle =
       l.kind === "section"
@@ -197,7 +210,7 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
         : l.kind === "account"
           ? st.get({ indent, wrap: true })
           : st.get({ font: isTot ? 5 : 1, indent, fill: isTot ? 3 : 0, wrap: true });
-    let cells = textCell(0, l.label, labelStyle);
+    let cells = textCell(0, l.label.replace(/ +/g, " "), labelStyle);
     if (l.kind !== "section") {
       cells += report.columns
         .map((c, i) => {
@@ -216,13 +229,12 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
         })
         .join("");
     }
-    row(cells, l.kind === "section" ? 20 : undefined);
+    row(cells, l.kind === "section" ? 20 * wrappedLines(l.label, labelWidth - indent * 3) : undefined);
   }
 
   r = next++; row("");
   for (const c of report.checks.filter(check => !accountRowsOnly || !check.ok)) {
-    r = next++;
-    row(textCell(0, `${c.ok ? "✓" : "!"} ${c.label}: ${c.detail}`, st.get({ font: 3 })));
+    metadata(`${c.ok ? "✓" : "!"} ${c.label}: ${c.detail}`);
   }
 
   const lastCol = col(ncol - 1);
@@ -235,16 +247,17 @@ export function reportToXlsx(report: Report, lines: ReportLine[] = report.lines)
 <selection pane="bottomRight" activeCell="B${headRow + 1}" sqref="B${headRow + 1}"/>
 </sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="14"/>
-<cols><col min="1" max="1" width="44" customWidth="1"/><col min="2" max="${ncol}" width="18" customWidth="1"/></cols>
+<cols><col min="1" max="1" width="${labelWidth}" customWidth="1"/><col min="2" max="${ncol}" width="${amountWidth}" customWidth="1"/></cols>
 <sheetData>${rows.join("")}</sheetData>
+${merges.length ? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>` : ""}
 <printOptions horizontalCentered="1"/>
 <pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
-<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+<pageSetup orientation="landscape" fitToWidth="${pagesWide}" fitToHeight="0"/>
 <headerFooter><oddFooter>&amp;L&amp;8Chicago Brass Inc. · Confidential&amp;R&amp;8Page &amp;P of &amp;N</oddFooter></headerFooter>
 <drawing r:id="rId1"/>
 </worksheet>`;
 
-  return workbook(report.title, sheet, headRow, st);
+  return workbook(report.title, sheet, headRow, st, [], pagesWide > 1);
 }
 
 type ExportColumn = { label: string; width: number; currency?: boolean; date?: boolean; wrap?: boolean; linkLabel?: string };
@@ -327,7 +340,7 @@ ${links.length ? `<hyperlinks>${links.map(link => `<hyperlink ref="${link.cell}"
   return workbook(title, sheet, headRow, st, links);
 }
 
-function workbook(title: string, sheet: string, headRow: number, st: Styles, links: WorkbookLink[] = []) {
+function workbook(title: string, sheet: string, headRow: number, st: Styles, links: WorkbookLink[] = [], repeatAccount = false) {
   const emu = (px: number) => Math.round(px * 9525);
   const drawing = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -340,6 +353,8 @@ function workbook(title: string, sheet: string, headRow: number, st: Styles, lin
 </xdr:wsDr>`;
 
   const sheetName = esc(title.replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
+  const sheetRef = `'${sheetName.replace(/'/g, "''")}'!`;
+  const printTitles = `${sheetRef}$${headRow}:$${headRow}` + (repeatAccount ? `,${sheetRef}$A:$A` : "");
   const enc = new TextEncoder();
   const t = (name: string, s: string) => ({ name, data: enc.encode(s) });
   const logo = Uint8Array.from(atob(LOGO_PNG_BASE64), (ch) => ch.charCodeAt(0));
@@ -365,7 +380,7 @@ function workbook(title: string, sheet: string, headRow: number, st: Styles, lin
     t("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}">
 <sheets><sheet name="${sheetName}" sheetId="1" r:id="rId1"/></sheets>
-<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">'${sheetName.replace(/'/g, "''")}'!$${headRow}:$${headRow}</definedName></definedNames>
+<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">${printTitles}</definedName></definedNames>
 </workbook>`),
     t("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="${PKG}">
@@ -384,8 +399,8 @@ function workbook(title: string, sheet: string, headRow: number, st: Styles, lin
   ]);
 }
 
-export function downloadExcel(report: Report, lines?: ReportLine[]) {
-  downloadWorkbook(reportToXlsx(report, lines), `${report.title} ${report.entity.replace("Chicago Brass Inc.", "")} ${report.periodLabel}`);
+export function downloadExcel(report: Report, lines?: ReportLine[], context?: string) {
+  downloadWorkbook(reportToXlsx(report, lines, context), `${report.title} ${report.entity.replace("Chicago Brass Inc.", "")} ${report.periodLabel}`);
 }
 
 export function downloadTableExcel(...args: Parameters<typeof tableToXlsx>) {
