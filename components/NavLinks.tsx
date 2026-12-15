@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, useId } from "react";
+import { ReportIcon } from "./ReportIcons";
 import { reportRequests } from "@/lib/reports/report-requests";
 import { useReportRead } from "./ReportData";
 import { slidingSelection } from "./slidingSelection";
@@ -43,4 +44,36 @@ export function NavLinks({ maintenance = false, canViewMaintenance = true }: { m
       ))}
     </nav>
   );
+}
+
+/** One set of permission-filtered links for desktop and the phone menu. */
+export function ReportMenu(props: Parameters<typeof NavLinks>[0]) {
+  const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (!menu.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [open]);
+  return <div ref={menu} className="reports-menu" onKeyDown={event => {
+    if (open && event.key === "Escape") {
+      setOpen(false);
+      menu.current?.querySelector("button")?.focus();
+    }
+  }}>
+    <button type="button" className="reports-trigger" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      Reports <ReportIcon name="chevronDown" />
+    </button>
+    <div id={id} className="reports-links" onClick={event => {
+      if ((event.target as Element).closest("a")) setOpen(false);
+    }}><NavLinks {...props} /></div>
+  </div>;
 }

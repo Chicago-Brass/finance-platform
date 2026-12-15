@@ -1,6 +1,7 @@
+import "@/components/mobile-reports.css";
 import { ledgerRead, reportUser } from "@/lib/reports/report-session";
 import { DismissibleMenu } from "@/components/DismissibleMenu";
-import { NavLinks } from "@/components/NavLinks";
+import { ReportMenu } from "@/components/NavLinks";
 import { ReportContent, ReportNavigationProvider, SyncLedgerButton } from "@/components/ReportNavigation";
 import { LOGO_HEIGHT, LOGO_WIDTH } from "@/lib/reports/logo";
 import { ReportDataProvider } from "@/components/ReportData";
@@ -36,7 +37,7 @@ export default async function ReportsLayout({ children }: { children: React.Reac
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="brand-logo" src="/images/chicago-brass-white.png" width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Chicago Brass" />
           </div>
-          <NavLinks maintenance={maintenance} canViewMaintenance={canViewMaintenance} />
+          <ReportMenu maintenance={maintenance} canViewMaintenance={canViewMaintenance} />
           <div className="ledger-actions">
             {user && process.env.LEDGER_WEBHOOK_SECRET && new URL(supabaseConfig().url).hostname === "inzobaubbikyiekcfarj.supabase.co" && <SyncLedgerButton />}
           </div>

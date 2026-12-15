@@ -1,0 +1,235 @@
+.reports-menu, .reports-links { display: contents; }
+.reports-trigger, .mobile-filter-toggle, .mobile-analytics-toggle { display: none; }
+
+@media screen and (max-width: 760px) {
+  .reports-shell .topbar-inner { flex-wrap: nowrap; gap: 6px; padding: 2px 9px 2px 15px; }
+  .reports-shell .brand-logo { width: clamp(70px, 22vw, 92px); }
+  .reports-shell .account-menu { margin-left: 0; }
+  .reports-menu { display: block; margin-left: auto; }
+  .reports-trigger {
+    display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 10px;
+    border: 0; border-radius: 99px; background: transparent; color: white; font: inherit; font-weight: 600;
+  }
+  .reports-trigger[aria-expanded=true] { background: var(--ocean-active); }
+  .reports-trigger[aria-expanded=false] + .reports-links { display: none; }
+  .reports-shell .reports-links .nav {
+    position: absolute; inset: calc(100% + 6px) 0 auto; flex-direction: column; align-items: stretch;
+    padding: 6px; height: auto; max-height: calc(100dvh - 75px); overflow: auto; border-radius: 18px;
+    background: var(--glass-blue); background-color: var(--navy); box-shadow: 0 12px 26px #17355336;
+  }
+  .reports-links .nav .nav-link { height: 44px; padding: 0 14px; border-radius: 12px; justify-content: start; }
+  .reports-shell .topbar .ledger-sync-button { width: 38px; min-height: 38px; padding: 0; font-size: 0; gap: 0; }
+  .reports-shell .topbar .ledger-sync-button svg { width: 17px; height: 17px; }
+  .reports-shell .statement-page .report-exports .btn { width: 40px; min-height: 40px; }
+  .reports-shell .statement-page .report-exports .btn svg { width: 18px; height: 18px; }
+  .mobile-filter-toggle {
+    display: flex; flex: none; gap: 8px; align-items: center; justify-content: space-between;
+    border: 0; background: none; color: var(--ink); text-align: left; font: inherit; padding: 0 0 10px;
+  }
+  .mobile-filter-toggle > span { min-width: 0; font-weight: 600; }
+  .mobile-filter-toggle small { display: block; font-size: 11px; font-weight: 400; color: var(--ink-2); overflow-wrap: anywhere; }
+  .mobile-filter-toggle strong {
+    display: flex; gap: 6px; align-items: center; border: 1px solid var(--rule); border-radius: var(--control-radius);
+    min-height: 40px; padding: 0 11px; color: var(--navy); background: var(--glass-light);
+  }
+  .mobile-filter-toggle[aria-expanded=true] strong { background: var(--glass-blue); color: white; }
+  .report-page .mobile-filter-toggle[aria-expanded=false] + .filter-control-bar { display: none; }
+  .report-page .mobile-filter-toggle + .filter-control-bar {
+    display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 13px 8px; margin-bottom: 4px;
+  }
+  .mobile-filter-toggle + .filter-control-bar > :is(.filter-search-field,.ledger-global-search,.statement-period-controls,.control-bar-period,.ledger-account-filters,.filter-control-field:has(.filter-segmented)) {
+    grid-column: 1 / -1; max-width: none; min-width: 0;
+  }
+  .mobile-filter-toggle + .filter-control-bar .filter-search-field { max-width: none; }
+  .mobile-filter-toggle + .filter-control-bar .period-picker-trigger,
+  .mobile-filter-toggle + .filter-control-bar .ledger-type-select { width: 100%; }
+  .mobile-filter-toggle + .filter-control-bar .ledger-account-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .mobile-filter-toggle + .filter-control-bar .ledger-account-select { width: 100%; }
+  .mobile-filter-toggle + .filter-control-bar .ledger-more-filters { margin: 0; }
+  .mobile-filter-toggle + .filter-control-bar .ledger-more-filters .report-filter-popover { left: 0; right: auto; }
+  .reports-shell .filter-control-bar .period-picker-panel { position: fixed; inset: 76px 12px auto; width: auto; max-height: calc(100dvh - 96px); overflow: auto; }
+  .reports-shell .filter-control-bar input { min-width: 0; }
+  .account-drawer .drill-activity-scroll .sidebar-record-filters.filter-control-bar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 64px;
+  }
+  .account-drawer .drill-activity-scroll .sidebar-record-filters > :first-child { grid-column: 1 / -1; max-width: none; }
+  .account-drawer .drill-activity-scroll .sidebar-record-filters > :nth-child(2) { grid-column: span 1; }
+  .account-drawer .drill-activity-scroll .sidebar-record-filters > :nth-child(3) { grid-column: span 2; }
+  .account-drawer .drill-activity-scroll .sidebar-record-filters > :nth-child(4) { grid-column: span 2; }
+  .account-drawer .sidebar-record-filters > .btn { padding-inline: 6px; }
+  .reports-shell .general-ledger-table tbody .ledger-entry-row > .ledger-date-cell { padding-right: 62px; }
+  .reports-shell .statement-results .report-workspace.has-analytics {
+    grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) 42px; gap: 8px;
+  }
+  .mobile-analytics-toggle {
+    display: flex; align-items: center; justify-content: center; gap: 6px; grid-row: 2;
+    border: 0; background: var(--glass-blue); color: white; border-radius: var(--panel-radius); font: inherit; font-weight: 600;
+  }
+  .mobile-analytics-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+  .mobile-analytics-toggle[aria-expanded=false] + .report-analytics,
+  .report-workspace:has(.mobile-analytics-toggle[aria-expanded=true]) .statement-panel,
+  .statement-results .report-analytics .analytics-toggle { display: none; }
+  .statement-results .report-analytics { grid-row: 1; }
+  .statement-results .fin-table .statement-row-label { padding-left: calc(6px + var(--statement-caret-gutter) + var(--row-depth) * 6px); }
+  .statement-results .fin-table tbody tr > * { padding-block: 5px; }
+  .statement-results .fin-table .col-label { width: min(53vw, 265px); }
+  .statement-results .fin-table .col-amt { width: 132px; }
+  .statement-page .report-status { max-height: 60px; overflow: auto; }
+  .report-page .report-alerts { max-height: 74px; overflow: auto; }
+  .reports-shell .ledger-page .ledger-pagination { gap: 4px; }
+  .reports-shell .ledger-page .ledger-page-links .btn { min-height: 38px; }
+  .reports-shell .ledger-page .ledger-page-links { justify-content: space-between; width: 100%; }
+}
+
+@media screen and (max-width: 760px) {
+  .reports-shell .statement-control-bar .control-reset { grid-column: 2; grid-row: 3; }
+  .reports-shell .monitoring-page .report-heading { flex-basis: auto; }
+
+  .reports-shell .monitoring-page .period-picker-trigger { width: 100%; }
+  .reports-shell .ledger-page .ledger-more-filters .report-filter-popover {
+    position: fixed; inset: auto 12px 12px; width: auto; max-height: 80dvh; overflow: auto;
+  }
+  .reports-shell .report-page:has(.mobile-filter-toggle[aria-expanded=true]) { overflow-y: auto; }
+  .reports-shell .mobile-filter-toggle[aria-expanded=true] ~ .report-data-region { min-height: 160px; }
+  .reports-shell .drill-header .drill-heading h2 { font-size: 14px; line-height: 17px; white-space: normal; overflow-wrap: anywhere; }
+  .reports-shell .drill-header .drill-eyebrow { display: none; }
+
+  /* Keep every value in the existing row and use its native action and links. */
+  .reports-shell :is(.general-ledger-table, .drill-table, .reconcile-accounts table) {
+    display: block; width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0;
+  }
+  .reports-shell :is(.general-ledger-table, .drill-table, .reconcile-accounts table) colgroup,
+  .reports-shell :is(.general-ledger-table, .drill-table, .reconcile-accounts table) .column-grip { display: none; }
+  .reports-shell :is(.general-ledger-table, .drill-table, .reconcile-accounts table) thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .reports-shell :is(.general-ledger-table, .drill-table, .reconcile-accounts table) tbody { display: block; }
+  .reports-shell :is(.general-ledger-table, .drill-table, .reconcile-accounts table) tbody > tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: center;
+    gap: 5px 10px; padding: 8px 10px; border-bottom: 1px solid var(--rule);
+  }
+  .reports-shell :is(.general-ledger-table, .drill-table, .reconcile-accounts table) tbody tr > :is(td,th) {
+    position: static; height: auto; width: auto; min-width: 0; max-width: none; padding: 0; border: none;
+    text-align: left; overflow-wrap: anywhere; white-space: normal; font-size: 11.5px; line-height: 16px;
+  }
+  .reports-shell :is(.general-ledger-table, .drill-table, .reconcile-accounts table) tbody td::before {
+    color: var(--ink-2); font-size: 11px; font-weight: 400; margin-right: 5px;
+  }
+  .reports-shell .general-ledger-table .ledger-date-cell { grid-area: 1 / 1 / 2 / -1; }
+  .reports-shell .general-ledger-table .ledger-date-cell small { display: inline; margin-left: 9px; }
+  .reports-shell .general-ledger-table .ledger-entry-row > :nth-child(2) { grid-area: 2 / 1 / 3 / -1; }
+  .reports-shell .general-ledger-table .ledger-entry-row > :nth-child(3) { grid-area: 4 / 1 / 5 / -1; }
+  .reports-shell .general-ledger-table .ledger-entry-row > :nth-child(3)::before { content: "Offset"; }
+  .reports-shell .general-ledger-table .ledger-entry-row > :nth-child(7) { grid-area: 1 / 2; text-align: right; justify-self: end; }
+  .reports-shell .general-ledger-table .ledger-notes-cell, .reports-shell .general-ledger-table .ledger-empty { grid-column: 1 / -1; color: var(--ink-2); font-size: 11px; }
+  .reports-shell .general-ledger-table .account-pill-name { white-space: normal; }
+  .reports-shell .general-ledger-table .account-pill-code { display: flex; align-items: center; }
+  .reports-shell .general-ledger-table td:nth-child(4)::before, .reports-shell .drill-table td:nth-child(3)::before { content: "Debit"; }
+  .reports-shell .general-ledger-table td:nth-child(5)::before, .reports-shell .drill-table td:nth-child(4)::before { content: "Credit"; }
+  .reports-shell .drill-table tbody tr > td:nth-child(1) { grid-area: 1 / 1; }
+  .reports-shell .drill-table tbody tr > td:nth-child(1)::before { content: "Entry"; }
+  .reports-shell .drill-table tbody tr > td:nth-child(2) { grid-area: 2 / 1 / 3 / -1; font-weight: 600; }
+  .reports-shell .drill-table tbody tr > td:nth-child(8) { grid-area: 1 / 2; color: var(--ink-2); padding-right: 22px; }
+  .reports-shell .drill-table tbody tr > td:nth-child(9) { grid-area: 1 / 2; justify-self: end; }
+  .reports-shell .drill-table tbody tr > td:nth-child(5)::before { content: "Client"; }
+  .reports-shell .drill-table tbody tr > td:nth-child(6)::before { content: "Vendor"; }
+  .reports-shell .drill-table tbody tr > td:nth-child(7)::before { content: "Ref."; }
+  .reports-shell .drill-table tbody tr > td:nth-child(n+5):nth-child(-n+7) { grid-column: 1 / -1; }
+  .reports-shell .drill-table tbody tr > td:empty { display: none; }
+  .reports-shell .drill-table td .drill-copy { display: inline; white-space: normal; }
+  .reports-shell .reconcile-overview .reconcile-accounts { max-height: 43dvh; overflow: auto; }
+  .reports-shell .reconcile-accounts .reconcile-account-name { grid-column: 1 / -1; padding-right: 94px; grid-row: 1; }
+  .reports-shell .reconcile-accounts td.reconcile-action { grid-area: 1 / 2; justify-self: end; }
+  .reports-shell .reconcile-accounts td:nth-child(4)::before { content: "Ledger"; display: block; }
+  .reports-shell .reconcile-accounts td:nth-child(6)::before { content: "Unreconciled"; display: block; }
+  .reports-shell .reconcile-accounts td.reconcile-account-name small:first-of-type { display: inline; margin-left: 5px; }
+  .reports-shell .reconcile-overview .reconcile-accounts td.reconcile-action .btn { min-height: 38px; }
+}
+
+@media screen and (max-width: 760px) {
+  .reports-shell { --report-text-size: 11.5px; --gutter: 10px; font-size: var(--report-text-size); }
+  .reports-shell .content { padding-top: 8px; }
+  .reports-shell .topbar-inner { min-height: 40px; padding-block: 0; }
+  .reports-shell .brand-logo { width: 74px; }
+  .reports-shell .report-page .report-heading .report-title { font-size: 16px; line-height: 22px; }
+  .reports-shell .report-page .report-header { gap: 5px; margin-bottom: 4px; align-items: center; }
+  .reports-shell .report-page .btn, .reports-shell .report-page .filter-segmented button,
+  .reports-shell .filter-control-field .period-picker-trigger { font-size: 11.5px; }
+  .reports-shell .report-page .filter-segmented button { padding-inline: 6px; }
+  .reports-shell .report-page .report-status, .reports-shell .filter-control-field .filter-control-label { font-size: 10px; }
+  .reports-shell .report-page .fin-table :is(th,td) { font-size: 11.5px; line-height: 16px; }
+  .reports-shell .statement-results .fin-table .statement-row-label {
+    padding-inline: calc(16px + var(--row-depth) * 6px) 6px;
+  }
+  .reports-shell .statement-results .fin-table .col-amt { width: 119px; }
+  .reports-shell .statement-results .fin-table .num-cell { padding-inline: 5px 9px; }
+  .reports-shell .statement-page .report-exports .btn { font-size: 0; width: 36px; min-height: 36px; }
+  .mobile-filter-toggle { padding-bottom: 6px; }
+  .mobile-filter-toggle strong { min-height: 35px; }
+  .reports-shell .monitoring-page { gap: 5px; overflow-y: auto; }
+  .reports-shell .monitoring-page .report-header { margin: 0; flex-wrap: nowrap; }
+  .reports-shell .monitoring-page .maintenance-tabs a { padding: 6px 0; }
+  .reports-shell .monitoring-page .mobile-filter-toggle { padding: 0; }
+  .reports-shell .monitoring-page .mobile-filter-toggle + .monitor-controls {
+    display: grid; grid-template-columns: minmax(0,1fr); min-height: 0; padding: 0; margin: 0 0 2px; gap: 12px;
+  }
+  .reports-shell .monitoring-page .mobile-filter-toggle[aria-expanded=false] + .monitor-controls > :not(:first-child),
+  .monitoring-page .monitor-controls > :first-child > .filter-control-label { display: none; }
+  .monitoring-page .monitor-controls > :first-child > .filter-segmented { padding: 2px; }
+  .monitoring-page .monitor-controls > .filter-control-field { width: 100%; }
+  .monitoring-page .monitor-controls .monitor-range { flex-wrap: nowrap; }
+  .reports-shell .monitoring-page > .monitor-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
+  .monitoring-page > .monitor-metrics > div { display: flex; align-items: center; justify-content: space-between; padding: 4px 7px; gap: 3px; }
+  .monitoring-page > .monitor-metrics dt { font-size: 10px; line-height: 12px; }
+  .monitoring-page > .monitor-metrics dd { font-size: 13px; margin: 0; }
+  .monitoring-page > .monitor-activity { padding: 4px 8px; }
+  .monitoring-page > .monitor-activity h2 { font-size: 11px; }
+  .monitoring-page > .monitor-activity small { font-size: 9px; }
+  .monitoring-page > .monitor-activity .monitor-chart-caption { display: block; margin: 0; }
+  .monitoring-page > .monitor-activity .monitor-heading { gap: 2px; }
+  .monitoring-page > .monitor-activity .monitor-plot > * { grid-template-rows: 32px auto; }
+  .reports-shell .monitoring-page .monitor-list { min-height: 150px; }
+  .reports-shell .monitoring-page .monitor-list .fin-table { min-width: 0; display: block; }
+  .reports-shell .monitoring-page .monitor-list .fin-table thead { display: block; position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .monitor-list .fin-table tbody { display: block; }
+  .monitor-list .fin-table .monitor-clickable {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 7px 9px;
+    gap: 2px 8px; border-bottom: 1px solid var(--rule);
+  }
+  .reports-shell .monitor-list .fin-table tr.monitor-clickable td {
+    padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; font-size: 11px;
+  }
+  .monitor-list .monitor-clickable td::before { content: attr(data-label) " "; color: var(--ink-2); font-size: 10px; }
+  .monitor-list .monitor-clickable td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .monitor-list .monitor-clickable td:first-child .monitor-row-link { font-size: 12px; overflow-wrap: anywhere; }
+  .monitor-list .monitor-clickable td:first-child::before { display: none; }
+  .monitor-list .monitor-clickable td[data-label="Started (CT)"]::before { display: inline; }
+  .reports-shell .monitor-drawer-content { font-size: 12px; }
+  .reports-shell .monitor-drawer-content h3 { font-size: 13px; }
+  .reports-shell .monitor-drawer-content .monitor-scroll table { display: block; min-width: 0; }
+  .reports-shell .monitor-drawer-content .monitor-scroll thead {
+    display: block; position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+  }
+  .monitor-drawer-content .monitor-scroll tbody { display: block; }
+  .monitor-drawer-content .monitor-scroll tbody tr { display: grid; gap: 3px; padding: 8px; border-bottom: 1px solid var(--rule); }
+  .reports-shell .monitor-drawer-content .monitor-scroll tbody tr td {
+    width: auto; height: auto; min-width: 0; padding: 0; border: none; text-align: left;
+    font-size: 11.5px; line-height: 16px; white-space: normal; overflow-wrap: anywhere;
+  }
+  .monitor-drawer-content td[data-label]::before { content: attr(data-label) " "; color: var(--ink-2); }
+}
+
+/* Preserve native panning and pinch zoom. A resize gesture belongs to a mouse. */
+@media screen and (max-width: 760px), (pointer: coarse) {
+  .reports-shell .column-grip, .reports-shell .sidebar-resize-handle { display: none; }
+  .reports-shell .sidebar-scroll-thumb[data-visible] { pointer-events: none; }
+  :is(button, a, summary, [role=button]) { touch-action: manipulation; }
+  .reports-shell .brand-logo { -webkit-user-drag: none; }
+  .reports-shell .filter-control-bar input:not(:focus) { font-size: 12px; }
+  /* Safari zooms focused form controls below 16px. Keep browser zoom available. */
+  body :is(input,textarea,select):focus { font-size: 16px !important; font-size-adjust: .41; }
+  @supports (-webkit-touch-callout: none) {
+    body :is(input,textarea,select) { font-size: 16px !important; font-size-adjust: .41; }
+  }
+  .searchable-select-popup .searchable-select-option { min-height: 36px; font-size: 12px; }
+}

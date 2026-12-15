@@ -49,7 +49,11 @@ export function SearchableSelect({ label, value, options, onChange, placeholder 
     const place = () => {
       if (!input.current) return;
       const rect = input.current.getBoundingClientRect(), gap = 6, inset = 12;
-      const below = window.innerHeight - rect.bottom - inset - gap, above = rect.top - inset - gap;
+      // On phones the keyboard reduces the visual viewport without resizing the layout.
+      const viewport = window.visualViewport;
+      const top = viewport?.offsetTop ?? 0;
+      const bottom = top + (viewport?.height ?? window.innerHeight);
+      const below = bottom - rect.bottom - inset - gap, above = rect.top - top - inset - gap;
       const aboveInput = below < 160 && above > below;
       const width = Math.min(Math.max(rect.width, 240), window.innerWidth - inset * 2);
       setPosition({
@@ -61,7 +65,15 @@ export function SearchableSelect({ label, value, options, onChange, placeholder 
     place();
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
-    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+    };
   }, [expanded]);
 
   useEffect(() => {

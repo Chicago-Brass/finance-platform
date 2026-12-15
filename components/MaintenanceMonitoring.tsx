@@ -80,7 +80,7 @@ function MonitoringTable({ columns, rows, open, sidebar = false, empty = "No rec
   const cells = <><thead><tr>{columns.map(([title,, style]) => <ColumnHeader key={title} scope="col" className={style}>{title}</ColumnHeader>)}</tr></thead>
     <tbody>{rows.length ? rows.slice(0, PAGE).map(row => <tr key={row.id} className={open ? "monitor-clickable" : undefined}
       onClick={open ? event => { if (!(event.target as HTMLElement).closest("button,a")) open(row); } : undefined}>
-      {columns.map(([title, value, style], index) => <td key={title} className={style}>
+      {columns.map(([title, value, style], index) => <td key={title} data-label={title} className={style}>
         {open && index === 0 ? <button type="button" className="monitor-row-link" onClick={() => open(row)}>{value(row)}</button> : value(row)}
       </td>)}</tr>) : <tr><td colSpan={columns.length}>{empty}</td></tr>}</tbody></>;
   return <div className="monitor-scroll" tabIndex={0} role="region" aria-label={sidebar ? "Monitoring detail table" : "Monitoring table"}>
@@ -208,6 +208,7 @@ export function MaintenanceMonitoring() {
   const [offset, setOffset] = useState(0), [filter, setFilter] = useState(""), [search, setSearch] = useState("");
   const [dateError, setDateError] = useState("");
   const [failureSearch, setFailureSearch] = useState("");
+  const filterSummary = view === "failures" ? [filter === "resolved" ? "Resolved" : "Open", failureSearch].filter(Boolean).join(" · ") : filter;
   const drawerType = params.get("monitor");
   const drawerKey = params.get("item"), drawerTitle = params.get("title");
   const selected = drawerKey && (drawerType === "day" || drawerType === "run" || drawerType === "rule" || drawerType === "failure")
@@ -227,7 +228,8 @@ export function MaintenanceMonitoring() {
   return <article className="report-page ledger-page monitoring-page">
     <ReportPageHeader title="Maintenance" actions={<Button onClick={refresh}>Refresh</Button>} />
     <MaintenanceTabs active="progress" />
-    <FilterBar label="Monitoring views" className="monitor-controls">
+    <FilterBar label="Monitoring views" className="monitor-controls"
+      mobileSummary={<>{formatDate(range.from)} to {formatDate(range.to)}{filterSummary && <small>{filterSummary}</small>}</>}>
       <SegmentedControl label="Monitoring view" options={views} value={view}
         onChange={next => { setOffset(0); setFilter(""); setSearch(""); setFailureSearch(""); update({ view: next === "runs" ? null : next }); }} />
       <FilterField label="Activity period" className="control-bar-period">

@@ -198,6 +198,8 @@ test('Statement shells keep header, exports and all controls visible before data
     const markup = renderToStaticMarkup(React.createElement(Component, { options, data: pending }));
     assert.match(markup, new RegExp(`>${title}</h1>`));
     assert.match(markup, /dashboard-control-bar filter-control-bar statement-control-bar/);
+    assert.match(markup, /mobile-filter-toggle" aria-expanded="false" aria-controls="([^"]+)"[\s\S]*<div id="\1" class="dashboard-control-bar/);
+    assert.ok(markup.includes('Consolidated · ' + (options.grain === 'single' ? 'As of' : 'Monthly') + ' · Details'));
     assert.match(markup, /aria-label="View"/);
     assert.match(markup, /aria-label="Display"/);
     assert.match(markup, />Search accounts<\/label>/);
@@ -235,7 +237,7 @@ test('Statement account rows open their drawer from amount cells and keep the ac
     compilerOptions: {module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
   }).outputText;
   let selected = null, urlPatch;
-  const hooks = {...React,useMemo:fn=>fn()};
+  const hooks = {...React,useMemo:fn=>fn(),useState:value=>[value,()=>{}]};
   const drawerUrl = {useDrawerUrl:()=>({params:new URLSearchParams(selected ? {detailAccount:selected} : {}),update:value=>{urlPatch=value;selected=value.detailAccount??null;}})};
   const module = {exports:{}};
   new Function('require','module','exports','window',code)(

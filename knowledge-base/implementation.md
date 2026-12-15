@@ -216,3 +216,10 @@ the selected activity tab rather than a limited journal page or latest-attempt s
 export has fixed columns. Empty fields remain blank. Journal rows use short Airtable and Ledger
 hyperlinks, with Ledger links pointing to the environment the export came from. Titles and filter
 context span the table, and the export uses wrapped text, native date cells and styled totals.
+
+### Phone reports
+
+At widths up to 760px, the Reports menu uses the same permission-filtered links as desktop.
+Statement and ledger filter summaries expand the existing fields. Position and Movement
+share the statement viewport on phones. Ledger, account activity and reconciliation account
+rows use the same data and actions as desktop with stacked fields in mobile-reports.css.

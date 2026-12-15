@@ -67,7 +67,7 @@ function StatementShell({ title, period, branch, controls, exports, data, displa
         <img className="print-logo" src={LOGO_DATA_URI} width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Chicago Brass" />
       }
     />
-    <FilterBar className="statement-control-bar no-print" label={`${title} controls`}>
+    <FilterBar mobileSummary={<>{period}<small>{branchLabel(branch)} · {display.viewLabel} · {display.summary ? "Summary" : "Details"}{!display.summary && display.query.trim() && ` · "${display.query.trim()}"`}</small></>} className="statement-control-bar no-print" label={`${title} controls`}>
       {controls}
       <Button className="control-reset" disabled={!branch && !display.query && display.collapsed.size === 0} onClick={() => { display.setQuery(""); if (branch) { const next = new URLSearchParams(params); next.delete("branch"); navigate(`?${next}`); } }}>Reset</Button>
     </FilterBar>

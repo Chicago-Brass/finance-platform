@@ -129,6 +129,7 @@ export function ReportView({ report, analytics, drill, display }: {
   display: ReportDisplayState;
 }) {
   const { params, update } = useDrawerUrl();
+  const [showInsights, setShowInsights] = useState(false);
   const targets = useMemo(() => drill ? drillTargets(report) : [], [drill, report]);
   const targetsByCode = useMemo(() => {
     const byCode = new Map<string, DrillTarget>();
@@ -194,7 +195,13 @@ export function ReportView({ report, analytics, drill, display }: {
             {searching && <span role="status">{matchingAccounts} matching {matchingAccounts === 1 ? "account" : "accounts"}. Only matching account rows are shown and exported.</span>}
           </footer>
         </section>
-        {analytics && <ReportAnalytics analytics={analytics} />}
+        {analytics && <>
+          <button type="button" className="mobile-analytics-toggle" aria-expanded={showInsights} onClick={() => {
+            if (!showInsights && params.get("analyticsHidden") === "1") update({ analyticsHidden: null }, true);
+            setShowInsights(!showInsights);
+          }}>{showInsights ? "Back to statement" : "View analytics"}<ReportIcon name="chevronRight" /></button>
+          <ReportAnalytics analytics={analytics} />
+        </>}
       </div>
       {drill && drillTarget && <AccountDrawer key={drillTarget.code} target={drillTarget} range={drill} accounts={targets} onSelect={setDrillTarget} onClose={() => setDrillTarget(null)} />}
     </div>

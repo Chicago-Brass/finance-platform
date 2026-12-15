@@ -1,13 +1,21 @@
 "use client";
 
 import { slidingSelection } from "./slidingSelection";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import type { ComponentProps, FocusEventHandler, KeyboardEvent, ReactNode, Ref } from "react";
 import { ReportIcon } from "./ReportIcons";
 import "./filter-controls.css";
 
-export function FilterBar({ label, children, className = "", role = "group", fieldLabels = "embedded" }: { label: string; children: ReactNode; className?: string; role?: "group" | "search"; fieldLabels?: "embedded" | "hidden" }) {
-  return <div className={`dashboard-control-bar filter-control-bar ${className} filter-labels-${fieldLabels}`} role={role} aria-label={label}>{children}</div>;
+export function FilterBar({ label, children, mobileSummary, className = "", role = "group", fieldLabels = "embedded" }: { label: string; children: ReactNode; mobileSummary?: ReactNode; className?: string; role?: "group" | "search"; fieldLabels?: "embedded" | "hidden" }) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  return <>
+    {mobileSummary && <button type="button" className="mobile-filter-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+      <span>{mobileSummary}</span>
+      <strong><ReportIcon name="filter" />{expanded ? "Done" : "Filters"}</strong>
+    </button>}
+    <div id={id} className={`dashboard-control-bar filter-control-bar ${className} filter-labels-${fieldLabels}`} role={role} aria-label={label}>{children}</div>
+  </>;
 }
 
 export function FilterField({ label, htmlFor, children, className = "", ref }: { label: string; htmlFor?: string; children: ReactNode; className?: string; ref?: Ref<HTMLDivElement> }) {

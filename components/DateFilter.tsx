@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { DismissibleMenu } from "./DismissibleMenu";
+import { branchLabel } from "@/lib/reports/branch";
 import { todayChicago } from "@/lib/dates";
 import { formatDate } from "@/lib/reports/report-utils";
 import { balanceDatePresets } from "@/lib/reports/filter-options";
@@ -22,7 +23,7 @@ type Preserved = Record<string, string | undefined>;
  */
 export function DateFilter({ from, to, asOfOnly = false, preserve = {}, search, children, onRangeChange }: { from?: string; to: string; asOfOnly?: boolean; preserve?: Preserved; search?: ReactNode; children?: ReactNode; onRangeChange?: (range: { from?: string; to: string }) => void | boolean }) {
   return (
-    <FilterBar className="ledger-date-filters no-print" label={asOfOnly ? "Trial Balance date filters" : "General Ledger date filters"}>
+    <FilterBar mobileSummary={!asOfOnly && <>{from && `${formatDate(from)} to `}{formatDate(to)}<small>{branchLabel(preserve.branch)}{preserve.q && ` · "${preserve.q}"`}{Object.entries(preserve).some(([key,value]) => key !== "q" && key !== "branch" && value) && " · Filtered"}</small></>} className="ledger-date-filters no-print" label={asOfOnly ? "Trial Balance date filters" : "General Ledger date filters"}>
       {search}
       <FilterField label={asOfOnly ? "As of" : "Period"} className="control-bar-period">
         <LedgerDatePicker key={`${from ?? ""}:${to}`} from={from} to={to} asOfOnly={asOfOnly} preserve={preserve} onRangeChange={onRangeChange} />
