@@ -70,6 +70,8 @@ destination controls change without waiting for report data. Other routes use th
 APIs authenticate before reads, return sanitized errors and use `private, no-store`. Successful
 report JSON lives in a private layout cache for five minutes, up to 32 ready keys. In-flight reads
 are shared; errors are not cached. Refresh, sign-out and account changes invalidate the cache.
+Ordinary report streams overlap the maintenance navigation check. Maintenance data still waits for access.
+Navigation warms the same private keys on deliberate mouse hover (150 ms), keyboard focus or pointer down.
 Server financial reads remain uncached. Stale responses cannot overwrite newer filter state.
 
 View and Summary/Details changes build from the loaded statement window without another read.
@@ -146,7 +148,10 @@ table takes the freed width; expanding restores the selected Position or Movemen
 
 Paginated record drawers share `useSidebarRecords`, filter controls and loading states.
 Account, rule journals/attempts, completed statements, payment groups and review
-postings use `/api/reports/sidebar`. Account sidebars start with 150 records. Later account batches
+postings use `/api/reports/sidebar`. Account and saved statement sidebars start with up to 150 records. Saved statement filters and
+totals cover the full saved snapshot before slicing. The review drawer builds its first line page
+from the existing authorized details with the same mapper used for cursor reads. Journal headers
+include up to 500 ordered lines and larger journals continue by entry ID. Later account batches
 and other sources load up to 1,000 records with a stable cursor and append near the end of the list. A Load more button supports keyboard use; failures retain
 the rows already shown. Search commits on Enter or blur. Every filter applies to the full source
 before paging. The list footer reports matching counts independently of loaded rows.

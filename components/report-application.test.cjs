@@ -11,10 +11,10 @@ function appHarness(){
   const calls=[],pending={data:undefined,pending:true,error:false,retry(){}};
   const Income=()=>null,Balance=()=>null,Trial=()=>null,Ledger=()=>null,Rules=()=>null,Progress=()=>null,Periods=()=>null,Reconciliation=()=>null;
   const mocks={
-    react:{...React,useEffect(){}},
+    react:{...React,useEffect(){},useRef:current=>({current})},
     'next/navigation':{useSearchParams:()=>search},
     './ReportNavigation':{useReportPath:()=>pathname},
-    './ReportData':{useReportQuery:url=>{calls.push(url);return pending;}},
+    './ReportData':{useReportRead:()=>async url=>{calls.push(url);},useReportQuery:url=>{calls.push(url);return pending;}},
     './StatementWorkspace':{IncomeStatementWorkspace:Income,BalanceSheetWorkspace:Balance},
     './LedgerWorkspaces':{TrialBalanceWorkspace:Trial,GeneralLedgerWorkspace:Ledger,PostingRulesWorkspace:Rules},
     './MaintenanceMonitoring':{MaintenanceMonitoring:Progress},
@@ -123,4 +123,25 @@ test('Maintenance navigation follows report access and marks the active destinat
   const links=allowed=>React.Children.toArray(ui.NavLinks({maintenance:true,canViewMaintenance:allowed}).props.children);
   assert.equal(links(false).some(link=>link.props.href==='/progress'),false);
   assert.equal(links(true).find(link=>link.props.href==='/progress').props['aria-current'],'page');
+});
+
+test('Navigation warms only the intended destination using its normal report keys',()=>{
+  const old=global.window;
+  let callback;
+  global.window={setTimeout:fn=>{callback=fn;return 1;},clearTimeout:()=>{callback=null;}};
+  try {
+    const ui=appHarness();
+    const links=React.Children.toArray(ui.NavLinks({}).props.children);
+    const ledger=links.find(link=>link.props.href==='/general-ledger').props;
+    ledger.onPointerEnter({pointerType:'mouse'});
+    assert.deepEqual(ui.calls,[]);
+    ledger.onPointerLeave();
+    assert.equal(callback,null);
+    ledger.onPointerEnter({pointerType:'mouse'});
+    callback();
+    const warmed=ui.calls.splice(0);
+    assert.equal(warmed.length,2);
+    ui.render('/general-ledger');
+    assert.deepEqual(warmed,ui.calls.filter(Boolean));
+  } finally {global.window=old;}
 });

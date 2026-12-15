@@ -62,7 +62,7 @@ function checkedPage<T>(page: SidebarPage<T>, getId: (row: T) => string, seen: S
   return page;
 }
 
-export function useSidebarRecords<T>({ url, getId }: { url: string; getId: (row: T) => string }): SidebarRecordsState<T> {
+export function useSidebarRecords<T>({ url, getId, firstPage }: { url: string; firstPage?: SidebarPage<T>; getId: (row: T) => string }): SidebarRecordsState<T> {
   const peek = useReportPeek(), read = useReportRead(), revision = useReportRevision(), refresh = useReportRefresh();
   const key = `${revision}:${url}`, activeKey = useRef(key), generation = useRef(0);
   activeKey.current = key;
@@ -73,7 +73,7 @@ export function useSidebarRecords<T>({ url, getId }: { url: string; getId: (row:
   const scrollRef = useRef<HTMLDivElement>(null), sentinelRef = useRef<HTMLDivElement>(null);
   const commit = useCallback((value: Load<T>) => { latest.current = value; setState(value); }, []);
 
-  const cachedPage = peek<SidebarPage<T>>(url);
+  const cachedPage = firstPage ?? peek<SidebarPage<T>>(url);
   const cached = useMemo(() => {
     if (!cachedPage) return null;
     try {
@@ -87,15 +87,16 @@ export function useSidebarRecords<T>({ url, getId }: { url: string; getId: (row:
     inFlight.current = null;
     scrollRef.current?.scrollTo({ top: 0 });
     const loading: Load<T> = { key, shown: RENDER_STEP, records: [], total: 0, next: null, summary: {}, options: emptyOptions, pending: true, error: false, loadingMore: false, moreError: false };
-    if (!peek(url)) commit(loading);
-    read<SidebarPage<T>>(url).then(page => {
+    if (!firstPage && !peek(url)) commit(loading);
+    const initial = firstPage ? Promise.resolve(firstPage) : read<SidebarPage<T>>(url);
+    initial.then(page => {
       if (!current || activeKey.current !== key || generation.current !== request) return;
       commit({ ...checkedPage(page, getId, new Set(), null), key, shown: RENDER_STEP, pending: false, error: false, loadingMore: false, moreError: false });
     }).catch(() => {
       if (current && activeKey.current === key && generation.current === request) commit({ ...loading, pending: false, error: true });
     });
     return () => { current = false; if (generation.current === request) generation.current++; };
-  }, [key, url, read, getId, commit, peek]);
+  }, [key, url, read, getId, commit, peek, firstPage]);
 
   const loadMore = useCallback(async () => {
     const listed = latest.current;

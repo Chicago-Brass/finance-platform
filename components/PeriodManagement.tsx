@@ -22,7 +22,7 @@ import { useDrawerUrl } from "./useDrawerUrl";
 import { DrawerHeader, DetailDrawer } from "./DetailDrawer";
 import type { JournalEntry } from "@/lib/reports/journal-entry";
 import { JournalAudit, JournalDrawer, JournalEntryDrawer, JournalEntryDetails, JournalFields, JournalLines, JournalSourceAction } from "./JournalEntryDrawer";
-import type { ReviewSidebarRecord } from "@/lib/reports/sidebar-bounded-server";
+import { reviewPage, type ReviewSidebarRecord } from "@/lib/reports/sidebar-bounded";
 import { useSidebarRecords } from "./useSidebarRecords";
 import { SidebarRecordsFooter } from "./SidebarRecords";
 import "./period-management.css";
@@ -681,7 +681,7 @@ export function PeriodManagement() {
                 </div>
               )}
               {review.journals?.length ? <ReviewJournalPreview key={review.id} journals={review.journals} />
-                : <ReviewPostingRecords key={review.id} review={review} />}
+                : details && <ReviewPostingRecords key={review.id} details={details} />}
             </>}
         </JournalDrawer>
       )}
@@ -752,11 +752,16 @@ export function PeriodManagement() {
 }
 
 const reviewRecordId = (record: ReviewSidebarRecord) => record.id;
-function ReviewPostingRecords({ review }: { review: Review }) {
+function ReviewPostingRecords({ details }: { details: ReviewDetails }) {
+  const review = details.item;
+  const firstPage = useMemo(() => {
+    try { return reviewPage(details); }
+    catch { return undefined; } // Let the standard sidebar error and retry path handle invalid packets.
+  }, [details]);
   const periodMonth = review.accounting_date.slice(0, 7) + "-01";
   const list = useSidebarRecords<ReviewSidebarRecord>({
     url: `/api/reports/sidebar?${new URLSearchParams({ kind: "review", requestId: review.id, periodMonth })}`,
-    getId: reviewRecordId,
+    getId: reviewRecordId, firstPage,
   });
   const sourceName = review.payload.source?.recordName || review.payload.paymentName;
   const sourceUrl = airtableSourceUrl(review);

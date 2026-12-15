@@ -17,11 +17,14 @@ export default async function ReportsLayout({ children }: { children: React.Reac
   const user = await reportUser().catch(() => null);
   const maintenance = expenseMaintenanceEnabled();
   const path = (await headers()).get("x-finance-request");
+  // Ordinary reports are already authorized. Overlap their data with the nav permission read.
+  const isMaintenance = path?.startsWith("/progress");
+  const initial = user && path && !isMaintenance ? initialReportReads(path, maintenance) : [];
   const canViewMaintenance = !!user && await ledgerRead(async client => {
     const { data } = await client.rpc("can_view_maintenance");
     return data === true;
   }).catch(() => false);
-  const initial = user && path && (canViewMaintenance || !path.startsWith("/progress")) ? initialReportReads(path, maintenance) : [];
+  if (path && isMaintenance && canViewMaintenance) initial.push(...initialReportReads(path, maintenance));
   const initials = user?.email?.split("@")[0].split(/[._-]/).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "CB";
 
   return (

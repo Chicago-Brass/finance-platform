@@ -33,7 +33,7 @@ function network() {
   return { calls, read, peek: url => cachedReport(cache, url), refresh, get revision() { return revision; }, restore: () => { global.fetch = fetch; } };
 }
 
-function harness(net, initialUrl = '/api/sidebar?kind=account&key=112.100') {
+function harness(net, initialUrl = '/api/sidebar?kind=account&key=112.100', firstPage) {
   const slots = [], pending = [];
   let at = 0, url = initialUrl, value;
   const same = (left, right) => left && right && left.length === right.length && left.every((item, index) => Object.is(item, right[index]));
@@ -62,7 +62,7 @@ function harness(net, initialUrl = '/api/sidebar?kind=account&key=112.100') {
   });
   const render = nextUrl => {
     if (nextUrl) url = nextUrl;
-    at = 0; value = useSidebarRecords({ url, getId });
+    at = 0; value = useSidebarRecords({ url, getId, firstPage });
     pending.splice(0).forEach(effect => effect());
     return value;
   };
@@ -405,4 +405,20 @@ test('Wrapped filter controls measure their actual height for sticky table heade
     cleanups.forEach(cleanup => cleanup?.());
     assert.deepEqual(changes.slice(-2), [['disconnect'], ['remove', '--sidebar-filter-height']]);
   } finally { global.ResizeObserver = previous; }
+});
+
+test('Review lines reuse existing details and only request subsequent cursors', async () => {
+  const net = network();
+  try {
+    const ui = harness(net, '/api/reports/sidebar?kind=review', page(['a','b'], 'b', 3));
+    assert.equal(ui.render().pending, false);
+    await tick();
+    assert.equal(net.calls.length, 0);
+    const more = ui.render().loadMore();
+    assert.equal(net.calls.length, 1);
+    assert.match(net.calls[0].url, /after=b/);
+    net.calls[0].resolve(page(['c'], null, 3));
+    await more;
+    assert.deepEqual(ui.render().records.map(getId), ['a','b','c']);
+  } finally { net.restore(); }
 });

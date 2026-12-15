@@ -35,18 +35,24 @@ export function journalEntryNumber(value: string | null) {
 /** Posted entries are immutable. Read their complete line set, independent of report filters. */
 type JournalHeader = Omit<JournalEntry, "lines" | "reversed_entry_number">;
 
+const lineFields = "id,line_no,account_code,offset_account_code,account:accounts!journal_lines_account_code_fkey(name),debit,credit,notes,audit_link,vendor_ref,customer_ref,order_ref,po_ref,invoice_ref,employee_ref,state_ref,state_code,airtable_record_id,branch";
+const lineBatch = 500;
+
 export async function getJournalEntry(entryNumber: number, reversalAllowed?: (entry: JournalHeader) => Promise<boolean>): Promise<(JournalEntry & { canReverse?: boolean }) | null> {
   return ledgerRead(async supabase => {
-    const { data: entry, error } = await supabase.from("journal_entries")
-      .select("id,entry_number,entry_date,source_date,status,description,rule_code,transaction_type,notes,audit_link,source_system,source_event_type,source_table,source_record_id,source_record_name,external_ref,client_names,vendor_names,reference_number,vendor_type,created_at,created_by,posted_at,posted_by,reverses_entry_id,reversal_reason")
+    const { data, error } = await supabase.from("journal_entries")
+      .select(`id,entry_number,entry_date,source_date,status,description,rule_code,transaction_type,notes,audit_link,source_system,source_event_type,source_table,source_record_id,source_record_name,external_ref,client_names,vendor_names,reference_number,vendor_type,created_at,created_by,posted_at,posted_by,reverses_entry_id,reversal_reason,lines:journal_lines!journal_lines_entry_id_fkey(${lineFields})`)
+      .order("line_no", { referencedTable: "lines" }).limit(lineBatch, { referencedTable: "lines" })
       .eq("entry_number", entryNumber).in("status", ["posted", "pending"]).maybeSingle();
     if (error) throw new Error(`Journal entry query failed: ${error.message}`);
-    if (!entry) return null;
+    if (!data) return null;
+    const { lines: first, ...entry } = data;
+    if (!Array.isArray(first)) throw new Error("Journal lines unavailable.");
     const original = entry.reverses_entry_id
       ? supabase.from("journal_entries").select("entry_number").eq("id", entry.reverses_entry_id).maybeSingle()
       : null;
     const [lines, reversed, canReverse] = await Promise.all([
-      readJournalLines(supabase, entry.id),
+      readJournalLines(supabase, entry.id, first as unknown as JournalLine[]),
       original,
       reversalAllowed?.(entry as JournalHeader),
     ]);
@@ -55,15 +61,15 @@ export async function getJournalEntry(entryNumber: number, reversalAllowed?: (en
   });
 }
 
-async function readJournalLines(supabase: Parameters<Parameters<typeof ledgerRead>[0]>[0], entryId: string) {
-  const lines: JournalLine[] = [];
-  for (let offset = 0; ; offset += 500) {
+async function readJournalLines(supabase: Parameters<Parameters<typeof ledgerRead>[0]>[0], entryId: string, lines: JournalLine[]) {
+  if (lines.length < lineBatch) return lines;
+  for (let offset = lineBatch; ; offset += lineBatch) {
     const { data, error } = await supabase.from("journal_lines")
-      .select("id,line_no,account_code,offset_account_code,account:accounts!journal_lines_account_code_fkey(name),debit,credit,notes,audit_link,vendor_ref,customer_ref,order_ref,po_ref,invoice_ref,employee_ref,state_ref,state_code,airtable_record_id,branch")
-      .eq("entry_id", entryId).order("line_no").range(offset, offset + 499);
+      .select(lineFields)
+      .eq("entry_id", entryId).order("line_no").range(offset, offset + lineBatch - 1);
     if (error) throw new Error(`Journal lines query failed: ${error.message}`);
     lines.push(...(data ?? []) as unknown as JournalLine[]);
-    if ((data?.length ?? 0) < 500) break;
+    if ((data?.length ?? 0) < lineBatch) break;
   }
   return lines;
 }
