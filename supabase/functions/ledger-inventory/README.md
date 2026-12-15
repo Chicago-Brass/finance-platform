@@ -71,6 +71,7 @@ The source loader uses read-only Airtable calls. The stock checkpoint and all te
 
 The Schedule MTA is the source for STK-08 through STK-10. Require a linked Return Transaction,
 a physical return receipt, Return Fully Resolved and the selected When Received Back outcome.
+When Received Back determines the outcome. Only the vendor-return rule checks the parent PO type.
 Resolve each return through Return's Original MTA. Use original cost and shipped quantity.
 Multiple originals require a complete quantity allocation. Retries and subsequent partial returns
 share a lock on each original MTA and preserve the recorded disposition and quantity.

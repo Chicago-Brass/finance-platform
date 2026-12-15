@@ -33,9 +33,10 @@ export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<
   const rule = customerReturnRules[input.outcome];
   if (!input.destinations.length || input.destinations.some(dest => !IDs.test(dest.line) ||
       dest.handling !== input.outcome || !validDate(dest.date) ||
-      dest.disposed !== (input.outcome === "For Disposal") || dest.vendorReturn !== (input.outcome === "Request Back to Vendor")))
+      dest.disposed !== (input.outcome === "For Disposal")))
     throw new Error("The linked disposition lines do not confirm the selected return outcome.");
-  if (input.outcome === "Request Back to Vendor" && input.destinations.some(dest => dest.returnPoStatus !== "Fully Received"))
+  if (input.outcome === "Request Back to Vendor" &&
+      input.destinations.some(dest => !dest.vendorReturn || dest.returnPoStatus !== "Fully Received"))
     throw new Error("The linked vendor Return PO must be Fully Received.");
   const entryDate = [input.receivedDate, ...input.destinations.map(dest => dest.date)].sort().at(-1)!;
   if (!input.originals.length || new Set(input.originals.map(row => row.id)).size !== input.originals.length ||

@@ -29,6 +29,13 @@ test("customer disposal debits inventory adjustments against original COGS", () 
   assert.equal(dispose.categories[0].ruleCode, "STK-10");
   assert.deepEqual(pairs(dispose), [["009.102", "004.010", "1.51"]]);
 });
+test("a parent Return PO does not override a confirmed restock or disposal", () => {
+  for (const [outcome, expectedRule] of [["Add To Stock", "STK-08"], ["For Disposal", "STK-10"]]) {
+    const item = input(outcome);
+    item.destinations = [{ ...item.destinations[0], vendorReturn: true, returnPoStatus: "Inventory Adjustment" }];
+    assert.equal(planCustomerReturn(item).event.categories[0].ruleCode, expectedRule);
+  }
+});
 test("restoring the remainder recovers exactly the original cost and over-returns are rejected", () => {
   const result = planCustomerReturn(input(), new Map([[rid(4), 15]]));
   assert.deepEqual(pairs(result.event), [["131.300", "004.010", "1.50"]]);
@@ -58,6 +65,9 @@ test("a vendor return only qualifies once its linked Return PO is Fully Received
   const incomplete = input("Request Back to Vendor");
   incomplete.destinations[0].returnPoStatus = "Confirmed";
   assert.throws(() => planCustomerReturn(incomplete), /must be Fully Received/);
+  const missing = input("Request Back to Vendor");
+  missing.destinations[0].vendorReturn = false;
+  assert.throws(() => planCustomerReturn(missing), /must be Fully Received/);
 });
 
 test("single-return loading reads the owner by ID and keeps OPS reads on the OPS client", async () => {
