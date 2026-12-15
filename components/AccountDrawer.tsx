@@ -86,8 +86,9 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
         { label: "Client", width: 24, wrap: true }, { label: "Vendor", width: 24, wrap: true }, { label: "Reference #", width: 20 },
         { label: "Date", width: 16, date: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
         { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
+        { label: "Entry relationship", width: 26 },
       ], exported.map(line => [formatJournalNumber(line.entry, line.isReversal), line.sourceRecordName, line.debit / 100, line.credit / 100,
-        line.clientNames?.join(", "), line.vendorNames?.join(", "), line.referenceNumber, line.date, safeAuditLink(line.auditLink), journalLedgerUrl(line.entry, line.date)]),
+        line.clientNames?.join(", "), line.vendorNames?.join(", "), line.referenceNumber, line.date, safeAuditLink(line.auditLink), journalLedgerUrl(line.entry, line.date), line.entryRelation ?? null]),
       [["Total", null, totals.debit / 100, totals.credit / 100]]);
       setExportState("idle");
     } catch { setExportState("error"); }
@@ -173,7 +174,10 @@ const AccountActivityRow = memo(function AccountActivityRow({ line, selected }: 
   const vendors = line.vendorNames?.join(", ");
   return <tr className={selected ? "is-target" : undefined}>
     <td><ReportLink className="drill-entry-link" href={journalLedgerHref(line.entry, line.date)} aria-label={`Open journal entry ${formatJournalNumber(line.entry, line.isReversal)}`}>{formatJournalNumber(line.entry, line.isReversal)}</ReportLink></td>
-    <td>{line.sourceRecordName && <span className="drill-copy">{line.sourceRecordName}</span>}</td>
+    <td><span className="drill-copy">
+      {line.entryRelation && <strong>{line.entryRelation}</strong>}
+      {line.entryRelation && line.sourceRecordName && " · "}{line.sourceRecordName}
+    </span></td>
     <td className="num">{line.debit ? money(line.debit) : <span className="drill-muted">-</span>}</td>
     <td className="num">{line.credit ? money(line.credit) : <span className="drill-muted">-</span>}</td>
     <td>{clients && <span className="drill-copy">{clients}</span>}</td>

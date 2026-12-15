@@ -330,11 +330,12 @@ test('Account sidebar preserves whole-period context, fixed columns and full fil
     assert.equal(children[0].props['aria-label'], 'Full account period summary');
 
     filters = { ...emptySidebarFilters, side: 'credit' };
-    const credit = { ...original, id: 'credit-visible', debit: 0, credit: 100 };
+    const credit = { ...original, id: 'credit-visible', entryRelation: 'Adjustment to 008679', debit: 0, credit: 100 };
     const outside = { ...credit, id: 'outside-loaded-page', entry: 2, credit: 731 };
     const exported = truncated ? [credit, outside] : [credit];
     Object.assign(list, { records: [credit], total: exported.length, summary: { debit: 0, credit: truncated ? 831 : 100 }, exportAll: async () => exported });
     const selected = render(), selectedMarkup = renderToStaticMarkup(selected);
+    assert.match(selectedMarkup, /Adjustment to 008679<\/strong> · Example source/);
     assert.doesNotMatch(selectedMarkup, /Matching record summary|Matching credits/);
     assert.match(selectedMarkup, /\$1\.00/);
     if (mode === 'balance') assert.match(selectedMarkup, /Current balance/);
@@ -347,6 +348,8 @@ test('Account sidebar preserves whole-period context, fixed columns and full fil
     try { await React.Children.toArray(header.props.children).find(child => child.type?.name === 'DrawerExportButton').props.onClick(); }
     finally { global.window = originalWindow; }
     assert.match(exportArgs[1].join(' '), /Side - credit/);
+    assert.equal(exportArgs[3][0][10], 'Adjustment to 008679');
+    assert.equal(exportArgs[3][0][1], original.sourceRecordName);
     assert.deepEqual(exportArgs[3].map(row => row[3]), truncated ? [1, 7.31] : [1], 'export walks all filtered matches beyond the loaded page');
     assert.deepEqual(exportArgs[4], [['Total', null, 0, truncated ? 8.31 : 1]]);
     assert(exportArgs[3].every(row => row[8] === 'https://airtable.com/source'));

@@ -17,6 +17,7 @@ export type AccountActivityLine = {
   date: string;
   entry: number;
   isReversal?: boolean;
+  entryRelation?: string | null;
   lineNo: number;
   offsetCode: string | null;
   offsetName: string | null;
@@ -175,7 +176,7 @@ export function filterActivityLines(lines: AccountActivityLine[], filters: Activ
     if (filters.side === "debit" && !line.debit) return false;
     if (filters.side === "credit" && !line.credit) return false;
     if (!search) return true;
-    return `${formatJournalNumber(line.entry, line.isReversal)} entry ${line.entry} ${offsetLabel(line)} ${line.notes ?? ""} ${line.date} ${line.clientNames?.join(" ") ?? ""} ${line.vendorNames?.join(" ") ?? ""} ${line.referenceNumber ?? ""} ${line.sourceRecordName ?? ""}`.toLocaleLowerCase().includes(search);
+    return `${formatJournalNumber(line.entry, line.isReversal)} entry ${line.entry} ${offsetLabel(line)} ${line.notes ?? ""} ${line.date} ${line.clientNames?.join(" ") ?? ""} ${line.vendorNames?.join(" ") ?? ""} ${line.referenceNumber ?? ""} ${line.sourceRecordName ?? ""} ${line.entryRelation ?? ""}`.toLocaleLowerCase().includes(search);
   });
 }
 

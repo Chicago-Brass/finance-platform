@@ -28,6 +28,7 @@ psql -X -v ON_ERROR_STOP=1 --single-transaction \
   -f supabase/migrations/20261214094935_link_prepaid_asset_to_fin.sql \
   -f supabase/migrations/20261214102310_align_ledger_report_filters.sql \
   -f supabase/migrations/20261215153500_search_displayed_ledger_numbers.sql \
+  -f supabase/migrations/20261215161000_account_activity_entry_relations.sql \
   -f supabase/progress/verify.sql
 ```
 
