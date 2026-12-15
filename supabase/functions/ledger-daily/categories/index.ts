@@ -13,17 +13,10 @@ import type { readLoanOpening } from "../../_shared/loan-record.ts";
 import type { ReadProductHistory, UsesInventoryPayment } from "./product-history.ts";
 import { prefetchProductContext } from "./product-branches.ts";
 import { expectedPaymentRecordType } from "../rules/common.ts";
+import { accountingDate } from "../../_shared/accounting-date.ts";
+export { accountingDate } from "../../_shared/accounting-date.ts";
 
 const PAYMENT_VENDOR_TYPE = "fldJlmVZzUf5tuz0m";
-
-export function accountingDate(value: unknown): string {
-  if (typeof value !== "string" || !value) throw new Error("The category's accounting date is missing.");
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) throw new Error("The category's accounting date is invalid.");
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date).map(p => [p.type, p.value]));
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
 
 export function createCategoryEvaluator(client: AirtableClient, customerBalance?: ReturnType<typeof readCustomerBalance>, loanOpening?: ReturnType<typeof readLoanOpening>, readProductHistory?: ReadProductHistory, inventoryOwner?: UsesInventoryPayment) {
   const modules = { payments: paymentCategories(client, customerBalance, loanOpening, readProductHistory), "invoice-entry": invoiceCategories(client, customerBalance),

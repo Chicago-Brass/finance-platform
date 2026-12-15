@@ -11,6 +11,7 @@ import { DatabaseLedgerStore, DatabaseRunStore, enabledRuleCodes, enqueueSourceR
 import { testLedgerSync } from "./test-mode.ts";
 import { runLedgerSync } from "./runner.ts";
 import { inDatabaseRegion } from "../_shared/database-region.ts";
+import { postInventoryBill } from "./inventory-bill.ts";
 
 // An isolated history import reads FIN but owns only its Supabase journals.
 const readOnlyToken = Deno.env.get("LEDGER_AIRTABLE_READ_PAT");
@@ -48,10 +49,12 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, async re
     const enabled = await enabledRuleCodes(sql!);
     const evaluate = createCategoryEvaluator(client, readCustomerBalance(sql!), readLoanOpening(sql!), readProductHistory(sql!),
       enabled.has("STK-07") ? inventoryPaymentOwner(sql!) : undefined);
+    const inventory = !ignorePostingMarkers && enabled.has("STK-04A") && enabled.has("STK-04B")
+      ? postInventoryBill(region.projectUrl, environment.webhookSecret, deadline) : undefined;
     const result = await runLedgerSync(runKey, state, {
       client,
       runs: new DatabaseRunStore(sql!),
-      ledger: new DatabaseLedgerStore(sql!, environment.airtableToken, writebackFetch, deadline, !ignorePostingMarkers),
+      ledger: new DatabaseLedgerStore(sql!, environment.airtableToken, writebackFetch, deadline, !ignorePostingMarkers, inventory),
       enabledRuleCodes: enabled,
       deadline,
       evaluate: async (category, source, repost) => {

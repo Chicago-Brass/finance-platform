@@ -1,7 +1,7 @@
 import { SyncBusyError } from "./run-lock.ts";
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import { postAndSync } from "../ledger-payment/service.ts";
-import { adjustInvoiceAmount, adjustSourceAmount, type LedgerPaymentCheck, type LedgerPaymentEvent } from "../ledger-payment/ledger.ts";
+import { adjustInvoiceAmount, adjustSourceAmount, type LedgerPaymentCheck, type LedgerPaymentEvent, type PostingResult } from "../ledger-payment/ledger.ts";
 import type { LedgerReference, LedgerStore, RunJob, RunState, RunStore, ShipmentAmountReview, SyncSource } from "./types.ts";
 import { RetryableError } from "./retry.ts";
 import { syncLedgerLinks } from "../_shared/ledger-links.ts";
@@ -101,8 +101,11 @@ export class DatabaseLedgerStore implements LedgerStore {
   private fetcher: typeof fetch;
   private deadline: number;
   private writeback: boolean;
-  constructor(sql: Sql, token: string, fetcher: typeof fetch = fetch, deadline = Date.now() + 90_000, writeback = true) {
+  private inventoryBill?: (event: LedgerPaymentEvent) => Promise<PostingResult | undefined>;
+  constructor(sql: Sql, token: string, fetcher: typeof fetch = fetch, deadline = Date.now() + 90_000, writeback = true,
+      inventoryBill?: (event: LedgerPaymentEvent) => Promise<PostingResult | undefined>) {
     this.sql = sql; this.token = token; this.fetcher = fetcher; this.deadline = deadline; this.writeback = writeback;
+    this.inventoryBill = inventoryBill;
   }
   async prepareSources(tableId: string, recordIds: string[]): Promise<void> {
     this.sources.clear();
@@ -246,8 +249,12 @@ export class DatabaseLedgerStore implements LedgerStore {
     return posted;
   }
   async post(event: LedgerPaymentEvent, sourceAmount?: number) {
-    try { return await postAndSync(this.sql, event, this.token, this.fetcher, { allowAdditionalCategories: true, deadline: this.deadline, writeback: this.writeback, sourceCalculatedShipments: true, sourceAmount,
-      inventory: event.categories.length === 1 && event.categories[0].ruleCode === "STK-07" }); }
+    try {
+      const inventory = await this.inventoryBill?.(event);
+      return inventory ?? await postAndSync(this.sql, event, this.token, this.fetcher, { allowAdditionalCategories: true,
+        deadline: this.deadline, writeback: this.writeback, sourceCalculatedShipments: true, sourceAmount,
+        inventory: event.categories.length === 1 && event.categories[0].ruleCode === "STK-07" });
+    }
     catch (error) {
       const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
       if (transientCodes.has(code) || code.startsWith("08")) throw new RetryableError("Transient ledger connection/transaction failure.");

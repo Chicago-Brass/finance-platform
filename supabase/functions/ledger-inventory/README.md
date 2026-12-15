@@ -51,6 +51,16 @@ References for up to 100 invoices that already have a posted STK-04A/B journal. 
 to dry run and returns any IDs whose references could not be confirmed. It writes only the
 reference field and preserves other environments' entries.
 
+When STK-04A and STK-04B are enabled, the FIN worker checks ordinary product bills against their
+owning OPS purchase orders before the legacy posting. Eligible invoices post under the inventory
+bill rules and keep their gross payable, including freight. Multi-branch legacy bills keep their
+existing allocator. An invoice with a posted receipt and unverifiable matching stays unresolved.
+
+Publish the [OPS PO line sender](../../../airtable/inventory-po-line.js) against Received Date
+and the two customer MTA link fields. The worker posts eligible unbilled receipts and values
+stock movement against the billed stock and the original issue. Retries reuse the existing
+journals and refresh the owning PO line’s Ledger References.
+
 The source loader uses read-only Airtable calls. The stock checkpoint and all test journals live in develop. The Airtable snapshot field is available for a separately authorized writeback.
 
 ## Customer-return disposition

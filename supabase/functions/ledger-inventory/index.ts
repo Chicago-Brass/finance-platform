@@ -14,6 +14,8 @@ import { planCustomerReturn, type CustomerReturn } from "./customer-returns.ts";
 import { loadCountAdjustments, planStockCount, type StockCountAdjustment } from "./count-adjustments.ts";
 import { readDevelopLedgerReferences, syncInventoryBillLinks, syncLedgerLinks } from "../_shared/ledger-links.ts";
 import { reverseJournals } from "../ledger-reversal/reversal.ts";
+import { accountingDate } from "../_shared/accounting-date.ts";
+import type { InventorySource } from "./customer-allocations.ts";
 
 const url = Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "");
 const dbUrl = Deno.env.get("SUPABASE_DB_URL");
@@ -106,7 +108,8 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
   });
 }
 
-async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[], commitments: (Commitment | AllocatedCommitment)[], from?: string) {
+async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[], commitments: (Commitment | AllocatedCommitment)[],
+    from?: string, onlySource?: string) {
   return await db().begin(async tx => {
     await lock(tx, lines.map(line => line.id));
     const posted: PostedInventory = { receipts: new Map(), releases: new Map() };
@@ -133,7 +136,7 @@ async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[],
     const linesById = new Map(lines.map(line => [line.id, line]));
     const results: PostingResult[] = [];
     for (const event of plan.events) {
-      if (from && event.entryDate < from) continue;
+      if ((from && event.entryDate < from) || (onlySource && event.source?.recordId !== onlySource)) continue;
       run.event(event);
       // For a replay the shared writer checks exact journal identity. For a new release,
       // prove the original receipt exists in this database before clearing its GRNI.
@@ -151,7 +154,7 @@ async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[],
             where j.status='posted' and j.rule_code in ('STK-02','STK-03A','STK-03B')
               and l.account_code='211.200' and j.entry_date<=${event.entryDate}
               and l.airtable_record_ids @> ${[line]}::text[]`;
-          if (Number(balance.cents) < required) throw new Error("The matched receipt GRNI is not open in develop.");
+          if (Number(balance.cents) < required) throw new Error("The matched receipt GRNI is not open in this ledger.");
         }
       }
       const result = await postPayment(db(), event, { transaction: tx, inventory: true, allowAdditionalCategories: true });
@@ -191,6 +194,102 @@ async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[],
     await run.save(tx, "succeeded");
     return { issues: plan.issues, results, commitments: commitments.length };
   });
+}
+
+async function syncVendorBill(input: { recordId: string; entryDate: string; grossCents: number; branch?: string; dryRun?: boolean; runKey?: string }) {
+  if (typeof input.recordId !== "string" || !IDs.test(input.recordId) || !validDate(input.entryDate) ||
+      !Number.isSafeInteger(input.grossCents) || input.grossCents <= 0) throw new Error("Provide a FIN product bill, its date and its payable in cents.");
+  const token = Deno.env.get("AIRTABLE_PAT");
+  const linkedToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? token;
+  if (!token || !linkedToken) throw new Error("FIN or OPS read access is unavailable.");
+  const scheduleToken = ledgerWritebackToken(RETURN_MTA_TABLE, production) ?? linkedToken;
+  const deadline = Date.now() + 70_000;
+  const data: { opsLines?: InventorySource[] } = await loadAirtableInventory({ start: input.entryDate, through: input.entryDate, token, linkedToken,
+    scheduleToken, deadline, invoiceIds: [input.recordId], lineIds: undefined });
+  const { prepared } = planAirtableInventory(data);
+  const selected = prepared.find(row => row.group.bills.some(bill => bill.id === input.recordId));
+  const bill = selected?.group.bills.find(row => row.id === input.recordId);
+  const draft = selected?.plan.events.find(event => event.invoiceRecordId === input.recordId);
+  if (!selected || !bill || !draft) {
+    const lines = (data.opsLines ?? []).map(line => line.id);
+    const [receipts] = lines.length ? await db().begin(async tx => {
+      await tx`set local role service_role`;
+      return await tx<{ accrued: boolean }[]>`select exists(select from public.journal_entries
+        where source_table=${OPS_LINE} and source_record_id=any(${lines}::text[]) and rule_code='STK-02'
+          and status='posted' and reverses_entry_id is null) as accrued`;
+    }) : [];
+    if (receipts?.accrued) return { status: "waiting", reason: "Resolve the invoice allocation against its posted receipt." };
+    return { status: "legacy" };
+  }
+  if (bill.date !== input.entryDate || bill.gross !== input.grossCents)
+    return { status: "waiting", reason: "The PO-linked vendor bill differs from the verified FIN date or payable." };
+  if (input.branch) {
+    if (!["Chicago", "Milwaukee", "Minneapolis", "Overhead"].includes(input.branch))
+      throw new Error("Invalid FIN branch.");
+    if (draft.categories.some(row => row.ruleCode === "STK-04A" && row.postings.some(posting =>
+      posting.debitAccount.number === "004.010" && posting.branch && posting.branch !== input.branch)))
+      return { status: "waiting", reason: "The linked PO and FIN vendor bill have different branch evidence." };
+    bill.branch ??= input.branch;
+  }
+  if (input.dryRun !== false) return { status: "ready", categories: draft.categories.map(row => row.ruleCode), cents: bill.gross };
+  const run = new InventoryAttemptRun(input.runKey);
+  try {
+    const { results } = await applyPlan(run, selected.group.lines, selected.group.bills, [], bill.date, bill.id);
+    if (results.length !== 1) throw new Error("The inventory bill did not produce one posting event.");
+    const result = results[0];
+    const links = await syncLedgerLinks(db(), { tableId: FIN_INVOICE, recordId: bill.id }, token, fetch, deadline,
+      [], undefined, false, true);
+    if (result.journalEntryIds.some(id => !links.journalEntryIds.includes(id))) throw new Error("The vendor bill journal links could not be confirmed.");
+    return { status: "complete", result };
+  } catch (error) {
+    await run.finish(db(), "failed").catch(() => console.error("Inventory attempt tracking failed."));
+    throw error;
+  }
+}
+
+async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string) {
+  if (typeof recordId !== "string" || !IDs.test(recordId)) throw new Error("Provide one OPS PO line ID.");
+  const token = Deno.env.get("AIRTABLE_PAT");
+  const linkedToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? token;
+  const opsToken = ledgerWritebackToken(OPS_LINE, production);
+  if (!token || !linkedToken || !opsToken) throw new Error("FIN or OPS ledger access is unavailable.");
+  const deadline = Date.now() + 80_000;
+  const scheduleToken = ledgerWritebackToken(RETURN_MTA_TABLE, production) ?? linkedToken;
+  const through = accountingDate(new Date().toISOString());
+  const data: { opsLines?: InventorySource[]; bills?: InventorySource[] } = await loadAirtableInventory({ start: "0001-01-01", through, token, linkedToken,
+    scheduleToken, deadline, lineIds: [recordId], invoiceIds: undefined });
+  const raw = data.opsLines?.find(row => row.id === recordId);
+  if (!raw || raw.fields.fldXO0mOsft92BcAA) return { status: "skipped" };
+  const { prepared } = planAirtableInventory(data);
+  const selected = prepared.find(row => row.group.lines.some(line => line.id === recordId));
+  const line = selected?.group.lines.find(line => line.id === recordId);
+  if (!selected || !line) return { status: "skipped" };
+  const [snapshot] = await db().begin(async tx => {
+    await tx`set local role service_role`;
+    return await tx<Snapshot[]>`select ordered_tenths as ordered, available_tenths as available, version, observed_on::text as date
+      from ledger_private.inventory_snapshots where line_record_id=${recordId}`;
+  });
+  const run = new InventoryAttemptRun(runKey);
+  let changed = false;
+  if (snapshot && line.customerQuantity !== undefined) {
+    const available = line.quantity - line.customerQuantity;
+    const modified = [raw.fields.fldpFMDdB2S7otkT3, raw.fields.fldl2P3sBpVOGyjGR].filter(Boolean).sort().at(-1);
+    if (available !== snapshot.available && typeof modified === "string") {
+      const date = accountingDate(modified);
+      const code = available < snapshot.available ? "STK-05" : "STK-06";
+      if (dryRun) return { status: "ready", rule: code, date, quantity: Math.abs(snapshot.available - available) };
+      await observe(run, { line, date, ordered: line.quantity, available, expectedVersion: snapshot.version,
+        assignmentQuantities: line.customerQuantity ? [line.customerQuantity] : [] });
+      changed = true;
+    }
+  } else if (line.received && !selected.group.bills.length && !(data.bills ?? []).some(row =>
+    row.fields.fld9e6yDIv0PtBDV0 === "AP" && row.fields.fld2YNpvvqweloE6S !== "Voided" && !row.fields.fldbovm1ab4HOZDBe)) {
+    if (dryRun) return { status: "ready", rule: "STK-02", date: line.received.date };
+    const result = await applyPlan(run, selected.group.lines, selected.group.bills, [], line.received.date, recordId);
+    changed = result.results.some(row => row.postedCount > 0);
+  }
+  const existing = dryRun ? undefined : await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId }, opsToken, fetch, deadline);
+  return { status: changed ? "posted" : "unchanged", journalEntryIds: existing?.journalEntryIds ?? [] };
 }
 
 async function observe(run: InventoryAttemptRun, input: Observation) {
@@ -381,18 +480,30 @@ Deno.serve(async request => {
       const client = new AirtableClient(token, deadline, fetch, { readOnly: dryRun });
       return Response.json(await syncInventoryBillLinks(db(), ids, token, client.fetch.bind(client), deadline, dryRun));
     }
-    if (!service && !["stock-count-sync", "customer-return-sync", "customer-return-retries"].includes(input.mode)) return Response.json({ error: "Unauthorized." }, { status: 401 });
+    if (input.mode === "sync-vendor-bill" && production) return Response.json(await syncVendorBill(input));
+    if (input.mode === "sync-ops-line" && production) {
+      return Response.json(await syncOpsLine(input.recordId, input.dryRun === true, input.runKey));
+    }
+    if (!service && !["stock-count-sync", "customer-return-sync", "customer-return-retries", "preview-source"].includes(input.mode)) return Response.json({ error: "Unauthorized." }, { status: 401 });
     if (input.mode === "preview-source" && production) {
       const { from: start, to: through } = input;
       if (!validDate(start) || !validDate(through) || start > through)
         throw new Error("Provide a valid inventory date range.");
+      const invoiceIds: unknown = input.recordIds;
+      if (invoiceIds !== undefined && (!Array.isArray(invoiceIds) || !invoiceIds.length || invoiceIds.length > 20 ||
+        invoiceIds.some(id => typeof id !== "string" || !IDs.test(id)))) throw new Error("Provide up to 20 invoice IDs for source comparison.");
+      if (!service && !invoiceIds) return Response.json({ error: "Use service authentication for a full source preview." }, { status: 401 });
       const token = Deno.env.get("AIRTABLE_PAT");
       const linkedToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? token;
       if (!token || !linkedToken) return Response.json({ error: "FIN or OPS read access is unavailable." }, { status: 503 });
       const scheduleToken = ledgerWritebackToken(RETURN_MTA_TABLE, production) ?? linkedToken;
-      const data = await loadAirtableInventory({ start, through, token, linkedToken, scheduleToken, deadline: Date.now() + 115_000 });
-      const { result, mismatches, rejectedPlans } = planAirtableInventory(data);
-      return Response.json({ result, mismatches, rejectedPlans });
+      const data = await loadAirtableInventory({ start, through, token, linkedToken, scheduleToken, invoiceIds,
+        lineIds: undefined, deadline: Date.now() + 115_000 });
+      const { result, mismatches, rejectedPlans, prepared, excludedBills } = planAirtableInventory(data);
+      if (!invoiceIds) return Response.json({ result, mismatches, rejectedPlans });
+      const requested = new Set(invoiceIds);
+      const matched = prepared.flatMap(row => row.plan.events).filter(row => requested.has(row.invoiceRecordId));
+      return Response.json({ result, mismatches, rejectedPlans, matched, excludedBills: excludedBills.filter(([id]) => requested.has(id)) });
     }
     if (input.mode === "preview") {
       if (!Array.isArray(input.lines) || !Array.isArray(input.bills)) throw new Error("Provide the OPS lines and their complete bill history.");

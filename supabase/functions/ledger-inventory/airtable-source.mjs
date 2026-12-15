@@ -23,10 +23,10 @@ const fields = {
   line: ['fldUzdIRoms8NNaC3','fldRlZ44L2rxIIKVk','fldFqpyWo0yFpaaLV','fldLUAp5MOfd1Zh3q','fldPabsQCU720JJA8','fldRazqEU2g0dMr07','fldBs1gT2XyYW4DED','fldpESgdr8JuTzKPH','fld7nm9bfocUuT8td','fldMSFjEYFAPyvdFm','fldEMUpFMD4XupgTv','fldob6YNdYhSm7uUu','fldY9T0Qxah7Kx9iF','fldcoAGtDRAvHTtVp','fldyYtqfYSWG3k7Wn','fldS2UFUap28Lf5ho','fldLSM3z1FZcz2XJs','fldm3rV2NYqMkTa4P','fldO4j2lDldc7G7GJ','fldvzstom7nrfI7F7','fldOrNEXfUoKCrtMY','fldRxXa1h6rZ4QgYG','fldYT5FkehyvLTnqM','fldImnNYtKCGNNkY2'],
 };
 fields.scheduleMtas = Object.values(CUSTOMER_MTA);
-fields.line = [...new Set([...fields.line, ...CUSTOMER_MTA_SOURCE_FIELDS])];
+fields.line = [...new Set([...fields.line, ...CUSTOMER_MTA_SOURCE_FIELDS, 'fldpFMDdB2S7otkT3', 'fldl2P3sBpVOGyjGR', 'fldXO0mOsft92BcAA'])];
 fields.opsPo.push('fldlByyUNYX9DKjfZ'); // Vendor link from the owning OPS PO.
 
-export async function loadAirtableInventory({start,through,token,linkedToken=token,scheduleToken=linkedToken,savePart=undefined,cachedSchemas={},fetcher=fetch,log=()=>{},deadline=Infinity}) {
+export async function loadAirtableInventory({start,through,token,linkedToken=token,scheduleToken=linkedToken,savePart=undefined,cachedSchemas={},fetcher=fetch,log=()=>{},deadline=Infinity,invoiceIds,lineIds}) {
   const data={};
   const authorize = base => ({authorization:'Bearer '+(base===FIN?token:base===SCHEDULE?scheduleToken:linkedToken)});
   const schemas = Object.fromEntries(await Promise.all(Object.entries({fin: FIN, ops: OPS, schedule: SCHEDULE}).map(async ([key,base]) => {
@@ -97,6 +97,57 @@ export async function loadAirtableInventory({start,through,token,linkedToken=tok
   async function save(key, value) {
     data[key] = value;
     if (savePart) await savePart(key, value);
+  }
+
+  if (invoiceIds || lineIds) {
+    const invoices = indexes(await byId('bill', invoiceIds ?? []));
+    const sourceLines = await byId('line', lineIds ?? []);
+    const sourceOrders = unique(sourceLines.flatMap(row => links(row, 'fld7nm9bfocUuT8td')));
+    const linked = new Map();
+    if (sourceOrders.length) {
+      const source = name('finPo', 'fldSjPb6jFHcEFx0E');
+      for (const row of await list('finPo', `OR(${sourceOrders.map(id => `${source}="${id}"`).join(',')})`)) linked.set(row.id, row);
+      await byId('bill', [...linked.values()].flatMap(row => [
+        ...links(row, 'fldMH4h278hsKVkLB'), ...links(row, 'fldA783xxyAAIqBYE'),
+      ]), invoices);
+    }
+    while (true) {
+      const missing = unique([...invoices.values()].flatMap(row => links(row, 'fldcIaoLYHgegP17m')))
+        .filter(id => !linked.has(id));
+      if (invoices.size > 80 || linked.size + missing.length > 80)
+        throw Error('The linked purchase and invoice group exceeds the lookup limit.');
+      if (!missing.length) break;
+      const rows = await byId('finPo', missing);
+      if (rows.length !== missing.length) throw Error('Missing a linked FIN purchase order.');
+      for (const row of rows) linked.set(row.id, row);
+      await byId('bill', rows.flatMap(row => [
+        ...links(row, 'fldMH4h278hsKVkLB'), ...links(row, 'fldA783xxyAAIqBYE'),
+      ]), invoices);
+    }
+    const bills = [...invoices.values()], finPos = [...linked.values()];
+    const [opsPos, invoiceLines, transactions, finVendors] = await Promise.all([
+      byId('opsPo', [...sourceOrders, ...finPos.map(row => row.fields.fldSjPb6jFHcEFx0E)]),
+      byId('invoiceLine', bills.flatMap(row => links(row, 'fldF0uqCMkPgwuIes'))),
+      byId('transaction', bills.flatMap(row => links(row, 'fldxUmaAhUJjAGnrw'))),
+      byId('finVendor', bills.flatMap(row => links(row, 'fld77UN3hpnMagzkj'))),
+    ]);
+    const [opsLines, opsVendors] = await Promise.all([
+      byId('line', opsPos.flatMap(row => links(row, 'fldwQapzS10261spQ')), indexes(sourceLines)),
+      byId('opsVendor', opsPos.flatMap(row => links(row, 'fldlByyUNYX9DKjfZ'))),
+    ]);
+    const scheduleMtas = await byId('scheduleMtas', opsLines.flatMap(row => {
+      try { return customerMtaIds(row.fields); } catch { return []; }
+    }));
+    const jobs = new Set(transactions.map(row => row.fields.fldF3GSkEg033ncMH));
+    const missingJobs = [...new Set(finPos.flatMap(row =>
+      (row.fields.fldLKPkMDlN5hT8T5 ?? '').match(/\b\d+\b/g) ?? []).map(Number))].filter(number => !jobs.has(number));
+    const jobField = name('transaction', 'fldF3GSkEg033ncMH');
+    for (let i = 0; i < missingJobs.length; i += 60) {
+      transactions.push(...await list('transaction',
+        `OR(${missingJobs.slice(i, i + 60).map(number => jobField + '=' + number).join(',')})`));
+    }
+    return { scope: { start, through }, ap: bills, bills, finPos, opsPos, opsLines, invoiceLines, transactions,
+      finVendors, opsVendors, scheduleMtas, inWindowReceipts: opsLines.filter(row => inside(asDate(row.fields.fldY9T0Qxah7Kx9iF))) };
   }
 
   const [ap,finPos,inWindowPayments,inWindowPos,inWindowReceipts,accounts] = await Promise.all([
