@@ -137,15 +137,15 @@ export function ReportForm({ children, onSubmit, ...props }: Omit<FormHTMLAttrib
 export function ReportContent({ children }: { children: ReactNode }) {
   const fetching = useReportFetching(), pending = useReportPending() || fetching;
   return <main className="content" id="report-content" tabIndex={-1}>
-    {pending && <div className="report-request-progress" role="status"><span className="sr-only">Updating report data...</span></div>}
+    {pending && <span className="sr-only" role="status">Updating report data...</span>}
     <div className="report-content">{children}</div>
   </main>;
 }
 
 export function ReportDataLoading({ analytics = false, label = "Loading report data..." }: { analytics?: boolean; label?: string }) {
   return <div className={`report-workspace report-data-loading${analytics ? " has-analytics" : ""}`} aria-busy="true">
-    <section className="statement-panel report-panel-loading" role="status"><span className="report-spinner" aria-hidden="true" /><span>{label}</span></section>
-    {analytics && <aside className="report-analytics report-panel-loading" role="status" aria-label="Loading analytics"><span className="report-spinner" aria-hidden="true" /><span>Loading analytics...</span></aside>}
+    <section className="statement-panel loading-surface" role="status"><span>{label}</span></section>
+    {analytics && <aside className="report-analytics loading-surface" role="status" aria-label="Loading analytics"><span>Loading analytics...</span></aside>}
   </div>;
 }
 
@@ -159,7 +159,7 @@ class DataBoundary extends Component<{ children: ReactNode; resetKey: unknown; o
     if (!this.state.failed) return this.props.children;
     if (this.props.fallback !== undefined) return this.props.fallback;
     return <div className={`report-workspace${this.props.analytics ? " has-analytics" : ""}`}>
-      <section className="statement-panel report-panel-loading" role="alert"><p>Report data could not be loaded.</p><button className="btn btn-quiet" type="button" disabled={this.props.pending} onClick={this.props.onRetry}>Try again</button></section>
+      <section className="statement-panel report-panel-loading" role="alert"><p>Report data could not be loaded.</p><Button disabled={this.props.pending} onClick={this.props.onRetry}>Try again</Button></section>
       {this.props.analytics && <aside className="report-analytics report-panel-loading"><span>Analytics unavailable</span></aside>}
     </div>;
   }

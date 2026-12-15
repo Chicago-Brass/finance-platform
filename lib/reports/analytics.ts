@@ -6,6 +6,7 @@ export type ReportAnalytics = {
   kind: "income" | "balance";
   asOf: string;
   headline: { label: string; value: number };
+  breakdown: { label: string; value: number }[];
   composition: { title: string; items: { label: string; value: number }[] };
   secondary: { label: string; value: number; share: number | null };
   movement: {
@@ -52,12 +53,19 @@ function balanceTotals(accounts: AccountBalance[]) {
 
 export function getBalanceAnalytics(report: Report, asOf: string, previousAccounts: AccountBalance[], trendSnapshots: Snapshot[]): ReportAnalytics {
   const assets = reportAmount(report, "total-assets"), liabilities = reportAmount(report, "total-liabilities"), equity = reportAmount(report, "total-equity"), cash = reportAmount(report, "t-cash");
+  const currentAssets = reportAmount(report, "t-current-assets");
+  const currentLiabilities = reportAmount(report, "t-current-liabilities");
   const previous = balanceTotals(previousAccounts);
   return {
     kind: "balance", asOf: formatDate(asOf),
     headline: { label: "Total assets", value: assets },
-    composition: { title: "Funding mix", items: [{ label: "Liabilities", value: liabilities }, { label: "Equity", value: equity }] },
-    secondary: { label: "Cash", value: cash, share: assets === 0 ? null : cash / assets },
+    breakdown: [
+      { label: "Current assets", value: currentAssets },
+      { label: "Current liabilities", value: currentLiabilities },
+      { label: "Working capital", value: dollars(cents(currentAssets) - cents(currentLiabilities)) },
+    ],
+    composition: { title: "Liabilities and equity", items: [{ label: "Liabilities", value: liabilities }, { label: "Equity", value: equity }] },
+    secondary: { label: "Cash", value: cash, share: assets > 0 ? cash / assets : null },
     movement: {
       comparisonLabel: `Compared with ${formatDate(previousQuarterEnd(asOf))}`,
       metrics: [{ label: "Assets", value: assets, previous: previous.assets }, { label: "Liabilities", value: liabilities, previous: previous.liabilities }, { label: "Equity", value: equity, previous: previous.equity }],
@@ -74,8 +82,12 @@ export function getIncomeAnalytics(report: Report, previousReport: Report): Repo
   return {
     kind: "income", asOf: report.periodLabel,
     headline: { label: "Revenue", value: revenue },
+    breakdown: [
+      { label: "Cost of goods sold", value: reportAmount(report, "t-cogs") },
+      { label: "Gross profit", value: reportAmount(report, "gross-profit") },
+    ],
     composition: { title: "Operating expenses", items: groups.map(group => ({ label: group.label, value: reportAmount(report, group.id) })) },
-    secondary: { label: "Net income", value: net, share: revenue === 0 ? null : net / revenue },
+    secondary: { label: "Net income", value: net, share: revenue > 0 ? net / revenue : null },
     movement: {
       comparisonLabel: `Compared with ${previousReport.periodLabel}`,
       metrics: [{ label: "Revenue", value: revenue, previous: reportAmount(previousReport, "t-revenue") }, { label: "Operating expenses", value: operating, previous: reportAmount(previousReport, "total-operating") }, { label: "Net income", value: net, previous: reportAmount(previousReport, "net-income") }],

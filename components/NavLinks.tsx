@@ -1,5 +1,6 @@
 "use client";
 
+import { slidingSelection } from "./slidingSelection";
 import { ReportLink, useReportPath } from "./ReportNavigation";
 
 const LINKS = [
@@ -14,7 +15,7 @@ const LINKS = [
 export function NavLinks({ maintenance = false, canViewMaintenance = true }: { maintenance?: boolean; canViewMaintenance?: boolean } = {}) {
   const path = useReportPath();
   return (
-    <nav className="nav" aria-label="Reports">
+    <nav ref={slidingSelection} className="nav" aria-label="Reports">
       {LINKS.filter(link => canViewMaintenance || link.href !== "/progress").map((l) => (
         <ReportLink key={l.href} href={l.href} className={path === l.href ? "nav-link active" : "nav-link"} aria-current={path === l.href ? "page" : undefined}>
           <span className="nav-link-width" aria-hidden="true">{maintenance && l.href === "/progress" ? "Maintenance" : l.label}</span>

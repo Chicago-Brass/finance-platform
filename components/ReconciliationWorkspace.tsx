@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable, ColumnHeader } from "./DataTable";
 import { SidebarTable } from "./SidebarTable";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -12,7 +13,7 @@ import { ReportDialog } from "./ReportDialog";
 import { SearchableSelect } from "./SearchableSelect";
 import { ReconciliationOverview } from "./ReconciliationOverview";
 import { JournalEntryDrawer } from "./JournalEntryDrawer";
-import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
+import { DrawerHeader, DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 import { ReportPageHeader } from "./ReportPageHeader";
 import { useReportRead, useReportRefresh } from "./ReportData";
 import { journalLedgerHref, journalLedgerUrl, safeAuditLink } from "./ledger-table-utils";
@@ -199,7 +200,7 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
         }}>Finish reconciliation</Button>}
       </div>} />
     {error && !dialogOpen && <p className="reconcile-error" role="alert">{error}</p>}
-    {loading ? <p className="reconcile-empty" role="status">Loading reconciliation…</p> : !account || !session ? (
+    {loading ? <div className="loading-surface" role="status"><span>Loading reconciliation…</span></div> : !account || !session ? (
       <div className="reconcile-empty"><h2>No active reconciliation for this account</h2><p>Return to the overview to start or resume a statement.</p></div>
     ) : <>
       {session && totals && <div className="reconcile-summary" aria-live="polite" aria-label="Statement balances">
@@ -231,21 +232,21 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
               setLimit(value => Math.min(value + batch, lines.length));
             }
           }}>
-          <table>
+          <DataTable>
             <thead><tr>
-              <th scope="col" className="reconcile-desktop reconcile-date" title="Payment date when available, otherwise accounting date">Date</th>
-              <th scope="col" className="reconcile-desktop reconcile-entry-number">Entry #</th>
-              <th scope="col" className="reconcile-desktop reconcile-description">Description</th>
-              <th scope="col" className="reconcile-desktop reconcile-vendor-type">Vendor type</th>
-              <th scope="col" className="reconcile-desktop reconcile-party">Vendor</th>
-              <th scope="col" className="reconcile-desktop reconcile-party">Client</th>
-              <th scope="col" className="reconcile-desktop reconcile-reference">Ref. #</th>
-              <th scope="col" className="reconcile-desktop reconcile-invoice">Linked invoice</th>
-              <th scope="col" className="reconcile-desktop reconcile-amount">{account.normal_balance === "credit" ? "Charges" : "Money in"}</th>
-              <th scope="col" className="reconcile-desktop reconcile-amount reconcile-out">{account.normal_balance === "credit" ? "Payments / credits" : "Money out"}</th>
-              <th scope="col" className="reconcile-mobile">Transaction</th>
-              <th scope="col" className="reconcile-mobile reconcile-mobile-amount reconcile-amount">Amount</th>
-              <th scope="col" className="reconcile-action">Action</th>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-date" title="Payment date when available, otherwise accounting date">Date</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-entry-number">Entry #</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-description">Description</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-vendor-type">Vendor type</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-party">Vendor</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-party">Client</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-reference">Ref. #</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-invoice">Linked invoice</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-amount">{account.normal_balance === "credit" ? "Charges" : "Money in"}</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-desktop reconcile-amount reconcile-out">{account.normal_balance === "credit" ? "Payments / credits" : "Money out"}</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-mobile">Transaction</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-mobile reconcile-mobile-amount reconcile-amount">Amount</ColumnHeader>
+              <ColumnHeader scope="col" className="reconcile-action">Action</ColumnHeader>
             </tr></thead>
             <tbody>
               {lines.slice(0, limit).map(({ group, status: rowStatus }) => {
@@ -262,11 +263,11 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
                 return <tr key={group.key} className={cleared ? "is-cleared" : undefined} onClick={() => openLine(line.line_id)}>
                   <td className="reconcile-desktop" title={line.payment_date && line.payment_date !== line.entry_date ? `Accounting date ${formatDate(line.entry_date)}` : undefined}>{displayDate}</td>
                   <td className="reconcile-desktop"><Button variant="link" className="reconcile-entry" onClick={event => { event.stopPropagation(); openLine(line.line_id); }} aria-label={detailLabel}>{entry}</Button></td>
-                  <td className="reconcile-desktop" title={description}>{description}</td>
-                  <td className="reconcile-desktop" title={line.vendor_type ?? undefined}>{line.vendor_type || "-"}</td>
-                  <td className="reconcile-desktop" title={line.vendor}>{line.vendor || "-"}</td>
-                  <td className="reconcile-desktop" title={line.client}>{line.client || "-"}</td>
-                  <td className="reconcile-desktop" title={line.reference_number}>{line.reference_number || "-"}</td>
+                  <td className="reconcile-desktop">{description}</td>
+                  <td className="reconcile-desktop">{line.vendor_type || "-"}</td>
+                  <td className="reconcile-desktop">{line.vendor || "-"}</td>
+                  <td className="reconcile-desktop">{line.client || "-"}</td>
+                  <td className="reconcile-desktop">{line.reference_number || "-"}</td>
                   <td className="reconcile-desktop">{invoiceLinks.length === 1
                     ? <a className="reconcile-entry" href={invoiceLinks[0]} target="_blank" rel="noreferrer" onClick={event => event.stopPropagation()}>Airtable</a>
                     : invoiceLinks.length > 1
@@ -285,7 +286,7 @@ function DraftWorkspace({ accountCode }: { accountCode: string }) {
                 </tr>;
               })}
             </tbody>
-          </table>
+          </DataTable>
           {!lines.length && <p className="reconcile-table-empty" role="status">{allLines.length
             ? "No activity matches these filters."
             : "No posted activity for this statement."}</p>}
@@ -333,18 +334,17 @@ function PaymentBreakdown({ group, account, onClose }: { group: ReconciliationGr
   const list = useSidebarRecords<Line>({ url: appendSidebarFilters(`/api/reports/sidebar?${new URLSearchParams({ kind: "payment", account, line: group.lines[0].line_id })}`,
     { ...filters, side: "all", offset: "", outcome: "all" }), getId: paymentLineId });
   return <DetailDrawer titleId="reconcile-payment-title" className="journal-drawer reconciliation-detail" onClose={onClose}>
-    <header className="drill-header"><div className="drill-heading"><h2 id="reconcile-payment-title">Payment breakdown</h2>
-      <div>{formatDate(group.lines[0].payment_date ?? group.lines[0].entry_date)} · {money(group.amount)}</div></div>
+    <DrawerHeader titleId="reconcile-payment-title" title="Payment breakdown" closeLabel="Close payment breakdown" onClose={onClose}
+      subtitle={<div>{formatDate(group.lines[0].payment_date ?? group.lines[0].entry_date)} · {money(group.amount)}</div>}>
       <DrawerExportButton disabled={list.pending || list.error || list.exporting} exporting={list.exporting} onClick={() => {
         void list.exportRecords(lines => downloadTableExcel("Payment breakdown", [account],
           [{ label: "Entry #", width: 12 }, { label: "Transaction", width: 50 }, { label: "Date", width: 16, date: true }, { label: "Amount", width: 16, currency: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" }, { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" }],
           lines.map(line => [formatJournalNumber(line.entry_number, line.reversal), line.description, line.payment_date ?? line.entry_date, line.amount_cents / 100, safeAuditLink(line.audit_link), journalLedgerUrl(line.entry_number, line.entry_date)])));
       }} />
-      <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close payment breakdown" onClick={onClose}>×</button>
-    </header>
+    </DrawerHeader>
     <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Payment ledger lines">
       <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} />
-      {!!list.records.length && <SidebarTable><thead><tr><th scope="col">Ledger entry</th><th scope="col" className="num">Amount</th></tr></thead>
+      {!!list.records.length && <SidebarTable><thead><tr><ColumnHeader scope="col">Ledger entry</ColumnHeader><ColumnHeader scope="col" className="num">Amount</ColumnHeader></tr></thead>
         <tbody>{list.records.map(line => <tr key={line.line_id}>
           <td><strong>{line.description}</strong><small>
             <a href={journalLedgerHref(line.entry_number, line.entry_date)}>Entry {formatJournalNumber(line.entry_number, line.reversal)}</a>

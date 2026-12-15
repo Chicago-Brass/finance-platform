@@ -1,5 +1,7 @@
 "use client";
 
+import { ColumnHeader } from "./DataTable";
+import { Button } from "./Button";
 import { SidebarTable } from "./SidebarTable";
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
@@ -9,7 +11,7 @@ import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
 import { moneyTotal, safeAuditLink } from "./ledger-table-utils";
 import { AccountPill } from "./AccountPill";
-import { DetailDrawer } from "./DetailDrawer";
+import { DrawerHeader, DetailDrawer } from "./DetailDrawer";
 import { useReportQuery, useReportRefresh } from "./ReportData";
 import { ReportDataBoundary } from "./ReportNavigation";
 import { ReportIcon } from "./ReportIcons";
@@ -54,11 +56,11 @@ export function JournalLines({ lines, selectedLineId, sourceUrl, total = lines.l
     {lines.length ? <div className="journal-lines-scroll" tabIndex={0} role="region" aria-label="All lines in this journal entry">
       <SidebarTable className="journal-lines">
         <thead><tr>
-          <th scope="col">Account</th>
-          <th scope="col" className="num">Debit</th>
-          <th scope="col" className="num">Credit</th>
-          <th scope="col" className="journal-branch">Branch</th>
-          {hasSource && <th scope="col" className="journal-source-cell">Audit</th>}
+          <ColumnHeader scope="col">Account</ColumnHeader>
+          <ColumnHeader scope="col" className="num">Debit</ColumnHeader>
+          <ColumnHeader scope="col" className="num">Credit</ColumnHeader>
+          <ColumnHeader scope="col" className="journal-branch">Branch</ColumnHeader>
+          {hasSource && <ColumnHeader scope="col" className="journal-source-cell">Audit</ColumnHeader>}
         </tr></thead>
         <tbody>{lines.map(line => {
           const selected = String(line.id) === selectedLineId;
@@ -156,10 +158,7 @@ export function JournalDrawer({ title, closeLabel = "Close journal entry", close
 }) {
   const id = useId();
   return <DetailDrawer titleId={id} className="journal-drawer journal-entry-panel" onClose={onClose}>
-    <header className="drill-header">
-      <div className="drill-heading"><h2 id={id}>{title}</h2></div>
-      <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label={closeLabel} disabled={closeDisabled} onClick={onClose}>×</button>
-    </header>
+    <DrawerHeader titleId={id} title={title} closeLabel={closeLabel} closeDisabled={closeDisabled} onClose={onClose} />
     <div className="journal-content">{children}</div>
   </DetailDrawer>;
 }
@@ -202,18 +201,18 @@ export function JournalEntryDrawer({ entryNumber, selectedLineId, linkedInvoices
       <h2 id={`${id}-reverse-title`}>Reverse journal entry {formatJournalNumber(entryNumber)}?</h2>
       <p>This creates an offsetting entry dated today in Chicago. If the period is closed, the reversal goes to Periods for review.</p>
       <div className="ledger-sync-dialog-actions">
-        <button type="button" className="btn btn-quiet" autoFocus onClick={() => confirm.current?.close()}>Cancel</button>
-        <button type="button" className="btn journal-reverse-button" onClick={() => void reverse()}>Reverse entry</button>
+        <Button autoFocus onClick={() => confirm.current?.close()}>Cancel</Button>
+        <Button className="journal-reverse-button" onClick={() => void reverse()}>Reverse entry</Button>
       </div>
     </dialog>
     <div aria-busy={query.pending}>
       <ReportDataBoundary resetKey={entryNumber}>
-        {query.pending ? <div className="drill-state drill-loading" role="status"><span className="report-spinner" aria-hidden="true" />Loading journal entry...</div> : query.error || !query.data ? <div className="drill-state" role="alert"><p>Journal entry could not be loaded.</p><button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></div> : <>
+        {query.pending ? <div className="loading-surface" role="status"><span>Loading journal entry...</span></div> : query.error || !query.data ? <div className="drill-state" role="alert"><p>Journal entry could not be loaded.</p><Button onClick={query.retry}>Try again</Button></div> : <>
           <JournalEntryDetails entry={query.data} selectedLineId={selectedLineId} linkedInvoices={linkedInvoices} />
           {query.data.canReverse && (!feedback || feedback.failed) && <div className="journal-actions">
-            <button type="button" className="btn btn-quiet journal-reverse-action" disabled={reversing} onClick={() => confirm.current?.showModal()}>
+            <Button className="journal-reverse-action" disabled={reversing} onClick={() => confirm.current?.showModal()}>
               {reversing ? "Reversing..." : "Reverse entry"}
-            </button>
+            </Button>
           </div>}
         </>}
       </ReportDataBoundary>

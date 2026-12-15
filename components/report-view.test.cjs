@@ -30,7 +30,7 @@ sidebarHooks.useSidebarRecords = () => pendingSidebar;
 
 load(path.join(__dirname, 'ReportNavigation.tsx')).useReportNavigate = () => () => {};
 const workspace = load(path.join(__dirname, 'StatementWorkspace.tsx'));
-const display = patch => ({ query: '', hideZero: false, collapsed: new Set(), setQuery() {}, setHideZero() {}, setCollapsed() {}, ...patch });
+const display = patch => ({ query: '', collapsed: new Set(), setQuery() {}, setCollapsed() {}, ...patch });
 const format = load(path.join(root, 'lib/format.ts'));
 const line = (id, kind, depth, values = {}, accountCode) => ({ id, label: id, kind, depth, values, accountCode });
 const lines = [
@@ -55,43 +55,43 @@ test('Account drawer opens its header immediately with separate loading areas an
 });
 
 test('Account filters preserve derived totals, missing values and nonzero periods', () => {
-  const filtered = view.filterReportLines(lines, '', true);
-  assert.ok(!filtered.some(item => item.id === 'Zero'));
+  const filtered = view.filterReportLines(lines, '');
+  assert.ok(filtered.some(item => item.id === 'Zero'));
   assert.ok(filtered.some(item => item.id === 'Unavailable'));
   assert.ok(filtered.some(item => item.id === 'Returns'));
   assert.equal(filtered.at(-1), lines.at(-1));
   assert.deepEqual(filtered.at(-1).values, {a:-37.34,b:-30});
-  const codeMatch = view.filterReportLines(lines, ' 004.006 ', false);
+  const codeMatch = view.filterReportLines(lines, ' 004.006 ');
   assert.deepEqual(codeMatch.map(item => item.id), ['Returns']);
 });
 
 test('Account search returns only matching rows, including derived account labels, and clearing restores the report', () => {
   const source = [...lines, line('Illinois Sales Tax Expense', 'account', 1, {a:0,b:0})];
   const original = structuredClone(source);
-  for (const [query, hideZero, expected] of [
-    ['  rEtUrNs  ', false, ['Returns']], ['004.006', false, ['Returns']],
-    ['Zero', false, ['Zero']], ['Zero', true, []], ['Unavailable', true, ['Unavailable']],
-    ['Illinois', false, ['Illinois Sales Tax Expense']], ['Illinois', true, []],
-    ['Revenue', false, []], ['no such account', false, []],
+  for (const [query, expected] of [
+    ['  rEtUrNs  ', ['Returns']], ['004.006', ['Returns']],
+    ['Zero', ['Zero']], ['Unavailable', ['Unavailable']],
+    ['Illinois', ['Illinois Sales Tax Expense']],
+    ['Revenue', []], ['no such account', []],
   ]) {
-    assert.deepEqual(view.filterReportLines(source, query, hideZero).map(item => item.id), expected);
+    assert.deepEqual(view.filterReportLines(source, query).map(item => item.id), expected);
   }
-  assert.deepEqual(view.filterReportLines(source, '   ', false), source);
-  assert.deepEqual(view.filterReportLines(source, '', false), source);
+  assert.deepEqual(view.filterReportLines(source, '   '), source);
+  assert.deepEqual(view.filterReportLines(source, ''), source);
   assert.deepEqual(source, original, 'display searches never change source amounts or rows');
   const summary = source.map(({accountCode, ...row}) => row);
-  assert.deepEqual(view.filterReportLines(summary, 'Returns', false), summary, 'disabled Summary search ignores retained Details text');
+  assert.deepEqual(view.filterReportLines(summary, 'Returns'), summary, 'disabled Summary search ignores retained Details text');
 });
 
 test('Income Statement and Balance Sheet searches hide headings, all totals and full-report success summaries', () => {
   for (const title of ['Income Statement', 'Balance Sheet']) {
     const report = { title, columns: [{key:'a',label:'2026',kind:'amount'}], lines, checks: [{ok:true,label:'Gross margin',detail:'All accounts'}] };
-    const markup = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: display({query:'Returns',collapsed:'all'}) }));
+    const markup = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: display({query:'Returns',collapsed:view.collapsibleIds(lines)}) }));
     assert.match(markup, /data-account="004.006"/);
     assert.doesNotMatch(markup, /row-section|row-subtotal|row-total|row-grandTotal|Gross margin|Totals include all accounts/);
     assert.match(markup, /1 matching account\. Only matching account rows are shown and exported/);
     const empty = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: display({query:'Revenue'}) }));
-    assert.match(empty, /No accounts match the display filters\./);
+    assert.match(empty, /No accounts match your search\./);
     assert.doesNotMatch(empty, /Financial totals remain|data-account=|row-grandTotal/);
     const restored = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: display() }));
     assert.match(restored, /row-section/);
@@ -111,7 +111,7 @@ test('Summary leaves all groups visible without disclosure controls or inherited
     line('t-personnel', 'account', 1, {a: 25}),
     line('Total operating expenses', 'subtotal', 0, {a: 25}),
   ] };
-  const summaryDisplay = display({ summary: true, collapsed: 'all' });
+  const summaryDisplay = display({ summary: true, collapsed: view.collapsibleIds(lines) });
   const markup = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: summaryDisplay }));
   assert.doesNotMatch(markup, /row-toggle|row-caret/);
   assert.match(markup, /row-summary-group/);
@@ -157,14 +157,15 @@ test('Signed/zero composition avoids misleading doughnuts', () => {
 });
 
 test('Sidebar renders signed funding and shares over 100% without clipping them into charts', () => {
-  const data={kind:'balance',asOf:'Nov 3, 2026',headline:{label:'Total assets',value:26084},composition:{title:'Funding mix',items:[{label:'Liabilities',value:26214.61},{label:'Equity',value:-130.61}]},secondary:{label:'Cash',value:30000,share:30000/26084},movement:{comparisonLabel:'Compared with Sep 30, 2026',metrics:[{label:'Assets',value:26084,previous:0}],trendTitle:'Total assets',trend:[{label:'Nov 3, 2026',value:26084}]}};
+  const data={kind:'balance',asOf:'Nov 3, 2026',headline:{label:'Total assets',value:26084},breakdown:[{label:'Working capital',value:100}],composition:{title:'Funding mix',items:[{label:'Liabilities',value:26214.61},{label:'Equity',value:-130.61}]},secondary:{label:'Cash',value:30000,share:30000/26084},movement:{comparisonLabel:'Compared with Sep 30, 2026',metrics:[{label:'Assets',value:26084,previous:0}],trendTitle:'Total assets',trend:[{label:'Nov 3, 2026',value:26084}]}};
   const html=renderToStaticMarkup(React.createElement(analytics.ReportAnalytics,{analytics:data}));
   assert.match(html,/Signed balances are shown below/);
   assert.match(html,/\(\$130\.61\)/);
   assert.match(html,/115\.0%/);
   assert.ok(!html.includes('class="analytics-donut"'));
   assert.ok(!html.includes('class="analytics-share-track"'));
-  assert.match(html,/One period in this view/);
+  assert.match(html,/Working capital/);
+  assert.doesNotMatch(html,/analytics-chart/);
   assert.match(html,/role="tablist"/);
   assert.match(html,/aria-selected="true"/);
   assert.match(html,/N\/A/);
@@ -200,17 +201,13 @@ test('Statement shells keep header, exports and all controls visible before data
     assert.match(markup, /aria-label="View"/);
     assert.match(markup, /aria-label="Display"/);
     assert.match(markup, />Search accounts<\/label>/);
-    assert.match(markup, /Show zero accounts/);
-    assert.doesNotMatch(markup, />Options<\/span>|>More</);
-    assert.match(markup, /<summary class="btn btn-quiet">Filters/);
-    assert.match(markup, /Expand all/);
-    assert.match(markup, /Collapse all/);
-    assert.match(markup, /class="btn btn-quiet control-reset"[^>]*>Reset filters<\/button>/);
+    assert.doesNotMatch(markup, /Show zero accounts|report-filter-menu|Expand all|Collapse all/);
+    assert.match(markup, /class="btn btn-quiet control-reset"[^>]*>Reset<\/button>/);
     const dateLabel = title === 'Income Statement' ? '>Period<' : '>As of<';
     assert.ok(markup.indexOf(dateLabel) >= 0 && markup.indexOf(dateLabel) < markup.indexOf('aria-label="View"'));
     assert.ok(markup.indexOf('aria-label="View"') < markup.indexOf('aria-label="Display"'));
     assert.ok(markup.indexOf('>Search accounts<') < markup.indexOf(dateLabel));
-    assert.ok(markup.indexOf('report-filter-menu') < markup.indexOf('control-reset'));
+    assert.ok(markup.indexOf('aria-label="Display"') < markup.indexOf('control-reset'));
     assert.match(markup, /disabled=""[^>]*>.*Export Excel/);
     assert.match(markup, /Loading report data/);
     assert.doesNotMatch(markup, /statement-toolbar|\$0\.00/);
@@ -225,10 +222,10 @@ test('Statement column headings keep each period and year together in one header
 
 test('Display rows and exported rows use the same account filters and collapse state', () => {
   const report = { lines };
-  assert.deepEqual(view.reportRows(report, display({ query: '004.006', collapsed:'all' })).map(line => line.id), ['Returns']);
+  assert.deepEqual(view.reportRows(report, display({ query: '004.006', collapsed:view.collapsibleIds(lines) })).map(line => line.id), ['Returns']);
   assert.deepEqual(view.reportRows(report, display({ query: 'Salary', collapsed:new Set(['Operating expenses','Personnel']) })).map(line => line.id), ['Salary']);
   assert.deepEqual(view.reportRows(report, display()), lines);
-  const collapsed = view.reportRows(report, display({ collapsed: 'all' }));
+  const collapsed = view.reportRows(report, display({ collapsed: view.collapsibleIds(lines) }));
   assert.deepEqual(collapsed.map(line => line.id), ['Revenue', 'Revenue total', 'Operating expenses', 'Net income']);
   assert.equal(collapsed.at(-1).values.a, -37.34);
 });
@@ -296,7 +293,11 @@ test('Account sidebar preserves whole-period context, fixed columns and full fil
     assert.doesNotMatch(markup, /Full selected period/);
     assert.match(markup, /\$100\.00/);
     if (mode === 'balance') assert.match(markup, /\$102\.00/, 'book closing balance is not reduced to the loaded page');
-    assert.match(markup, /Entry #<\/th><th[^>]*>Source record name<\/th><th[^>]*>Debit<\/th><th[^>]*>Credit<\/th><th[^>]*>Client<\/th><th[^>]*>Vendor<\/th>/);
+    assert.equal((markup.match(/class="metric-info"/g) || []).length, 4);
+    assert.equal((markup.match(/role="tooltip"/g) || []).length, 4);
+    assert.doesNotMatch(markup, /Clear filters/);
+    assert.equal((markup.match(/class="column-grip"/g) || []).length, 9);
+    assert.match(markup.replace(/<span class="column-grip"[^>]*><\/span>/g, ''), /Entry #<\/th><th[^>]*>Source record name<\/th><th[^>]*>Debit<\/th><th[^>]*>Credit<\/th><th[^>]*>Client<\/th><th[^>]*>Vendor<\/th>/);
     assert.match(markup, /<colgroup>.*drill-col-entry.*drill-col-source.*drill-col-standard.*drill-col-party.*drill-col-standard.*drill-col-audit.*<\/colgroup>/);
     const row = /<tbody>(.*?)<\/tbody>/.exec(markup)[1];
     assert.equal((row.match(/<td(?:\s|>)/g) || []).length, 9, 'missing party/reference values retain their fixed columns');
@@ -326,7 +327,7 @@ test('Account sidebar preserves whole-period context, fixed columns and full fil
     else assert.match(selectedMarkup, /Posted lines/);
     assert.match(selectedMarkup, /\$100\.00/, 'whole-period context stays independent of sidebar filters');
     if (mode === 'balance') assert.match(selectedMarkup, /\$102\.00/);
-    const header = React.Children.toArray(selected.props.children).find(child => child.type === 'header');
+    const header = React.Children.toArray(selected.props.children).find(child => child.type?.name === 'DrawerHeader');
     const originalWindow = global.window;
     global.window = { location: { origin: 'https://finance.example.test' } };
     try { await React.Children.toArray(header.props.children).find(child => child.type?.name === 'DrawerExportButton').props.onClick(); }
@@ -338,12 +339,14 @@ test('Account sidebar preserves whole-period context, fixed columns and full fil
     assert(exportArgs[3].every(row => row[9].startsWith('https://finance.example.test/general-ledger?')));
     filters = { ...emptySidebarFilters, query: 'No matching record' };
     Object.assign(list, { records: [], total: 0, next: null, summary: { debit: 0, credit: 0 } });
-    assert.match(renderToStaticMarkup(render()), /No records match these filters/);
+    const emptyMarkup = renderToStaticMarkup(render());
+    assert.match(emptyMarkup, /No matching entries/);
+    assert.doesNotMatch(emptyMarkup, /0 matching records/);
   }
   const css = fs.readFileSync(path.join(__dirname, 'account-drawer.css'), 'utf8');
   const shared = fs.readFileSync(path.join(__dirname, 'sidebar-records.css'), 'utf8');
   assert.match(css, /\.drill-activity-scroll\s*\{[^}]*overflow:\s*hidden auto/);
-  assert.match(css, /\.drill-lines\s*\{[^}]*overflow-x:\s*auto/);
+  assert.doesNotMatch(css, /\.drill-lines\s*\{[^}]*overflow-x:\s*auto/);
   assert.match(shared, /\.sidebar-record-filter-root\s*\{[^}]*position:\s*sticky/);
   assert.match(shared, /top:\s*var\(--sidebar-filter-height,\s*0px\)/);
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { slidingSelection } from "./slidingSelection";
+import { SidebarScrollThumb } from "./SidebarScrollThumb";
 import { useId, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import type { ReportAnalytics as AnalyticsData } from "@/lib/reports/analytics";
@@ -9,7 +11,7 @@ import { ReportIcon } from "./ReportIcons";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
 import "./report-analytics.css";
 
-const COLORS = ["#f4f7fa", "#a9bdcf", "#718fa8", "#d2dde6", "#54748e"];
+const COLORS = ["#f1f7fb", "#9bbfdc", "#c5dced", "#79a6c9", "#5787ad"];
 
 export function changeFromPrevious(value: number, previous: number) {
   const difference = (Math.round(value * 100) - Math.round(previous * 100)) / 100;
@@ -29,8 +31,11 @@ function Composition({ data }: { data: AnalyticsData["composition"] }) {
   const circumference = 2 * Math.PI * 49;
   return (
     <section className="analytics-module analytics-composition" aria-label={data.title}>
-      <h3>{data.title}</h3>
-      {!chartable && <p className="sr-only">{data.items.some(item => item.value < 0) ? "Signed balances are shown below." : "No balance in this view."}</p>}
+      <div className="analytics-module-header">
+        <h3>{data.title}</h3>
+        <strong>{formatReportAmount(total)}</strong>
+      </div>
+      {!chartable && data.items.some(item => item.value < 0) && <p className="sr-only">Signed balances are shown below.</p>}
       <div className={`analytics-composition-layout${chartable ? " has-chart" : ""}`}>
       {chartable && (
         <svg className="analytics-donut" width="84" height="84" viewBox="0 0 142 142" role="img" aria-label={`${data.title}: ${data.items.map(item => `${item.label} ${formatReportAmount(item.value)}`).join(", ")}`}>
@@ -42,7 +47,6 @@ function Composition({ data }: { data: AnalyticsData["composition"] }) {
           })}
         </svg>
       )}
-      {!chartable && <div className="analytics-empty-plot" aria-hidden="true">{data.items.some(item => item.value < 0) ? "Signed balances" : "No balance"}</div>}
       <ul className="analytics-legend">
         {data.items.map((item, index) => (
           <li key={item.label}>
@@ -57,24 +61,22 @@ function Composition({ data }: { data: AnalyticsData["composition"] }) {
 }
 
 function Trend({ title, points }: { title: string; points: AnalyticsData["movement"]["trend"] }) {
-  if (!points.length) return <section className="analytics-module analytics-trend"><div className="analytics-module-header"><h3>{title}</h3></div><div className="analytics-empty-trend">No periods in this view.</div><p className="analytics-note" /></section>;
   const values = points.map(point => point.value);
   const low = Math.min(...values), high = Math.max(...values);
   const span = high - low || Math.max(Math.abs(high) * 0.1, 1);
   const min = low - span * 0.15, max = high + span * 0.15;
-  const coords = points.map((point, index) => ({ x: points.length === 1 ? 150 : 16 + index * 268 / (points.length - 1), y: 18 + (max - point.value) / (max - min) * 64 }));
+  const coords = points.map((point, index) => ({ x: 16 + index * 268 / (points.length - 1), y: 18 + (max - point.value) / (max - min) * 64 }));
   return (
     <section className="analytics-module analytics-trend">
-      <div className="analytics-module-header"><h3>{title}</h3><p className="analytics-trend-value">{formatReportAmount(points[points.length - 1].value)}</p></div>
+      <div className="analytics-module-header"><h3>{title}</h3><p className="analytics-trend-value"><small>{points[points.length - 1].label} </small>{formatReportAmount(points[points.length - 1].value)}</p></div>
       <svg className="analytics-chart" width="300" height="120" viewBox="0 0 300 120" role="img" aria-label={`${title}: ${points.map(point => `${point.label}: ${formatReportAmount(point.value)}`).join("; ")}`}>
         <title>{title}</title>
         {[24, 56, 88].map(y => <line key={y} x1="12" x2="288" y1={y} y2={y} className="analytics-gridline" />)}
-        {coords.length > 1 && <polyline points={coords.map(point => `${point.x},${point.y}`).join(" ")} fill="none" className="analytics-trend-line" />}
+        <polyline points={coords.map(point => `${point.x},${point.y}`).join(" ")} fill="none" className="analytics-trend-line" />
         {coords.map((point, index) => <circle key={points[index].label} cx={point.x} cy={point.y} r="2.5" className="analytics-trend-dot"><title>{`${points[index].label}: ${formatReportAmount(points[index].value)}`}</title></circle>)}
         <text x="12" y="112" className="analytics-axis">{points[0].label}</text>
-        {points.length > 1 && <text x="288" y="112" textAnchor="end" className="analytics-axis">{points[points.length - 1].label}</text>}
+        <text x="288" y="112" textAnchor="end" className="analytics-axis">{points[points.length - 1].label}</text>
       </svg>
-      <p className="analytics-note">{points.length === 1 ? "One period in this view." : ""}</p>
     </section>
   );
 }
@@ -105,18 +107,27 @@ export function ReportAnalytics({ analytics }: { analytics: AnalyticsData }) {
         <ReportIcon name="chevronRight" />
       </button>
       <div className="analytics-content" id={`${id}-content`} hidden={collapsed}>
-        <div className="analytics-tabs" role="tablist" aria-label="Report analytics views">
+        <div ref={slidingSelection} className="analytics-tabs" role="tablist" aria-label="Report analytics views">
           {tabNames.map((name, index) => <button key={name} ref={element => { tabs.current[index] = element; }} type="button" role="tab" id={`${id}-${name}-tab`} aria-selected={tab === name} aria-controls={`${id}-${name}-panel`} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)} onKeyDown={event => selectWithKeyboard(event, index)}>{name === "position" ? "Position" : "Movement"}</button>)}
         </div>
         <section className="analytics-panel" id={`${id}-position-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-position-tab`} hidden={tab !== "position"}>
           <div className="analytics-heading"><h2>{positionTitle}</h2><p>{analytics.asOf}</p></div>
           <section className="analytics-headline"><span>{analytics.headline.label}</span><strong className="analytics-value">{formatReportAmount(analytics.headline.value)}</strong></section>
+          <div className="analytics-breakdown">
+            {analytics.breakdown.map(item => <div key={item.label} className="analytics-secondary-amount">
+              <span>{item.label}</span><strong>{formatReportAmount(item.value)}</strong>
+            </div>)}
+          </div>
           <Composition data={analytics.composition} />
           <section className="analytics-module analytics-secondary">
-            <div className="analytics-module-header"><h3>{analytics.kind === "balance" ? "Cash share" : "Net margin"}</h3><p className="analytics-share-value">{percent(analytics.secondary.share)}<span>{analytics.kind === "balance" ? "of assets" : "of revenue"}</span></p></div>
-            <div className="analytics-secondary-amount"><span>{analytics.secondary.label}</span><strong>{formatReportAmount(analytics.secondary.value)}</strong></div>
-            {analytics.secondary.share != null && analytics.secondary.share >= 0 && analytics.secondary.share <= 1 && <div className="analytics-share-track" aria-hidden="true"><span style={{ width: `${analytics.secondary.share * 100}%` }} /></div>}
-            {analytics.secondary.share == null && <p className="analytics-note">{analytics.kind === "balance" ? "No asset balance to calculate a share." : "No revenue to calculate a margin."}</p>}
+            <div className="analytics-module-header">
+              <h3>{analytics.secondary.label}</h3>
+              <strong className="analytics-value">{formatReportAmount(analytics.secondary.value)}</strong>
+            </div>
+            {analytics.secondary.share != null && <div className="analytics-secondary-amount">
+              <span>{analytics.kind === "balance" ? "Cash as % of assets" : "Net margin"}</span>
+              <strong>{percent(analytics.secondary.share)}</strong>
+            </div>}
           </section>
         </section>
         <section className="analytics-panel" id={`${id}-movement-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-movement-tab`} hidden={tab !== "movement"}>
@@ -127,9 +138,10 @@ export function ReportAnalytics({ analytics }: { analytics: AnalyticsData }) {
               return <section className="analytics-movement" key={metric.label}><div className="analytics-movement-top"><span>{metric.label}</span><strong>{formatReportAmount(metric.value)}</strong></div><div className="analytics-movement-bottom"><small className="analytics-previous">Previous: {formatReportAmount(metric.previous)}</small><div className="analytics-change"><ReportIcon name={change.difference > 0 ? "arrowUp" : change.difference < 0 ? "arrowDown" : "minus"} /><span>{change.difference > 0 ? "+" : ""}{formatReportAmount(change.difference)} <small title={metric.previous < 0 ? "Change divided by the absolute previous balance." : undefined}>({change.percent != null && change.percent > 0 ? "+" : ""}{percent(change.percent)})</small></span></div></div></section>;
             })}
           </div>
-          <Trend title={analytics.movement.trendTitle} points={analytics.movement.trend} />
+          {analytics.movement.trend?.length > 1 && <Trend title={analytics.movement.trendTitle} points={analytics.movement.trend} />}
         </section>
       </div>
+      <SidebarScrollThumb />
     </aside>
   );
 }

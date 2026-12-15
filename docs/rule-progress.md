@@ -3,7 +3,7 @@
 The [Supabase progress workspace](../supabase/progress/README.md) tracks the storage contract and
 provides a database verification check.
 
-The Progress page shows the retained rule catalog, source-record owners, account labels,
+The retired Progress page showed the retained rule catalog, source-record owners, account labels,
 implementation/enabled status, and actual journal and sync-attempt counts. Existing `rule_code`
 values are permanent posting identities. A rule can move to another sheet/family without changing
 its code, source owner, category function, posted journals or reversals.
@@ -69,7 +69,7 @@ The table and drawer lay out account pills horizontally and wrap onto another li
 Only an individual pill longer than its column truncates. The drawer's labeled Posting switch sits in the overview body, and every journal card
 has distinct Ledger and Airtable links.
 
-The Enabled switch is available to administrators only. `PATCH /api/progress` accepts exactly
+The former Enabled switch was available to administrators only. `PATCH /api/progress` accepts exactly
 `{ruleCode, enabled}` from the same-origin signed-in UI and updates only the retained rule's enabled
 flag using the existing admin RLS policy. Automatic update timestamps still apply. It uses no
 service key, new grant or schema change. Switching a rule does not change its existing journals
@@ -77,7 +77,7 @@ or reversals; it controls its eligibility for subsequent worker processing.
 
 ## Checks
 
-- `node --test lib/progress/query.test.mjs components/progress-workspace.test.cjs`
+- `node --test lib/progress/query.test.mjs lib/progress/mutation.test.cjs`
 - `node --test lib/periods/ranges.test.cjs components/report-application.test.cjs middleware.test.cjs`
 - `sh supabase/tests/check-payment-posting.sh` includes real disposable posting/reversal, RLS,
   Chicago date boundaries, telemetry deduplication/rollback and grouped-catalog preservation.

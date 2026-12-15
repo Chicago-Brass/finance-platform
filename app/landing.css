@@ -1,5 +1,5 @@
 .landing {
-  --landing-navy: #102940;
+  --landing-navy: var(--navy);
   position: relative; isolation: isolate; min-height: 100svh;
   overflow: clip; background: #fff; color: var(--landing-navy);
   font-family: var(--font-landing-sans), Arial, sans-serif;
@@ -15,7 +15,7 @@
 .landing-brand > p { margin: 22px 0 0; font-size: 16px; line-height: 24px; }
 .landing-card {
   align-self: center; width: 100%; margin: 0 0 4vh; padding: 32px 36px;
-  background: #fff; border: 1px solid #d4dbe3; border-radius: 16px;
+  background: #ffffffed; backdrop-filter: blur(15px); border: 1px solid var(--rule); border-radius: 16px;
   box-shadow: 0 14px 40px #0a23451a;
 }
 .landing-card-heading { margin-bottom: 28px; }
@@ -37,7 +37,7 @@
 .landing-password-toggle:hover { color: var(--landing-navy); background: #f1f4f7; }
 .landing-password-toggle svg { width: 18px; height: 18px; }
 .landing-submit, .landing-microsoft { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 46px; padding: 10px 16px; border: 1px solid var(--landing-navy); border-radius: 8px; font: 600 14px/20px var(--font-landing-sans), Arial, sans-serif; cursor: pointer; }
-.landing-submit { margin-top: 5px; background: var(--landing-navy); color: #fff; box-shadow: 0 2px 4px #1029400d; }
+.landing-submit { margin-top: 5px; background: var(--glass-blue); backdrop-filter: var(--ocean-filter); color: #fff; box-shadow: var(--glass-edge), var(--elevation); }
 .landing-submit > svg { width: 20px; height: 20px; }
 .landing-submit:hover { background: #1c3e60; }
 .landing-microsoft { background: white; color: var(--landing-navy); border-color: #c7d1de; }

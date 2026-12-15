@@ -74,7 +74,7 @@ test('Financial navigation updates history immediately without an RSC route requ
 function dataPanel() {
   const module={exports:{}};
   const code=ts.transpileModule(fs.readFileSync(path.join(__dirname,'ReportDataPanel.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  new Function('require','module','exports',code)(name=>name==='./ReportNavigation'?navigation(false):require(name),module,module.exports);
+  new Function('require','module','exports',code)(name=>name==='./ReportNavigation'?navigation(false):name==='./Button'?{Button:'button'}:require(name),module,module.exports);
   return module.exports.ReportDataPanel;
 }
 

@@ -23,7 +23,7 @@ export function initialReportReads(path: string, maintenance: boolean): InitialR
   } else if (page.pathname === "/periods") {
     const { month, range } = initialPeriod(params, todayChicago());
     const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : params.has("review") ? "pending" : "posted";
-    urls = [periodDataRequest({ from: month, to: monthEnd(month) }, range, tab, 1, "pending")];
+    urls = [periodDataRequest({ from: month, to: monthEnd(month) }, range, tab, 1)];
     const requestId = params.get("review");
     if (requestId && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId))
       urls.push(`/api/periods?${new URLSearchParams({ month, requestId })}`);

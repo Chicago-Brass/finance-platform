@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/Button";
+
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -30,7 +32,7 @@ export function ChangePasswordForm() {
       <input id="pw" type="password" autoComplete="new-password" required value={pw} onChange={(e) => setPw(e.target.value)} />
       <label htmlFor="pw2">Confirm new password</label>
       <input id="pw2" type="password" autoComplete="new-password" required value={pw2} onChange={(e) => setPw2(e.target.value)} />
-      <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Change password"}</button>
+      <Button variant="primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Change password"}</Button>
       {msg && <p className={`notice ${msg.ok ? "notice-ok" : "notice-warn"}`}>{msg.text}</p>}
     </form>
   );

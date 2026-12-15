@@ -30,3 +30,18 @@ export function DismissibleMenu({ onKeyDown, ...props }: ComponentPropsWithoutRe
     event.currentTarget.querySelector("summary")?.focus();
   }} />;
 }
+
+export function FilterMenu({ title, count, className = "", children }: {
+  title: string;
+  count: number;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return <DismissibleMenu className={`report-filter-menu${className ? " " + className : ""}`}>
+    <summary className="btn btn-quiet">Filters{count > 0 && <span className="report-filter-count">{count}</span>}</summary>
+    <div className="report-filter-popover">
+      <h2>{title}</h2>
+      {children}
+    </div>
+  </DismissibleMenu>;
+}

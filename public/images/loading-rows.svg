@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 108" preserveAspectRatio="none" fill="#e4edf4">
+  <path stroke="#eff4f8" d="M0 35h800M0 71h800M0 107h800"/>
+  <rect x="14" y="13" width="132" height="10" rx="5"/>
+  <rect x="28" y="49" width="170" height="10" rx="5"/>
+  <rect x="28" y="85" width="106" height="10" rx="5"/>
+  <g id="amounts">
+    <rect x="286" y="13" width="64" height="10" rx="5"/>
+    <rect x="300" y="49" width="50" height="10" rx="5"/>
+    <rect x="278" y="85" width="72" height="10" rx="5"/>
+  </g>
+  <use href="#amounts" x="109"/><use href="#amounts" x="218"/><use href="#amounts" x="327"/><use href="#amounts" x="436"/>
+</svg>

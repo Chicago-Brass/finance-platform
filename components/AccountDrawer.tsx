@@ -1,5 +1,7 @@
 "use client";
 
+import { ColumnHeader } from "./DataTable";
+import { Button } from "./Button";
 import { SidebarTable } from "./SidebarTable";
 import { memo, useId, useRef, useState } from "react";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
@@ -14,7 +16,7 @@ import { useReportQuery } from "./ReportData";
 import { SidebarRecordFilters, SidebarRecordsFooter } from "./SidebarRecords";
 import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
 import { journalLedgerHref, journalLedgerUrl, safeAuditLink } from "./ledger-table-utils";
-import { DetailDrawer, DrawerExportButton } from "./DetailDrawer";
+import { DrawerHeader, DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 
 export type DrillTarget = { code: string; label: string; context?: string; lineId?: string };
 const lineId = (line: AccountActivityLine) => line.id;
@@ -22,6 +24,24 @@ const money = (amountCents: number) => formatReportAmount(amountCents / 100);
 const percent = (value: number | null) => value == null ? "N/A" : `${value > 0 ? "+" : ""}${(value * 100).toFixed(1)}%`;
 function Icon({ path }: { path: string }) {
   return <svg className="drill-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>;
+}
+
+function AccountMetric({ label, value, help, result = false }: { label: string; value: string; help: string; result?: boolean }) {
+  const tip = useId();
+  const [open, setOpen] = useState(false);
+  return <div className={`drill-tile${result ? " is-result" : ""}`}>
+    <button type="button" className="metric-info" aria-describedby={tip}
+      onPointerEnter={event => { if (event.pointerType !== "touch") setOpen(true); }}
+      onPointerLeave={() => setOpen(false)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+      onClick={() => setOpen(true)}
+      onKeyDown={event => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
+      {label}<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" stroke="currentColor" fill="none">
+        <circle cx="8" cy="8" r="6.5"/><path d="M8 7v5M8 4v1.5" strokeWidth="1.6"/>
+      </svg>
+    </button>
+    <strong>{value}</strong>
+    <span id={tip} role="tooltip" hidden={!open}>{help}</span>
+  </div>;
 }
 
 /** Full account context stays independent of the filtered, infinitely loaded record list. */
@@ -43,6 +63,8 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
   const net = data ? naturalNet(data.debit, data.credit, data.account.normalBalance) : 0;
   const previous = data?.previous?.net;
   const change = previous == null || previous === 0 ? null : (net - previous) / Math.abs(previous);
+  const dates = `${formatDate(from)} to ${formatDate(to)}`;
+  const direction = data?.account.normalBalance === "credit" ? "credits minus debits" : "debits minus credits";
   const index = accounts.findIndex(account => account.code === target.code);
   const previousAccount = index > 0 ? accounts[index - 1] : null;
   const nextAccount = index >= 0 && index < accounts.length - 1 ? accounts[index + 1] : null;
@@ -73,32 +95,37 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
   };
 
   return <DetailDrawer titleId={`${id}-title`} className="account-drawer" resize="account" onClose={onClose}>
-    <header className="drill-header">
-      <div className="drill-heading">{target.context && <p className="drill-eyebrow">{target.context}</p>}<h2 id={`${id}-title`} title={title}>{title}</h2></div>
+    <DrawerHeader titleId={`${id}-title`} title={title} closeLabel="Close account details" onClose={onClose}
+      eyebrow={target.context && <p className="drill-eyebrow">{target.context}</p>}>
       <DrawerExportButton disabled={list.pending || list.error || exportState === "loading"} exporting={exportState === "loading"} onClick={exportView} />
       {accounts.length > 1 && <>
         <button type="button" className="drill-icon-button" aria-label={previousAccount ? `Previous account: ${previousAccount.label}` : "No previous account"} disabled={!previousAccount} onClick={() => previousAccount && onSelect(previousAccount)}><Icon path="M18 15l-6-6-6 6" /></button>
         <button type="button" className="drill-icon-button" aria-label={nextAccount ? `Next account: ${nextAccount.label}` : "No next account"} disabled={!nextAccount} onClick={() => nextAccount && onSelect(nextAccount)}><Icon path="M6 9l6 6 6-6" /></button>
       </>}
-      <button data-drawer-close type="button" className="drill-icon-button drill-close" aria-label="Close account details" onClick={onClose}><Icon path="M6 6l12 12M18 6L6 18" /></button>
-    </header>
+    </DrawerHeader>
     {exportState === "error" && <p className="drill-export-error" role="alert">The export could not be downloaded. Try exporting again.</p>}
     <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Account activity">
       <section className="drill-analytics" aria-label="Full account period summary" aria-busy={context.pending}>
-        {context.error ? <div className="drill-state" role="alert">Account totals could not be loaded. <button className="btn btn-quiet" onClick={context.retry}>Try again</button></div>
-          : !data ? <div className="drill-summary-loading" role="status">Loading account totals...</div> : <>
+        {context.error ? <div className="drill-state" role="alert">Account totals could not be loaded. <Button onClick={context.retry}>Try again</Button></div>
+          : !data ? <div className="loading-inline" role="status">Loading account totals...</div> : <>
             <div className="drill-tiles">{mode === "balance" ? <>
-              <div className="drill-tile"><span>Opening · {formatDate(dayBefore(from))}</span><strong>{money(data.opening ?? 0)}</strong></div>
-              <div className="drill-tile"><span>Debits</span><strong>{money(data.debit)}</strong>{counts && <small>{counts.debit.toLocaleString("en-US")} lines</small>}</div>
-              <div className="drill-tile"><span>Credits</span><strong>{money(data.credit)}</strong>{counts && <small>{counts.credit.toLocaleString("en-US")} lines</small>}</div>
-              <div className="drill-tile is-result"><span>Current balance</span><strong>{money((data.opening ?? 0) + net)}</strong><small>As of {formatDate(to)}</small></div>
+              <AccountMetric label="Opening balance" value={data.opening == null ? "N/A" : money(data.opening)}
+                help={`Account balance at the close of ${formatDate(dayBefore(from))}, before this period's activity.`} />
+              <AccountMetric label="Debits" value={money(data.debit)}
+                help={`Total debits from ${dates}, including signed corrections.${counts ? ` ${counts.debit.toLocaleString("en-US")} debit lines before filtering.` : ""}`} />
+              <AccountMetric label="Credits" value={money(data.credit)}
+                help={`Total credits from ${dates}, including signed corrections.${counts ? ` ${counts.credit.toLocaleString("en-US")} credit lines before filtering.` : ""}`} />
+              <AccountMetric label="Current balance" result value={data.opening == null ? "N/A" : money(data.opening + net)}
+                help={`Balance as of ${formatDate(to)}. Opening balance plus ${direction} for the full period.`} />
             </> : <>
-              <div className="drill-tile"><span>Net activity</span><strong>{money(net)}</strong><small>{data.account.normalBalance === "credit" ? "Credit" : "Debit"}-normal account</small></div>
-              <div className="drill-tile"><span>vs same dates {data.previous?.from.slice(0, 4)}</span><strong>{percent(change)}</strong><small>Prior {money(previous ?? 0)}</small></div>
-              <div className="drill-tile"><span>Posted lines</span><strong>{counts?.total.toLocaleString("en-US") ?? (list.pending ? "…" : "N/A")}</strong>
-                {counts && <small>{counts.debit.toLocaleString("en-US")} debits / {counts.credit.toLocaleString("en-US")} credits</small>}
-              </div>
-              <div className="drill-tile"><span>Avg per month</span><strong>{money(Math.round(net / months))}</strong><small>{months} {months === 1 ? "month" : "months"}</small></div>
+              <AccountMetric label="Net activity" value={money(net)}
+                help={`Net activity from ${dates}, calculated as ${direction} before sidebar filters.`} />
+              <AccountMetric label="Prior year" value={previous == null ? "N/A" : money(previous)}
+                help={data.previous ? `Net activity from ${formatDate(data.previous.from)} to ${formatDate(data.previous.to)}. ${change == null ? "Percentage change is undefined because prior activity was zero." : `Change this period: ${percent(change)} relative to the absolute prior amount.`}` : "No comparable prior-year data is available."} />
+              <AccountMetric label="Posted lines" value={counts?.total.toLocaleString("en-US") ?? (list.pending ? "…" : "N/A")}
+                help={`All posted lines for this account before sidebar filters.${counts ? ` ${counts.debit.toLocaleString("en-US")} debit lines and ${counts.credit.toLocaleString("en-US")} credit lines.` : ""}`} />
+              <AccountMetric label="Avg per month" value={money(Math.round(net / months))}
+                help={`Net activity of ${money(net)} divided by ${months} selected ${months === 1 ? "month" : "months"}, including months with no postings.`} />
             </>}</div>
           </>}
       </section>
@@ -108,26 +135,34 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
               <SidebarTable className="drill-table">
                 <colgroup>
                   <col className="drill-col-entry" /><col className="drill-col-source" />
-                  <col className="drill-col-standard" span={2} />
-                  <col className="drill-col-party" span={2} />
-                  <col className="drill-col-standard" span={2} />
+                  <col className="drill-col-standard" /><col className="drill-col-standard" />
+                  <col className="drill-col-party" /><col className="drill-col-party" />
+                  <col className="drill-col-standard" /><col className="drill-col-standard" />
                   <col className="drill-col-audit" />
                 </colgroup>
                 <thead><tr>
-                  <th scope="col">Entry #</th><th scope="col">Source record name</th><th scope="col" className="num">Debit</th><th scope="col" className="num">Credit</th>
-                  <th scope="col">Client</th>
-                  <th scope="col">Vendor</th>
-                  <th scope="col" title="Reference number" aria-label="Reference number">Ref. #</th>
-                  <th scope="col">Date</th><th scope="col" className="drill-audit" aria-label="Audit link">Audit</th>
+                  <ColumnHeader scope="col">Entry #</ColumnHeader><ColumnHeader scope="col">Source record name</ColumnHeader><ColumnHeader scope="col" className="num">Debit</ColumnHeader><ColumnHeader scope="col" className="num">Credit</ColumnHeader>
+                  <ColumnHeader scope="col">Client</ColumnHeader>
+                  <ColumnHeader scope="col">Vendor</ColumnHeader>
+                  <ColumnHeader scope="col" title="Reference number" aria-label="Reference number">Ref. #</ColumnHeader>
+                  <ColumnHeader scope="col">Date</ColumnHeader><ColumnHeader scope="col" className="drill-audit" aria-label="Audit link">Audit</ColumnHeader>
                 </tr></thead>
                 <tbody>
-                  {visible.length === 0 ? <tr><td colSpan={9} className="drill-empty">{filtered ? "No records match these filters." : "No posted records for this account in these dates."}</td></tr> : visible.map(line => <AccountActivityRow key={line.id} line={line} selected={line.id === target.lineId} />)}
+                  {visible.map(line => <AccountActivityRow key={line.id} line={line} selected={line.id === target.lineId} />)}
                 </tbody>
               </SidebarTable>
             </div>
 
       </>}
-      <SidebarRecordsFooter state={list} />
+      {!list.pending && !list.error && visible.length === 0 ? (
+        <div className="drill-empty" role="status">
+          <div>
+            <Icon path="M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM8 8h8M8 12h8M8 16h4" />
+            <strong>{filtered ? "No matching entries" : "No posted entries"}</strong>
+            <p>{filtered ? "Try changing or clearing the filters." : "This account has no activity for the selected period."}</p>
+          </div>
+        </div>
+      ) : <SidebarRecordsFooter state={list} />}
     </div>
   </DetailDrawer>;
 }
@@ -138,12 +173,12 @@ const AccountActivityRow = memo(function AccountActivityRow({ line, selected }: 
   const vendors = line.vendorNames?.join(", ");
   return <tr className={selected ? "is-target" : undefined}>
     <td><ReportLink className="drill-entry-link" href={journalLedgerHref(line.entry, line.date)} aria-label={`Open journal entry ${formatJournalNumber(line.entry, line.isReversal)}`}>{formatJournalNumber(line.entry, line.isReversal)}</ReportLink></td>
-    <td>{line.sourceRecordName && <span className="drill-copy" title={line.sourceRecordName}>{line.sourceRecordName}</span>}</td>
+    <td>{line.sourceRecordName && <span className="drill-copy">{line.sourceRecordName}</span>}</td>
     <td className="num">{line.debit ? money(line.debit) : <span className="drill-muted">-</span>}</td>
     <td className="num">{line.credit ? money(line.credit) : <span className="drill-muted">-</span>}</td>
-    <td>{clients && <span className="drill-copy" title={clients}>{clients}</span>}</td>
-    <td>{vendors && <span className="drill-copy" title={vendors}>{vendors}</span>}</td>
-    <td>{line.referenceNumber && <span className="drill-copy" title={line.referenceNumber}>{line.referenceNumber}</span>}</td>
+    <td>{clients && <span className="drill-copy">{clients}</span>}</td>
+    <td>{vendors && <span className="drill-copy">{vendors}</span>}</td>
+    <td>{line.referenceNumber && <span className="drill-copy">{line.referenceNumber}</span>}</td>
     <td><time dateTime={line.date}>{formatDate(line.date)}</time></td>
     <td className="drill-audit">
       {audit && <a className="drill-source" href={audit} target="_blank" rel="noopener noreferrer" aria-label={`Open the source record for entry ${line.entry}`}><Icon path="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></a>}

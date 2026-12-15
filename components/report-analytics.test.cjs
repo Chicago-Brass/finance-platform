@@ -15,6 +15,8 @@ function sidebar() {
     if (name.endsWith('.css')) return {};
     if (name === '@/lib/format') return { formatReportAmount: String };
     if (name === './ReportIcons') return { ReportIcon: () => null };
+    if (name === './slidingSelection') return { slidingSelection: () => {} };
+    if (name === './SidebarScrollThumb') return { SidebarScrollThumb: () => null };
     if (name === './SidebarResizeHandle') return { SidebarResizeHandle: () => null };
     if (name === './useDrawerUrl') return {
       useDrawerUrl: () => ({ params, update: values => {
@@ -40,7 +42,7 @@ function find(node, predicate) {
 
 for (const kind of ['income', 'balance']) test(`${kind} analytics collapse hides content and restores the selected tab`, () => {
   const render = sidebar();
-  const data = { kind, headline: {}, composition: {}, secondary: {}, movement: { metrics: [] } };
+  const data = { kind, headline: {}, breakdown: [], composition: {}, secondary: {}, movement: { metrics: [] } };
   let tree = render(data);
   const toggle = () => find(tree, node => node.props.className === 'analytics-toggle');
   assert.equal(toggle().props['aria-expanded'], true);
@@ -67,7 +69,7 @@ for (const kind of ['income', 'balance']) test(`${kind} analytics collapse hides
 
 for (const kind of ['income', 'balance']) test(`${kind} movement identifies its comparison and explains negative-baseline percentages`, () => {
   const render = sidebar();
-  const data = { kind, headline: {}, composition: {}, secondary: {}, movement: { comparisonLabel: 'Compared with Sep 30, 2026', metrics: [{ label: 'Net income', value: 25, previous: -100 }] } };
+  const data = { kind, headline: {}, breakdown: [], composition: {}, secondary: {}, movement: { comparisonLabel: 'Compared with Sep 30, 2026', metrics: [{ label: 'Net income', value: 25, previous: -100 }] } };
   const tree = render(data);
   const panel = find(tree, node => node.props.id === 'analytics-movement-panel');
   assert.equal(find(panel, node => node.type === 'h2').props.children, kind === 'balance' ? 'Movement since quarter-end' : 'Period movement');

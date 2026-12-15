@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./Button";
 import { DismissibleMenu } from "./DismissibleMenu";
 import { useState } from "react";
 import { ReportForm } from "./ReportNavigation";
@@ -37,7 +38,7 @@ function CustomPeriod({ options }: { options: IncomeStatementOptions }) {
         }}>{preset.label}</button>)}
     </div>
     {error && <p className="filter-help" role="alert">{error}</p>}
-    <button className="btn btn-primary" type="submit">Apply period</button>
+    <Button variant="primary" type="submit">Apply period</Button>
   </ReportForm>;
 }
 

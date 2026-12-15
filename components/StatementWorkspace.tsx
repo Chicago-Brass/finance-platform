@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./Button";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -20,7 +21,7 @@ import type { ReportDisplayState } from "./ReportView";
 import { useReportNavigate, ReportDataBoundary } from "./ReportNavigation";
 import { ReportDataPanel } from "./ReportDataPanel";
 import type { ReportQuery } from "./ReportData";
-import { ReportIcon } from "./ReportIcons";
+import { ReportPageHeader } from "./ReportPageHeader";
 import { ReportViewControls } from "./ReportViewControls";
 import { FilterBar } from "./FilterControls";
 import "./statement-controls.css";
@@ -43,10 +44,6 @@ function useStatementView<G extends string>(initialGrain: G, initialSummary: boo
   return { ...view, onGrain: (grain: G) => update({ grain }), onSummary: (summary: boolean) => update({ summary }) };
 }
 
-function DisabledExports() {
-  return <><button type="button" className="btn btn-quiet" disabled><ReportIcon name="excel" />Export Excel</button><button type="button" className="btn btn-quiet" disabled><ReportIcon name="pdf" />Export PDF</button></>;
-}
-
 function ResolvedExports<T>({ data, build, display }: { data: T; build: (data: T) => Report; display: ReportDisplayState }) {
   const report = useMemo(() => build(data), [data, build]);
   return <ReportExportButtons report={report} display={display} />;
@@ -54,7 +51,7 @@ function ResolvedExports<T>({ data, build, display }: { data: T; build: (data: T
 
 function ExportArea<T>({ data, build, display }: { data: ReportQuery<T>; build: (data: T) => Report; display: ReportDisplayState }) {
   return <div className="report-exports no-print" aria-label="Export report">
-    {data.pending || data.error || data.data === undefined ? <DisabledExports /> : <ReportDataBoundary resetKey={data.data} fallback={<DisabledExports />}><ResolvedExports data={data.data} build={build} display={display} /></ReportDataBoundary>}
+    {data.pending || data.error || data.data === undefined ? <ReportExportButtons /> : <ReportDataBoundary resetKey={data.data} fallback={<ReportExportButtons />}><ResolvedExports data={data.data} build={build} display={display} /></ReportDataBoundary>}
   </div>;
 }
 
@@ -63,15 +60,16 @@ function StatementShell({ title, period, branch, controls, exports, data, displa
 }) {
   const params = useSearchParams(), navigate = useReportNavigate();
   return <article className="report-page statement-page">
-    <header className="report-header">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="print-logo" src={LOGO_DATA_URI} width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Chicago Brass" />
-      <div className="report-heading"><h1 className="report-title">{title}</h1><p className="report-entity">Chicago Brass Inc. - {branchLabel(branch)} / Accrual basis / USD</p><p className="report-period">{period}</p></div>
-      {exports}
-    </header>
+    <ReportPageHeader title={title} period={period} actions={exports}
+      description={`Chicago Brass Inc. - ${branchLabel(branch)} / Accrual basis / USD`}
+      printLogo={
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="print-logo" src={LOGO_DATA_URI} width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Chicago Brass" />
+      }
+    />
     <FilterBar className="statement-control-bar no-print" label={`${title} controls`}>
       {controls}
-      <button type="button" className="btn btn-quiet control-reset" disabled={!branch && !display.query && !display.hideZero && display.collapsed !== "all" && display.collapsed.size === 0} onClick={() => { display.setQuery(""); display.setHideZero(false); display.setCollapsed(new Set()); if (branch) { const next = new URLSearchParams(params); next.delete("branch"); navigate(`?${next}`); } }}>Reset filters</button>
+      <Button className="control-reset" disabled={!branch && !display.query && display.collapsed.size === 0} onClick={() => { display.setQuery(""); if (branch) { const next = new URLSearchParams(params); next.delete("branch"); navigate(`?${next}`); } }}>Reset</Button>
     </FilterBar>
     <ReportDataPanel query={data} analytics>{children}</ReportDataPanel>
   </article>;

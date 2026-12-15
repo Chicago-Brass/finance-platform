@@ -1,5 +1,5 @@
 .sidebar-record-filter-root { position: sticky; top: 0; z-index: 4; background: var(--surface); }
-.sidebar-record-filters.filter-control-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); align-items: end; gap: 13px 8px; margin: 0; padding: 10px 20px 8px; border-width: 0 0 1px; border-radius: 0; background: var(--surface); }
+.sidebar-record-filters.filter-control-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); align-items: end; gap: 13px 8px; margin: 0; padding: 10px 20px 8px; border-bottom: 1px solid var(--rule); background: var(--surface); }
 .sidebar-record-filters .filter-search-field { min-width: 0; max-width: none; }
 .sidebar-record-filters .searchable-select { min-width: 0; }
 .sidebar-record-filters > .btn { min-height: 36px; white-space: nowrap; }

@@ -1,5 +1,9 @@
 "use client";
 
+import { slidingSelection } from "./slidingSelection";
+import { DataTable, ColumnHeader } from "./DataTable";
+import { ReportPageHeader } from "./ReportPageHeader";
+import { Button } from "./Button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { todayChicago } from "@/lib/dates";
@@ -15,7 +19,7 @@ import type { LedgerAccountOption, LedgerRow } from "@/lib/reports/ledger";
 import { LedgerLinesTable } from "./LedgerTable";
 import { ledgerEntryParam } from "./ledger-table-utils";
 import { useDrawerUrl } from "./useDrawerUrl";
-import { DetailDrawer } from "./DetailDrawer";
+import { DrawerHeader, DetailDrawer } from "./DetailDrawer";
 import type { JournalEntry } from "@/lib/reports/journal-entry";
 import { JournalDrawer, JournalEntryDrawer, JournalEntryDetails, JournalFields, JournalLines, JournalSourceAction } from "./JournalEntryDrawer";
 import type { ReviewSidebarRecord } from "@/lib/reports/sidebar-bounded-server";
@@ -157,8 +161,8 @@ function reviewAction(row: Review): Action {
 export function PeriodReviewActions({ status, writebackPending, canManage, onView, onAllow }: {
   status: string; writebackPending: boolean; canManage: boolean; onView: () => void; onAllow: () => void;
 }) {
-  return <div className="period-row-actions"><button type="button" className="btn btn-quiet" onClick={onView}>{status === "pending" && canManage ? "Review" : "View"}</button>
-    {canManage && canRetryReviewLinks(status, writebackPending) && <button type="button" className="btn btn-primary" onClick={onAllow}>Retry links</button>}
+  return <div className="period-row-actions"><Button onClick={onView}>{status === "pending" && canManage ? "Review" : "View"}</Button>
+    {canManage && canRetryReviewLinks(status, writebackPending) && <Button variant="primary" onClick={onAllow}>Retry links</Button>}
   </div>;
 }
 
@@ -188,9 +192,9 @@ export function ReviewPostingControls({ originalDate, today, busy, error, onAppr
       <textarea id="review-posting-reason" value={reason} onChange={event => setReason(event.target.value)} maxLength={2000} required disabled={busy} rows={2} />
     </FilterField>
     {error && <p className="period-error" role="alert">{error}</p>}
-    <button className="btn btn-primary" disabled={busy || !reason.trim() || (move && (!date || sameMonth))}>
+    <Button variant="primary" type="submit" disabled={busy || !reason.trim() || (move && (!date || sameMonth))}>
       {busy ? "Posting..." : move ? "Post on new date" : "Approve original date"}
-    </button>
+    </Button>
   </form>;
 }
 
@@ -203,11 +207,11 @@ function ReviewJournalPreview({ journals }: { journals: ReviewJournal[] }) {
   const query = useReportQuery<JournalEntry>(active ? `/api/reports/journal-entry?entry=${active}` : null);
   return <section className="period-review-entry" aria-label="Saved journal entries">
     {entries.length > 1 && <div className="period-review-journals" role="group" aria-label="Select a journal">
-      {entries.map(entry => <button key={entry.id} type="button" className="btn btn-quiet" aria-pressed={active === entry.entry_number}
-        onClick={() => setActive(entry.entry_number)}>{formatJournalNumber(entry.entry_number)}</button>)}
+      {entries.map(entry => <Button key={entry.id}  aria-pressed={active === entry.entry_number}
+        onClick={() => setActive(entry.entry_number)}>{formatJournalNumber(entry.entry_number)}</Button>)}
     </div>}
-    {active && (query.pending ? <p className="drill-state" role="status">Loading journal lines...</p> : query.error || !query.data
-      ? <p className="drill-state" role="alert">Journal entry could not be loaded. <button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></p>
+    {active && (query.pending ? <div className="loading-surface" role="status"><span>Loading journal lines...</span></div> : query.error || !query.data
+      ? <p className="drill-state" role="alert">Journal entry could not be loaded. <Button onClick={query.retry}>Try again</Button></p>
       : <JournalEntryDetails entry={query.data} />)}
     {journals.filter(journal => journal.status === "rejected").map(journal => <p className="drill-state" key={journal.id}>Entry {formatJournalNumber(journal.entry_number)} was rejected.</p>)}
   </section>;
@@ -233,12 +237,9 @@ export function PeriodManagement() {
   const [month, setMonth] = useState(initial.month),
     [periodTab, setPeriodTab] = useState<Exclude<PeriodTab, "amount-adjustments">>(params.has("review") ? "pending" : "posted"),
     [page, setPage] = useState(1),
-    [reviewFilter, setReviewFilter] = useState("pending"),
     [version, reload] = useState(0);
-  const [data, setData] = useState<Data | null>(null),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState("");
-  const [overview, setOverview] = useState<Pick<Data, "periods" | "canManage"> | null>(null);
+  const [error, setError] = useState("");
+  const [previous, setPrevious] = useState<(Pick<Data, "periods" | "canManage"> & { range: PeriodRange; revision: number }) | null>(null);
   const [reason, setReason] = useState(""),
     [defer, setDefer] = useState(false),
     [busy, setBusy] = useState(false),
@@ -253,6 +254,16 @@ export function PeriodManagement() {
   const actionType = params.get("periodAction"), actionMonth = periodMonthParam(params.get("actionMonth"));
   const requestId = requestParam(params.get("actionRequest"));
   const repairLinks = params.get("repairLinks") === "1";
+  const revision = useReportRevision();
+  const calendar = useMemo(() => periodGroups(range, grouping), [range, grouping]);
+  const selection = calendar.find(item => item.months.includes(month)) ?? calendar[0];
+  const records = useReportQuery<Data>(periodDataRequest(selection, range, tab, page));
+  const { data, pending: loading } = records;
+  // A tab or page change only invalidates the records, not the range overview.
+  const overview = data ?? (previous?.range === range && previous.revision === revision ? previous : null);
+  useEffect(() => {
+    if (data) setPrevious({ range, revision, periods: data.periods, canManage: data.canManage });
+  }, [data, range, revision]);
   const action: Action | null = overview?.canManage && actionMonth && (
     actionType === "open" || actionType === "close" || (requestId && (actionType === "approve" || actionType === "reject"))
   ) ? { action: actionType, month: actionMonth, requestId, repairLinks, label: repairLinks ? "Repair Airtable links"
@@ -268,27 +279,12 @@ export function PeriodManagement() {
   useEffect(() => { setReason(""); setDefer(false); }, [actionType, actionMonth, requestId, selected]);
   const refreshReports = useReportRefresh();
   const read = useReportRead();
-  const revision = useReportRevision();
   const selectedMonthButton = useRef<HTMLButtonElement>(null);
-  const groups = useMemo(() => periodGroups(range, grouping, overview?.periods), [range, grouping, overview?.periods]);
-  const group = groups.find(item => item.months.includes(month)) ?? groups[0];
+  const periods = overview?.periods;
+  const groups = useMemo(() => periods ? periodGroups(range, grouping, periods) : calendar,
+    [range, grouping, periods, calendar]);
+  const group = groups.find(item => item.key === selection.key) ?? selection;
   useEffect(() => { selectedMonthButton.current?.scrollIntoView({block:"nearest"}); }, [group.key]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    read<Data>(periodDataRequest(group, range, tab, page, reviewFilter))
-      .then((body) => {
-        if (!controller.signal.aborted) { setData(body); setOverview({periods: body.periods, canManage: body.canManage}); }
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [group.from, group.to, range.from, range.to, tab, page, reviewFilter, version, revision, read]);
   useEffect(() => {
     setDetails(null);
     setDetailError("");
@@ -311,13 +307,13 @@ export function PeriodManagement() {
       if (next.from === range.from && next.to === range.to) return;
       setRange(next);
       changeMonth(month >= next.from && month <= next.to ? month : next.to.slice(0, 7) + "-01");
-      setData(null); setLoading(true); setSelected(null); setNotice("");
+      setSelected(null); setNotice("");
       setError("");
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Choose a valid date range."); }
   };
   const changeGrouping = (value: string) => {
     if (value === grouping) return;
-    setGrouping(value as PeriodGrouping); setPage(1); setSelected(null); setData(null); setLoading(true);
+    setGrouping(value as PeriodGrouping); setPage(1); setSelected(null);
   };
   const changeTab = (value: PeriodTab) => {
     if (value === tab) return;
@@ -325,7 +321,7 @@ export function PeriodManagement() {
     if (value === "amount-adjustments" || tab === "amount-adjustments")
       update({ ...clearAction, entry: null, line: null, review: null, periodMonth: null, tab: value === "amount-adjustments" ? value : null }, true);
     else setSelected(null);
-    setPage(1); setData(null); setLoading(true);
+    setPage(1);
   };
   const begin = (value: Action) => {
     setReason("");
@@ -338,8 +334,6 @@ export function PeriodManagement() {
     setMonth(value);
     setPage(1);
     setSelected(null);
-    setData(null);
-    setLoading(true);
     setNotice("");
   };
   const submit = async (decision: Action, reviewReason: string) => {
@@ -380,55 +374,52 @@ export function PeriodManagement() {
       setBusy(false);
     }
   };
-  const last = group.to;
   return (
     <article className="report-page period-page">
-      <div className="report-heading">
-        <h1 className="report-title">Periods</h1>
-      </div>
-      <FilterBar label="Period controls">
-        <FilterField label="Date range" className="control-bar-period period-range-control">
-          <DismissibleMenu className="period-picker" key={`${range.from}:${range.to}`}>
-            <summary className="period-picker-trigger"><CalendarMark /><span>{formatDate(range.from)} - {formatDate(range.to)}</span><span aria-hidden="true">▾</span></summary>
-            <div className="period-picker-panel ledger-range-panel">
-              <div className="date-presets" aria-label="Quick accounting periods">
-                {periodPresets(today).map(preset => <button key={preset.label} type="button" className={`preset-link${range.from === preset.range.from && range.to === preset.range.to ? " is-active" : ""}`} onClick={event => { changeRange(preset.range); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{preset.label}</button>)}
-              </div>
-              <form aria-label="Custom accounting date range" onSubmit={event => {
-                event.preventDefault(); const fields = new FormData(event.currentTarget);
-                changeRange({from: String(fields.get("from")), to: String(fields.get("to"))});
-              }}>
-                <div className="ledger-date-fields">
-                  <FilterField label="Start date" htmlFor="period-from"><input id="period-from" type="date" name="from" defaultValue={range.from} min="1900-01-01" max="2199-12-31" required /></FilterField>
-                  <FilterField label="End date" htmlFor="period-to"><input id="period-to" type="date" name="to" defaultValue={range.to} min="1900-01-01" max="2199-12-31" required /></FilterField>
+      <ReportPageHeader title="Periods" actions={
+        <FilterBar label="Period controls">
+          <FilterField label="Date range" className="control-bar-period period-range-control">
+            <DismissibleMenu className="period-picker" key={`${range.from}:${range.to}`}>
+              <summary className="period-picker-trigger"><CalendarMark /><span>{formatDate(range.from)} - {formatDate(range.to)}</span><span aria-hidden="true">▾</span></summary>
+              <div className="period-picker-panel ledger-range-panel">
+                <div className="date-presets" aria-label="Quick accounting periods">
+                  {periodPresets(today).map(preset => <button key={preset.label} type="button" className={`preset-link${range.from === preset.range.from && range.to === preset.range.to ? " is-active" : ""}`} onClick={event => { changeRange(preset.range); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{preset.label}</button>)}
                 </div>
-                <button className="btn btn-primary" type="submit">Apply range</button>
-              </form>
-            </div>
-          </DismissibleMenu>
-        </FilterField>
-        <SearchableSelect label="Group by" value={grouping} options={[{value:"month",label:"Month"},{value:"quarter",label:"Quarter"},{value:"year",label:"Year"}]} onChange={changeGrouping} className="period-grouping" />
-        {monthly && overview?.canManage && (
-          <button
-            className="btn btn-primary period-action"
-            disabled={loading}
-            onClick={() =>
-              begin(
-                period?.status === "open"
-                  ? { action: "close", label: "Close period" }
-                  : {
-                      action: "open",
-                      label: "Reopen period",
-                    },
-              )
-            }
-          >
-            {period?.status === "open"
-              ? "Close period"
-              : "Reopen period"}
-          </button>
-        )}
-      </FilterBar>
+                <form aria-label="Custom accounting date range" onSubmit={event => {
+                  event.preventDefault(); const fields = new FormData(event.currentTarget);
+                  changeRange({from: String(fields.get("from")), to: String(fields.get("to"))});
+                }}>
+                  <div className="ledger-date-fields">
+                    <FilterField label="Start date" htmlFor="period-from"><input id="period-from" type="date" name="from" defaultValue={range.from} min="1900-01-01" max="2199-12-31" required /></FilterField>
+                    <FilterField label="End date" htmlFor="period-to"><input id="period-to" type="date" name="to" defaultValue={range.to} min="1900-01-01" max="2199-12-31" required /></FilterField>
+                  </div>
+                  <Button variant="primary" type="submit">Apply range</Button>
+                </form>
+              </div>
+            </DismissibleMenu>
+          </FilterField>
+          <SearchableSelect label="Group by" value={grouping} options={[{value:"month",label:"Month"},{value:"quarter",label:"Quarter"},{value:"year",label:"Year"}]} onChange={changeGrouping} className="period-grouping" />
+          {monthly && overview?.canManage && (
+            <Button
+              variant="primary" className="period-action"
+              disabled={loading || records.error}
+              onClick={() =>
+                begin(
+                  period?.status === "open"
+                    ? { action: "close", label: "Close period" }
+                    : {
+                        action: "open",
+                        label: "Reopen period",
+                      },
+                )
+              }>
+              {period?.status === "open"
+                ? "Close period"
+                : "Reopen period"}
+            </Button>
+          )}
+        </FilterBar>
+      } />
       {notice && (
         <p className="period-notice" role="status">
           {notice}
@@ -437,56 +428,44 @@ export function PeriodManagement() {
       {error && !action && (
         <div role="alert" className="period-error">
           {error}
-          <button
-            className="btn btn-quiet"
-            onClick={() => reload((n) => n + 1)}
-          >
+          <Button
+            onClick={() => { setError(""); reload((n) => n + 1); records.retry(); }}>
             Retry
-          </button>
+          </Button>
         </div>
       )}
       <div className="period-workspace">
-        <aside className="period-list" aria-label="Accounting periods">
+        <aside className="period-list" aria-label="Accounting periods" aria-busy={!overview && loading}>
           {groups.map(item => (
             <button key={item.key} ref={group.key === item.key ? selectedMonthButton : undefined}
               className={group.key === item.key ? "is-selected" : ""} aria-current={group.key === item.key ? "date" : undefined}
               onClick={() => changeMonth(item.from)}>
               <span className="period-list-heading"><strong>{item.label}</strong>{item.pending > 0 && <span className="period-pending-count" aria-label={`${item.pending} pending review`}>{item.pending.toLocaleString()}</span>}</span>
-              <span className="period-list-summary"><PeriodStatusPill status={item.status} /><span>{item.posted.toLocaleString()} posted</span></span>
+              <span className="period-list-summary">
+                {overview ? <><PeriodStatusPill status={item.status} /><span>{item.posted.toLocaleString()} posted</span></>
+                  : loading ? <span className="period-placeholder" aria-hidden="true" /> : null}
+              </span>
             </button>
           ))}
         </aside>
         <section className="period-detail" aria-label="Selected period">
           <div className="period-detail-heading">
-            <div className="period-detail-meta">
-              <h2>{group.label}</h2>
-              <p>
-                {monthly ? period?.auto_close_at
-                  ? `Posting is open until ${stamp(period.auto_close_at)}.`
-                  : period?.closed_at ? `Last closed ${stamp(period.closed_at)} by ${period.closed_by}` : "No close recorded."
-                  : `${group.months.length} accounting months - open and close each month separately.`}
+            <h2>{group.label}</h2>
+            {overview && <p>
+              {monthly ? period?.auto_close_at
+                ? `Posting is open until ${stamp(period.auto_close_at)}.`
+                : period?.closed_at ? `Last closed ${stamp(period.closed_at)} by ${period.closed_by}` : "No close recorded."
+                : `${group.months.length} accounting months - open and close each month separately.`}
+            </p>}
+            {group.adjustments > 0 && (
+              <p className="period-warning">
+                Adjusted after close: {group.adjustments}{" "}
+                journals. See History for approvals.
               </p>
-              {group.adjustments > 0 && (
-                <p className="period-warning">
-                  Adjusted after close: {group.adjustments}{" "}
-                  journals. See History for approvals.
-                </p>
-              )}
-            </div>
-            <div className="period-report-links">
-              <a
-                href={`/income-statement?year=${group.from.slice(0, 4)}&from=${Number(group.from.slice(5, 7))}&to=${Number(group.to.slice(5, 7))}`}
-              >
-                Income Statement
-              </a>
-              <a href={`/balance-sheet?asof=${last}`}>Balance Sheet</a>
-              <a href={`/general-ledger?from=${group.from}&to=${last}`}>
-                General Ledger
-              </a>
-            </div>
+            )}
           </div>
           <div
-            className="period-tabs"
+            ref={slidingSelection} className="period-tabs"
             role="tablist"
             aria-label="Period records"
           >
@@ -510,10 +489,7 @@ export function PeriodManagement() {
               </button>
             ))}
           </div>
-          {tab === "pending" && <div className="period-review-filter filter-labels-embedded"><SearchableSelect label="Review status" value={reviewFilter}
-            options={[{value:"pending",label:"Pending / repair needed"},{value:"all",label:"All requests"}]}
-            onChange={value => {setReviewFilter(value); setPage(1); setData(null); setLoading(true);}} className="period-review-status" /></div>}
-          {tab === "amount-adjustments" && <p className="period-review-filter period-adjustment-help">
+          {tab === "amount-adjustments" && <p className="period-adjustment-help">
             This list includes all unresolved amount changes. Review the source and run Sync Ledger after making a correction.
           </p>}
           <div
@@ -523,23 +499,22 @@ export function PeriodManagement() {
             aria-busy={loading}
           >
             {loading ? (
-              <div className="period-loading" role="status">
-                <span className="report-spinner" />
-                Loading period records...
-              </div>
-            ) : tab === "amount-adjustments" && !data ? null : !data?.rows.length ? (
+              <div className="loading-surface" role="status"><span>Loading period records...</span></div>
+            ) : records.error ? (
+              <div className="period-empty" role="alert">Period records could not be loaded. <Button onClick={records.retry}>Retry</Button></div>
+            ) : !data ? null : !data.rows.length ? (
               <p className="period-empty">{tab === "amount-adjustments" ? "No amount adjustments need review." : "No records in this period."}</p>
             ) : tab === "posted" ? (
               <LedgerLinesTable rows={data.rows as LedgerRow[]} accounts={data.accounts} entryNumber={journal ?? undefined} onOpenJournal={setJournal} />
             ) : tab === "pending" ? (
-              <table className="period-table">
+              <DataTable className="period-table">
                 <thead>
                   <tr>
-                    <th>Received (CT)</th>
-                    <th>Accounting date</th>
-                    <th>Source / category</th>
-                    <th>Status</th>
-                    <th className="period-actions-heading">Actions</th>
+                    <ColumnHeader>Received (CT)</ColumnHeader>
+                    <ColumnHeader>Accounting date</ColumnHeader>
+                    <ColumnHeader>Source / category</ColumnHeader>
+                    <ColumnHeader>Status</ColumnHeader>
+                    <ColumnHeader className="period-actions-heading">Actions</ColumnHeader>
                   </tr>
                 </thead>
                 <tbody>
@@ -581,10 +556,10 @@ export function PeriodManagement() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             ) : tab === "amount-adjustments" ? (
-              <table className="period-table">
-                <thead><tr><th>Last checked</th><th>Source</th><th>Rule</th><th>Reason</th></tr></thead>
+              <DataTable className="period-table">
+                <thead><tr><ColumnHeader>Last checked</ColumnHeader><ColumnHeader>Source</ColumnHeader><ColumnHeader>Rule</ColumnHeader><ColumnHeader>Reason</ColumnHeader></tr></thead>
                 <tbody>
                   {(data.rows as AmountReview[]).map(row => (
                     <tr key={`${row.source_table}/${row.source_record_id}/${row.rule_code}`}>
@@ -595,15 +570,15 @@ export function PeriodManagement() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             ) : (
-              <table className="period-table">
+              <DataTable className="period-table">
                 <thead>
                   <tr>
-                    <th>Time (CT)</th>
-                    <th>Action</th>
-                    <th>User</th>
-                    <th>Reason / details</th>
+                    <ColumnHeader>Time (CT)</ColumnHeader>
+                    <ColumnHeader>Action</ColumnHeader>
+                    <ColumnHeader>User</ColumnHeader>
+                    <ColumnHeader>Reason / details</ColumnHeader>
                   </tr>
                 </thead>
                 <tbody>
@@ -645,29 +620,25 @@ export function PeriodManagement() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             )}
           </div>
           <footer className="period-pagination">
             <span>
-              {data?.total
+              {!data ? null : data.total
                 ? `${(page - 1) * PERIOD_PAGE_SIZE + 1}-${Math.min(page * PERIOD_PAGE_SIZE, data.total)} of ${data.total} ${tab === "posted" ? "lines" : "records"}`
                 : "0 records"}
             </span>
-            <button
-              className="btn btn-quiet"
-              disabled={loading || page === 1}
-              onClick={() => setPage((n) => n - 1)}
-            >
+            <Button
+              disabled={!data || page === 1}
+              onClick={() => setPage((n) => n - 1)}>
               Previous
-            </button>
-            <button
-              className="btn btn-quiet"
-              disabled={loading || page * PERIOD_PAGE_SIZE >= (data?.total ?? 0)}
-              onClick={() => setPage((n) => n + 1)}
-            >
+            </Button>
+            <Button
+              disabled={!data || page * PERIOD_PAGE_SIZE >= data.total}
+              onClick={() => setPage((n) => n + 1)}>
               Next
-            </button>
+            </Button>
           </footer>
         </section>
       </div>
@@ -685,7 +656,7 @@ export function PeriodManagement() {
           closeLabel="Close review" closeDisabled={busy} onClose={() => !busy && setSelected(null)}
         >
           {detailError ? <p className="drill-state" role="alert">{detailError}</p>
-            : !review ? <p className="drill-state" role="status">Loading request...</p> : <>
+            : !review ? <div className="loading-surface" role="status"><span>Loading request...</span></div> : <>
               {overview?.canManage && review.status === "pending" && (
                 <ReviewPostingControls key={`controls/${review.id}`} originalDate={review.accounting_date} today={today}
                   busy={busy} error={error} onApprove={(reason, postingDate) => void submit({
@@ -695,9 +666,9 @@ export function PeriodManagement() {
               {review.last_error && <p className="period-error" role="alert">{review.last_error}</p>}
               {overview?.canManage && canRetryReviewLinks(review.status, review.writeback_pending) && (
                 <div className="period-review-retry">
-                  <button className="btn btn-primary" onClick={() => begin(reviewAction(review))}>
+                  <Button variant="primary" onClick={() => begin(reviewAction(review))}>
                     Retry link writeback
-                  </button>
+                  </Button>
                 </div>
               )}
               {review.journals?.length ? <ReviewJournalPreview key={review.id} journals={review.journals} />
@@ -712,20 +683,8 @@ export function PeriodManagement() {
           resize={false}
           onClose={() => !busy && setAction(null)}
         >
-          <header className="drill-header">
-            <div className="drill-heading">
-              <h2 id="period-action-title">{action.label}</h2>
-            </div>
-            <button
-              data-drawer-close
-              className="drill-icon-button"
-              aria-label="Close period action"
-              disabled={busy}
-              onClick={() => setAction(null)}
-            >
-              ×
-            </button>
-          </header>
+          <DrawerHeader titleId="period-action-title" title={action.label} closeLabel="Close period action"
+            closeDisabled={busy} onClose={() => setAction(null)} />
           <form
             className="period-review-body"
             onSubmit={(e) => {
@@ -771,12 +730,11 @@ export function PeriodManagement() {
                 {error}
               </p>
             )}
-            <button
-              className="btn btn-primary"
-              disabled={busy || !reason.trim()}
-            >
+            <Button
+              variant="primary" type="submit"
+              disabled={busy || !reason.trim()}>
               {busy ? "Saving..." : action.label}
-            </button>
+            </Button>
           </form>
         </DetailDrawer>
       )}

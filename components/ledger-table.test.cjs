@@ -270,7 +270,7 @@ test('Rapid account, side, offset and date changes merge into the newest request
   assert.deepEqual(period().props.preserve,{branch:undefined,account:'112.300',offset:'211.100',q:'vendor',side:'debit',type:undefined,category:undefined,min:undefined,max:undefined});
   period().props.onRangeChange({from:'2026-07-01',to:'2026-09-30'});fixture.render();
   assert.deepEqual(fixture.params(),{from:'2026-07-01',to:'2026-09-30',account:'112.300',offset:'211.100',q:'vendor',side:'debit',page:'1'});
-  fixture.find(node=>node.type==='button'&&node.props.children==='Reset filters').props.onClick();fixture.render();
+  fixture.find(node=>node.type?.name==='Button'&&node.props.children==='Reset filters').props.onClick();fixture.render();
   assert.deepEqual(fixture.params(),{from:'2026-07-01',to:'2026-09-30',page:'1'});
   assert.equal(picker().props.account,undefined);assert.equal(picker().props.side,'all');
 });
@@ -326,7 +326,7 @@ test('Ledger type, category and amount filters merge with search, reset paginati
   assert.equal(period.props.preserve.min,'0');assert.equal(period.props.preserve.category,'PAY-08');
   period.props.onRangeChange({from:'2025-01-01',to:'2025-12-31'});fixture.render();
   assert.equal(fixture.params().type,'liability');assert.equal(fixture.params().max,'123.45');
-  fixture.find(node=>node.type==='button'&&node.props.children==='Reset filters').props.onClick();fixture.render();
+  fixture.find(node=>node.type?.name==='Button'&&node.props.children==='Reset filters').props.onClick();fixture.render();
   assert.deepEqual(fixture.params(),{from:'2025-01-01',to:'2025-12-31',page:'1'});
 });
 

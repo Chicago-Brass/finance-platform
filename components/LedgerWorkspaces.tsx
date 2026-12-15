@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./Button";
 import { useEffect, useRef, useState } from "react";
 import type { LedgerAccountFilters, LedgerAccountOption, LedgerCategoryOption, TbRow, TChartRow, getGeneralLedger } from "@/lib/reports/ledger";
 import { BranchFilter } from "./BranchFilter";
@@ -33,7 +34,7 @@ export function TrialBalanceWorkspace({ asOf, branch, data }: { asOf: string; br
     <DateFilter to={asOf} asOfOnly preserve={{ branch }} search={<SearchField value={query} onChange={setQuery} label="Search accounts" placeholder="Name or account number" />}>
       <BranchFilter value={branch} />
       <SearchableSelect label="Account type" value={type} options={[{ value: "all", label: "All types" }, ...Object.entries(ACCOUNT_TYPES).map(([value, label]) => ({ value, label }))]} onChange={setType} />
-      <button type="button" className="btn btn-quiet control-reset" disabled={!filtered} onClick={() => { setQuery(""); setType("all"); if (branch) navigate(`?${new URLSearchParams({ to: asOf })}`); }}>Reset filters</button>
+      <Button className="control-reset" disabled={!filtered} onClick={() => { setQuery(""); setType("all"); if (branch) navigate(`?${new URLSearchParams({ to: asOf })}`); }}>Reset filters</Button>
     </DateFilter>
     <ReportDataPanel query={data} label="Loading trial balance">{data.data && <TrialBalanceTable rows={data.data} asOf={asOf} branch={branch} query={query} type={type} />}</ReportDataPanel>
   </article>;
@@ -102,7 +103,7 @@ export function GeneralLedgerWorkspace({ options, entryNumber, data, countData, 
       <LedgerAccountFilter from={scope.from} to={scope.to} account={scope.account} offset={scope.offset} query={scope.query} side={scope.side} accounts={accounts} unavailable={unavailable} onChange={change} />
       <SegmentedControl label="Entry side" value={scope.side ?? "all"} options={[{ value: "all", label: "All" }, { value: "debit", label: "Debits" }, { value: "credit", label: "Credits" }]} onChange={side => change({ side })} />
       <LedgerFilters min={scope.min} max={scope.max} category={scope.category} categories={categoryOptions} onChange={change} />
-      <button type="button" className="btn btn-quiet control-reset" disabled={!filtered} onClick={() => { updateDraft(""); change({ branch: undefined, account: undefined, offset: undefined, query: undefined, side: "all", accountType: undefined, category: undefined, min: undefined, max: undefined }); }}>Reset filters</button>
+      <Button className="control-reset" disabled={!filtered} onClick={() => { updateDraft(""); change({ branch: undefined, account: undefined, offset: undefined, query: undefined, side: "all", accountType: undefined, category: undefined, min: undefined, max: undefined }); }}>Reset filters</Button>
     </DateFilter>
     {options.from > options.to && <div className="report-alerts" role="status"><p className="check check-bad">Start date is later than end date. Choose a valid date range.</p></div>}
     <ReportDataPanel query={data} label="Loading ledger records">{data.data && <GeneralLedgerTable {...options} entryNumber={entryNumber} onOpenJournal={(entry, line) => updateDrawer({ entry, line })} accounts={accounts} rows={data.data.rows} hasNext={data.data.hasNext} page={data.data.page} pageSize={data.data.pageSize} total={countData.data} countPending={countData.pending} />}</ReportDataPanel>
@@ -120,7 +121,7 @@ export function PostingRulesWorkspace({ data }: { data: ReportQuery<TChartRow[]>
     <FilterBar className="no-print" label="Posting rule filters">
       <SearchField value={query} onChange={setQuery} label="Search rules or accounts" placeholder="Rule, description or account" />
       <SearchableSelect label="Category" value={category} options={CATEGORIES} onChange={setCategory} />
-      <button type="button" className="btn btn-quiet control-reset" disabled={!query && category === "all"} onClick={() => { setQuery(""); setCategory("all"); }}>Reset filters</button>
+      <Button className="control-reset" disabled={!query && category === "all"} onClick={() => { setQuery(""); setCategory("all"); }}>Reset filters</Button>
     </FilterBar>
     <ReportDataPanel query={data} label="Loading posting rules">{data.data && <PostingRulesTable rules={data.data} query={query} category={category} />}</ReportDataPanel>
   </article>;

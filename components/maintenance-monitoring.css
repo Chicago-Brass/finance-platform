@@ -16,8 +16,8 @@
 .monitor-plot>button,.monitor-plot>div{display:grid;flex:1;min-width:28px;grid-template-rows:48px auto;gap:2px;align-items:end;text-align:center;border:0;background:none;color:var(--ink-2);font:inherit;padding:0}
 .monitor-plot>button{cursor:pointer}
 .monitor-plot>button:hover{background:var(--surface-2)}
-.monitor-bars{display:flex;height:100%;align-items:end;justify-content:center;gap:2px}
-.monitor-bars i{width:min(26%,30px);background:var(--steel);border-radius:2px 2px 0 0}
+.monitor-bars{display:flex;height:100%;align-items:flex-end;justify-content:center;gap:2px}
+.monitor-bars i{width:min(26%,30px);background:var(--ocean-solid);border-radius:2px 2px 0 0}
 .monitor-bars .monitor-bar-failed{background:#a6533b}
 .monitor-plot small{font-size:9px;white-space:nowrap}
 .monitor-list{flex:1;min-height:0;display:flex;flex-direction:column}
@@ -32,7 +32,7 @@
 .monitor-row-link{border:0;padding:0;background:none;color:var(--steel);font:inherit;text-align:left;cursor:pointer}
 .monitor-row-link:hover{text-decoration:underline}
 .monitor-status{white-space:nowrap}
-.monitor-status:is([data-outcome="failed"],[data-outcome="open"],[data-outcome="completed with failures"]){color:#983724;font-weight:600}
+.monitor-status:is([data-outcome="failed"],[data-outcome="open"],[data-outcome="completed with failures"]){color: var(--bad);font-weight:600}
 .monitor-pagination{justify-content:flex-end;padding:6px 9px}
 .monitor-drawer-content{padding:0 18px 16px;font-size:13px}
 .monitor-drawer-content>section,.monitor-drawer-content>.monitor-metrics{margin-bottom:14px}
@@ -52,7 +52,7 @@
 @media(max-width:600px){
   .monitoring-page .monitor-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
   .monitor-drawer-content{padding-inline:12px}
-  .monitor-drawer-content .sidebar-table{min-width:460px}
+
 }
 .monitor-plot.is-hourly{overflow:visible;gap:1px}
 .monitor-plot.is-hourly>div{min-width:0;grid-template-rows:48px 11px}

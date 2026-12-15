@@ -1,5 +1,7 @@
 "use client";
 
+import { DataTable, ColumnHeader } from "./DataTable";
+import { Button } from "./Button";
 import { useMemo } from "react";
 import type { LedgerAccountFilters, LedgerAccountOption, LedgerRow, TbRow } from "@/lib/reports/ledger";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
@@ -35,9 +37,9 @@ export function TrialBalanceTable({ rows, asOf, branch, query = "", type = "all"
   return (
     <section className="statement-panel ledger-table-panel" aria-label="Trial Balance accounts">
       <div className="table-wrap ledger-scroll" tabIndex={0} role="region" aria-label="Trial Balance table">
-        <table className="fin-table ledger-data-table trial-balance-table">
+        <DataTable className="fin-table ledger-data-table trial-balance-table">
           <colgroup><col className="ledger-account-col" /><col className="ledger-type-col" /><col className="ledger-money-col" /><col className="ledger-money-col" /><col className="ledger-money-col" /></colgroup>
-          <thead><tr><th scope="col" className="label-cell">Account</th><th scope="col" className="label-cell">Type</th><th scope="col" className="num-cell">Debits</th><th scope="col" className="num-cell">Credits</th><th scope="col" className="num-cell">Balance</th></tr></thead>
+          <thead><tr><ColumnHeader scope="col" className="label-cell">Account</ColumnHeader><ColumnHeader scope="col" className="label-cell">Type</ColumnHeader><ColumnHeader scope="col" className="num-cell">Debits</ColumnHeader><ColumnHeader scope="col" className="num-cell">Credits</ColumnHeader><ColumnHeader scope="col" className="num-cell">Balance</ColumnHeader></tr></thead>
           <tbody>{visible.length === 0 ? <tr><td colSpan={5} className="ledger-empty">No accounts match these display filters.</td></tr> : visible.map((row, index) => {
             const account = accounts[index];
             return <tr key={account.code} className={asOf ? "row-account trial-account-row" : "row-account"} onClick={asOf ? event => {
@@ -57,7 +59,7 @@ export function TrialBalanceTable({ rows, asOf, branch, query = "", type = "all"
             </tr>;
           })}</tbody>
           {!searching && <tfoot><tr><th scope="row" className="label-cell">All-account totals</th><td /><td className="num-cell">{formatReportAmount(debit)}</td><td className="num-cell">{formatReportAmount(credit)}</td><td /></tr></tfoot>}
-        </table>
+        </DataTable>
       </div>
       <footer className="report-status ledger-table-footer">{!searching && <span className={balanced ? "" : "ledger-balance-warning"}>{balanced && <ReportIcon name="check" />}{balanced ? "Debits = Credits" : `Debits and credits differ by ${formatReportAmount(Math.abs(debit - credit))}`}</span>}<span role="status">Showing {visible.length} of {rows.length} accounts</span>{filtered && !searching && <span>Totals include all accounts.</span>}</footer>
       {asOf && target && <AccountDrawer key={target.code} target={target} range={{ mode: "balance", from: startOfYear(asOf), to: asOf, branch }} accounts={accounts} onSelect={setTarget} onClose={() => setTarget(null)} />}
@@ -71,9 +73,9 @@ export function LedgerLinesTable({ rows, accounts = [], entryNumber, onOpenJourn
 }) {
   const accountNames = new Map(accounts.map(account => [account.account_number, account.account_name]));
   return (
-    <table className="fin-table ledger-data-table general-ledger-table">
+    <DataTable className="fin-table ledger-data-table general-ledger-table">
       <colgroup><col className="ledger-date-col" /><col className="ledger-account-col" /><col className="ledger-offset-col" /><col className="ledger-money-col" /><col className="ledger-money-col" /><col className="ledger-notes-col" /><col className="ledger-audit-col" /></colgroup>
-      <thead><tr><th scope="col" className="label-cell">Date</th><th scope="col" className="label-cell">Account</th><th scope="col" className="label-cell">Offsetting account</th><th scope="col" className="num-cell">Debit</th><th scope="col" className="num-cell">Credit</th><th scope="col" className="label-cell">Notes</th><th scope="col" className="label-cell">Audit link</th></tr></thead>
+      <thead><tr><ColumnHeader scope="col" className="label-cell">Date</ColumnHeader><ColumnHeader scope="col" className="label-cell">Account</ColumnHeader><ColumnHeader scope="col" className="label-cell">Offsetting account</ColumnHeader><ColumnHeader scope="col" className="num-cell">Debit</ColumnHeader><ColumnHeader scope="col" className="num-cell">Credit</ColumnHeader><ColumnHeader scope="col" className="label-cell">Notes</ColumnHeader><ColumnHeader scope="col" className="label-cell">Audit link</ColumnHeader></tr></thead>
       <tbody>{rows.length === 0 ? <tr><td colSpan={7} className="ledger-empty">No posted journal lines match the selected dates and filters.</td></tr> : rows.map(row => {
         const auditLink = safeAuditLink(row.audit_link);
         const drilled = entryNumber === row.entry_number;
@@ -87,7 +89,7 @@ export function LedgerLinesTable({ rows, accounts = [], entryNumber, onOpenJourn
           onOpenJournal(row.entry_number, String(row.line_id));
         }}><td className="label-cell ledger-date-cell"><time dateTime={row.date}>{formatDate(row.date)}</time><small>Entry {formatJournalNumber(row.entry_number, !!row.reverses_entry_id)}</small></td><th scope="row" className="label-cell"><AccountPill code={row.account_number} name={row.account_name} /></th><td className="label-cell">{row.offset_is_split ? <div className="ledger-offset-accounts">{(row.offsetting_account_number?.split(", ") ?? []).map(code => <AccountPill key={code} code={code} name={accountNames.get(code) ?? null} />)}</div> : <AccountPill code={row.offsetting_account_number} name={row.offsetting_account_name} />}</td><td className="num-cell">{formatReportAmount(Number(row.debit))}</td><td className="num-cell">{formatReportAmount(Number(row.credit))}</td><td className="label-cell ledger-notes-cell">{row.notes || <span className="ledger-muted">-</span>}</td><td className="label-cell">{auditLink ? <a href={auditLink} target="_blank" rel="noopener noreferrer" className="ledger-audit-link">Open<ReportIcon name="arrowUp" /></a> : <span className="ledger-muted">{row.audit_link || "-"}</span>}</td></tr>;
       })}</tbody>
-    </table>
+    </DataTable>
   );
 }
 
@@ -98,7 +100,7 @@ export function GeneralLedgerTable({ rows, accounts = [], from, to, page, pageSi
       <div className="table-wrap ledger-scroll" tabIndex={0} role="region" aria-label="General Ledger table">
         <LedgerLinesTable rows={rows} accounts={accounts} entryNumber={entryNumber} onOpenJournal={onOpenJournal} />
       </div>
-      <footer className="ledger-pagination"><div className="ledger-page-status" role="status" aria-busy={countPending}>Showing {rows.length ? `${first.toLocaleString("en-US")}-${(first + rows.length - 1).toLocaleString("en-US")}` : "0"}{total !== undefined ? ` of ${total.toLocaleString("en-US")} records` : countPending ? " of ... records" : " records (total unavailable)"}</div><nav className="ledger-page-links" aria-label="Ledger pagination">{page > 1 ? <ReportLink className="btn btn-quiet" href={ledgerHref({ from, to, ...filters, page: page - 1 })} rel="prev"><ReportIcon name="chevronRight" className="ledger-previous-icon" />Previous</ReportLink> : <button className="btn btn-quiet" disabled type="button"><ReportIcon name="chevronRight" className="ledger-previous-icon" />Previous</button>}<span className="ledger-page-number" aria-current="page">Page {page}</span>{hasNext ? <ReportLink className="btn btn-quiet" href={ledgerHref({ from, to, ...filters, page: page + 1 })} rel="next">Next<ReportIcon name="chevronRight" /></ReportLink> : <button className="btn btn-quiet" disabled type="button">Next<ReportIcon name="chevronRight" /></button>}</nav></footer>
+      <footer className="ledger-pagination"><div className="ledger-page-status" role="status" aria-busy={countPending}>Showing {rows.length ? `${first.toLocaleString("en-US")}-${(first + rows.length - 1).toLocaleString("en-US")}` : "0"}{total !== undefined ? ` of ${total.toLocaleString("en-US")} records` : countPending ? " of ... records" : " records (total unavailable)"}</div><nav className="ledger-page-links" aria-label="Ledger pagination">{page > 1 ? <ReportLink className="btn btn-quiet" href={ledgerHref({ from, to, ...filters, page: page - 1 })} rel="prev"><ReportIcon name="chevronRight" className="ledger-previous-icon" />Previous</ReportLink> : <Button disabled><ReportIcon name="chevronRight" className="ledger-previous-icon" />Previous</Button>}<span className="ledger-page-number" aria-current="page">Page {page}</span>{hasNext ? <ReportLink className="btn btn-quiet" href={ledgerHref({ from, to, ...filters, page: page + 1 })} rel="next">Next<ReportIcon name="chevronRight" /></ReportLink> : <Button disabled>Next<ReportIcon name="chevronRight" /></Button>}</nav></footer>
     </section>
   );
 }

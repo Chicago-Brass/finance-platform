@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./Button";
 import { useEffect, useRef, useState } from "react";
 import { EMPTY_SIDEBAR_FILTERS } from "@/lib/reports/sidebar-records";
 import type { SidebarFilters, SidebarOption, SidebarOptions } from "@/lib/reports/sidebar-records";
@@ -12,8 +13,9 @@ function selectedOptions(options: SidebarOption[], value: string) {
   return value && !options.some(option => option.value === value) ? [...options, { value, label: value }] : options;
 }
 
-export function SidebarRecordFilters({ filters, onChange, options, showAccount = false, showOffset = false, showSide = true, showOutcome = false }: {
+export function SidebarRecordFilters({ filters, onChange, options, showAccount = false, showOffset = false, showSide = true, showOutcome = false, children, clearExtra }: {
   filters: SidebarFilters; onChange: (changes: Partial<SidebarFilters>) => void; options: SidebarOptions;
+  children?: React.ReactNode; clearExtra?: () => void;
   showAccount?: boolean; showOffset?: boolean; showSide?: boolean; showOutcome?: boolean;
 }) {
   const [search, setSearch] = useState(filters.query);
@@ -37,22 +39,23 @@ export function SidebarRecordFilters({ filters, onChange, options, showAccount =
     {showOffset && <SearchableSelect label="Offsetting account" value={filters.offset} options={[{ value: "", label: "All offsetting accounts" }, ...selectedOptions(options.offsets ?? [], filters.offset)]} onChange={offset => onChange({ offset })} />}
     {showSide && <SearchableSelect label="Entry side" value={filters.side} options={[{ value: "all", label: "All entries" }, { value: "debit", label: "Debits" }, { value: "credit", label: "Credits" }]} onChange={side => onChange({ side: side as SidebarFilters["side"] })} />}
     {showOutcome && <SearchableSelect label="Outcome" value={filters.outcome} options={[{ value: "all", label: "All outcomes" }, { value: "succeeded", label: "Succeeded" }, { value: "failed", label: "Failed" }, { value: "pending", label: "Pending review" }]} onChange={outcome => onChange({ outcome: outcome as SidebarFilters["outcome"] })} />}
-    <button className="btn btn-quiet" type="button" disabled={!Object.entries(filters).some(([key, value]) => value !== EMPTY_SIDEBAR_FILTERS[key as keyof SidebarFilters])}
-      onClick={() => { setSearch(""); onChange({ ...EMPTY_SIDEBAR_FILTERS }); }}>Clear filters</button>
+    {children}
+    <Button disabled={!clearExtra && !Object.entries(filters).some(([key, value]) => value !== EMPTY_SIDEBAR_FILTERS[key as keyof SidebarFilters])}
+      onClick={() => { setSearch(""); clearExtra?.(); onChange({ ...EMPTY_SIDEBAR_FILTERS }); }}>Clear</Button>
   </FilterBar></div>;
 }
 
 export function SidebarRecordsFooter<T>({ state }: { state: SidebarRecordsState<T> }) {
-  if (state.pending) return <div className="sidebar-record-status" role="status"><span className="report-spinner" aria-hidden="true" />Loading records...</div>;
-  if (state.error) return <div className="sidebar-record-status" role="alert"><span>Records could not be loaded.</span><button className="btn btn-quiet" type="button" onClick={state.retry}>Try again</button></div>;
+  if (state.pending) return <div className="loading-surface" role="status"><span>Loading records...</span></div>;
+  if (state.error) return <div className="sidebar-record-status" role="alert"><span>Records could not be loaded.</span><Button onClick={state.retry}>Try again</Button></div>;
   return <>
     {state.exportError && <p className="sidebar-record-status" role="alert">The export could not be downloaded. Try Export Current View again.</p>}
     <div className="sidebar-record-status" role="status">{state.total ? `${state.records.length.toLocaleString("en-US")} shown · ${(state.loadedCount ?? state.records.length).toLocaleString("en-US")} loaded · ${state.total.toLocaleString("en-US")} matching records` : "0 matching records"}</div>
     {(state.hasMore ?? !!state.next) && <div ref={state.sentinelRef} className="sidebar-record-more">
       {state.moreError && <p role="alert">More records could not be loaded. Reload the list to try again.</p>}
-      <button type="button" className="btn btn-quiet" disabled={state.loadingMore} onClick={() => { if (state.moreError) state.retry(); else void state.loadMore(); }}>
-        {state.loadingMore ? "Loading more records..." : state.moreError ? "Reload records" : "Load more records"}
-      </button>
+      <Button disabled={state.loadingMore} onClick={() => { if (state.moreError) state.retry(); else void state.loadMore(); }}>
+        {state.loadingMore ? <span className="loading-inline">Loading more records...</span> : state.moreError ? "Reload records" : "Load more records"}
+      </Button>
     </div>}
   </>;
 }

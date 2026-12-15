@@ -1,8 +1,31 @@
+import { slidingSelection } from "./slidingSelection";
 import { ReportLink } from "./ReportNavigation";
 import "./maintenance.css";
 
+// Monitoring and Issues mount separate page trees. Carry the previous
+// underline through that React commit only, never across a fresh page visit.
+let departing: string | undefined;
+function maintenanceSlider(group: HTMLElement | null) {
+  if (!group) return;
+  const active = group.querySelector('[aria-current="page"]')?.getAttribute("href");
+  if (departing && departing !== active) {
+    const previous = Array.from(group.querySelectorAll("a")).find(link => link.getAttribute("href") === departing);
+    if (previous) {
+      group.style.setProperty("--slider-x", previous.offsetLeft + "px");
+      group.style.setProperty("--slider-width", previous.offsetWidth + "px");
+      group.setAttribute("data-slider", "");
+    }
+  }
+  const disconnect = slidingSelection(group);
+  return () => {
+    disconnect?.();
+    departing = active ?? undefined;
+    queueMicrotask(() => { departing = undefined; });
+  };
+}
+
 export function MaintenanceTabs({ active }: { active: "progress" | "issues" }) {
-  return <nav className="maintenance-tabs" aria-label="Maintenance views">
+  return <nav ref={maintenanceSlider} className="maintenance-tabs" aria-label="Maintenance views">
     <ReportLink href="/progress" aria-current={active === "progress" ? "page" : undefined}>Monitoring</ReportLink>
     <ReportLink href="/progress?tab=issues" aria-current={active === "issues" ? "page" : undefined}>Issues</ReportLink>
   </nav>;

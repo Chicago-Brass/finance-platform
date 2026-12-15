@@ -33,7 +33,8 @@ function appHarness(){
   }
   const App=load(path.join(__dirname,'ReportApplication.tsx')).ReportApplication;
   const useDrawerUrl=load(path.join(__dirname,'useDrawerUrl.ts')).useDrawerUrl;
-  return {calls,useDrawerUrl,Income,Balance,Trial,Ledger,Rules,Progress,Periods,Reconciliation,render(route,params=''){
+  const NavLinks=load(path.join(__dirname,'NavLinks.tsx')).NavLinks;
+  return {calls,NavLinks,useDrawerUrl,Income,Balance,Trial,Ledger,Rules,Progress,Periods,Reconciliation,render(route,params=''){
     pathname=route;search=new URLSearchParams(params);
     const shell=App({children:'account page'});
     return typeof shell==='string'?{shell}: {shell,workspace:shell.type(shell.props)};
@@ -114,4 +115,12 @@ test('Drawer URLs add a history entry, retain report filters and clear detail co
     assert.equal(location.search,'?asof=2026-12-01&branch=Chicago');
     assert.deepEqual(calls,['push','replace','replace']);
   } finally {global.window=old;}
+});
+
+test('Maintenance navigation follows report access and marks the active destination', () => {
+  const ui=appHarness();
+  ui.render('/progress');
+  const links=allowed=>React.Children.toArray(ui.NavLinks({maintenance:true,canViewMaintenance:allowed}).props.children);
+  assert.equal(links(false).some(link=>link.props.href==='/progress'),false);
+  assert.equal(links(true).find(link=>link.props.href==='/progress').props['aria-current'],'page');
 });

@@ -1,0 +1,47 @@
+@media screen {
+  :where(thead th:has(> .column-grip)) { position: relative; }
+  .column-grip {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 9px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    z-index: 1;
+  }
+  .column-grip::before {
+    content: "";
+    position: absolute;
+    inset: 24% 2px;
+    margin: auto;
+    width: 1px;
+    background: #21476438;
+  }
+  .column-grip:is(:hover, :focus-visible, [data-dragging])::before {
+    inset-block: 0;
+    width: 3px;
+    background: var(--ocean-solid);
+  }
+  table[data-sized]:not(.sidebar-table) {
+    table-layout: fixed !important;
+    width: var(--table-size) !important;
+    min-width: 0 !important;
+  }
+  table[data-sized] :is(col, thead th)[style*="--column-size"] { width: var(--column-size) !important; }
+  table[data-sized] :is(th, td) { overflow: hidden; text-overflow: ellipsis; }
+  .table-tooltip {
+    position: fixed;
+    z-index: 10000;
+    pointer-events: none;
+    max-width: min(420px, 100vw - 16px);
+    padding: 7px 10px;
+    background: var(--ocean-solid);
+    color: white;
+    border-radius: 7px;
+    box-shadow: var(--elevation);
+    font-size: 13px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

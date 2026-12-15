@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable, ColumnHeader } from "./DataTable";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { todayChicago } from "@/lib/dates";
@@ -76,14 +77,14 @@ function Activity({ days, onDay, hourly = false }: { days: Day[]; onDay?: (day: 
 function MonitoringTable({ columns, rows, open, sidebar = false, empty = "No records match these filters." }: {
   columns: Column[]; rows: Row[]; open?: (row: Row) => void; sidebar?: boolean; empty?: string;
 }) {
-  const cells = <><thead><tr>{columns.map(([title,, style]) => <th key={title} scope="col" className={style}>{title}</th>)}</tr></thead>
+  const cells = <><thead><tr>{columns.map(([title,, style]) => <ColumnHeader key={title} scope="col" className={style}>{title}</ColumnHeader>)}</tr></thead>
     <tbody>{rows.length ? rows.slice(0, PAGE).map(row => <tr key={row.id} className={open ? "monitor-clickable" : undefined}
       onClick={open ? event => { if (!(event.target as HTMLElement).closest("button,a")) open(row); } : undefined}>
       {columns.map(([title, value, style], index) => <td key={title} className={style}>
         {open && index === 0 ? <button type="button" className="monitor-row-link" onClick={() => open(row)}>{value(row)}</button> : value(row)}
       </td>)}</tr>) : <tr><td colSpan={columns.length}>{empty}</td></tr>}</tbody></>;
   return <div className="monitor-scroll" tabIndex={0} role="region" aria-label={sidebar ? "Monitoring detail table" : "Monitoring table"}>
-    {sidebar ? <SidebarTable>{cells}</SidebarTable> : <table className="fin-table ledger-data-table">{cells}</table>}
+    {sidebar ? <SidebarTable>{cells}</SidebarTable> : <DataTable className="fin-table ledger-data-table">{cells}</DataTable>}
   </div>;
 }
 
@@ -148,7 +149,7 @@ function DrawerBody({ selected, range, open }: { selected: Drawer; range: Range;
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Resolution could not be saved."); }
     finally { setSaving(false); }
   };
-  if (base.pending) return <p role="status">Loading details...</p>;
+  if (base.pending) return <div className="loading-surface" role="status"><span>Loading details...</span></div>;
   if (base.error) return <p role="alert">Details could not be loaded. <Button onClick={base.retry}>Retry</Button></p>;
   if (selected.type === "failure") {
     if (!totals) return <p>Failure is unavailable.</p>;
@@ -194,7 +195,7 @@ function DrawerBody({ selected, range, open }: { selected: Drawer; range: Range;
     </div>
       {selected.type !== "day" && tab === "records" && <div className="monitor-drawer-filter"><SearchableSelect label="Outcome" value={outcome} options={outcomeOptions}
         onChange={value => { setOutcome(value); setOffset(0); }} /></div>}
-      {data.pending ? <p role="status">Loading records...</p> : data.error ? <p role="alert">Records could not be loaded. <Button onClick={data.retry}>Retry</Button></p> :
+      {data.pending ? <div className="loading-surface" role="status"><span>Loading records...</span></div> : data.error ? <p role="alert">Records could not be loaded. <Button onClick={data.retry}>Retry</Button></p> :
         <><MonitoringTable sidebar rows={rows} columns={columns} empty={tab === "calls" ? "No HTTP calls were recorded for this run." : undefined} open={selected.type === "day" ? row => open({ type: "run", key: row.id, title: row.trigger ?? "Sync request" }) : undefined} />
           <PageControls offset={offset} more={rows.length > PAGE} change={setOffset} /></>}
     </section>
@@ -255,7 +256,7 @@ export function MaintenanceMonitoring() {
       }}>{count(totals.failures)}</button>]]} />
       {!!summary?.days.length && <Activity days={summary.days} onDay={day => open({ type: "day", key: day, title: formatDate(day) })} />}</>}
     <section className="statement-panel monitor-list" aria-label={views.find(item => item.value === view)?.label}>
-      {data.pending ? <p role="status">Loading monitoring data...</p> : data.error ? <p role="alert">Monitoring data could not be loaded. <Button onClick={data.retry}>Retry</Button></p>
+      {data.pending ? <div className="loading-surface" role="status"><span>Loading monitoring data...</span></div> : data.error ? <p role="alert">Monitoring data could not be loaded. <Button onClick={data.retry}>Retry</Button></p>
         : <><MonitoringTable rows={rows} columns={view === "runs" ? runColumns : view === "failures" ? failureColumns : ruleColumns}
           open={row => open({ type: view === "runs" ? "run" : view === "failures" ? "failure" : "rule", key: row.id,
             title: view === "runs" ? row.trigger ?? "Sync request" : view === "failures" ? "Failure details" : `${row.display_code ?? row.id} · ${row.name}` })} />

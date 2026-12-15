@@ -58,7 +58,11 @@ test("Payment-date statement keeps its header to account and dates while retaini
     const header = html.match(/<header class="drill-header">[\s\S]*?<\/header>/)[0];
     assert.match(header, />Account 112\.100<\/h2><div>Jan 1, 2032 to Jan 31, 2032<\/div>/);
     assert.doesNotMatch(header, /Payment-date run/);
-    assert.match(html, /Outstanding \(1\)/);
+    assert.deepEqual(options, [
+      { value: "reconciled", label: "Reconciled (0)" },
+      { value: "outstanding", label: "Outstanding (1)" },
+    ]);
+    assert.doesNotMatch(html, /reconcile-statement-activity/);
     assert.match(html, /<p class="sidebar-context-label">Payment-date run<\/p>/);
   } finally { search = new URLSearchParams(); statementFixture = undefined; }
 });

@@ -54,7 +54,11 @@ test('Menus dismiss on outside pointer or focus, preserve nested interactions an
 });
 
 test('All period, Filters and account menus use shared outside-dismiss behavior', () => {
-  for (const file of ['components/ReportFilters.tsx', 'components/BalanceSheetFilters.tsx', 'components/DateFilter.tsx', 'components/ReportView.tsx', 'app/(reports)/layout.tsx']) {
+  for (const file of ['LedgerFilters.tsx']) {
+    assert.match(fs.readFileSync(path.join(__dirname, file), 'utf8'), /<FilterMenu /, file);
+  }
+  assert.match(fs.readFileSync(path.join(__dirname, 'DismissibleMenu.tsx'), 'utf8'), /return <DismissibleMenu /);
+  for (const file of ['components/ReportFilters.tsx', 'components/BalanceSheetFilters.tsx', 'components/DateFilter.tsx', 'app/(reports)/layout.tsx']) {
     const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
     assert.match(source, /<DismissibleMenu /, file);
     assert.doesNotMatch(source, /<details /, file);

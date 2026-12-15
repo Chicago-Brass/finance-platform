@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./Button";
 import { useId, useRef, useState } from "react";
 import { EXPENSE_ISSUES_URL, ISSUE_CATEGORY_LABELS, ISSUE_NOTE_LIMIT, type MaintenanceIssue, type IssueCategory } from "@/lib/progress/expense-issues";
 import { MaintenanceTabs } from "./MaintenanceTabs";
@@ -73,8 +74,8 @@ function IssueCard({ issue, onChange }: {
   return <article className={`maintenance-card${issue.resolved ? " is-resolved" : issue.notes.trim() ? " is-reviewed" : ""}`} aria-labelledby={id}>
     <div className="maintenance-card-heading">
       <div><p className="maintenance-category">Category - {categoryLabel}</p><h3 id={id}>{issue.title}</h3></div>
-      <button type="button" className="btn btn-quiet maintenance-resolve"
-        disabled={changingStatus} onClick={() => void changeStatus()}>{statusLabel}</button>
+      <Button className="maintenance-resolve"
+        disabled={changingStatus} onClick={() => void changeStatus()}>{statusLabel}</Button>
     </div>
     {statusError && <p className="maintenance-status-error" role="alert">{statusError}</p>}
     <ul className="maintenance-codes" aria-label="Affected rules">{issue.rules.map(rule => <li key={rule.code}>
@@ -110,7 +111,7 @@ function IssueCard({ issue, onChange }: {
       }} />
       <div className="maintenance-note-actions">
         {message && <span role={failed ? "alert" : "status"}>{message}</span>}
-        <button className="btn btn-primary" type="submit" disabled={saving || !draft.trim()}>{saving ? "Saving..." : "Save note"}</button>
+        <Button variant="primary" type="submit" disabled={saving || !draft.trim()}>{saving ? "Saving..." : "Save note"}</Button>
       </div>
     </form>
   </article>;
@@ -147,7 +148,7 @@ export function ExpenseIssues() {
     <ReportPageHeader title="Maintenance" />
     <MaintenanceTabs active="issues" />
     <section className="maintenance-issues" aria-label="Ledger issues">
-      {query.error && <div role="alert"><p>Issues could not be refreshed.</p><button type="button" className="btn btn-quiet" onClick={query.retry}>Try again</button></div>}
+      {query.error && <div role="alert"><p>Issues could not be refreshed.</p><Button onClick={query.retry}>Try again</Button></div>}
       {issues?.length ? [
         ...openCards,
         ...(triggerIssues.length ? [
@@ -158,7 +159,7 @@ export function ExpenseIssues() {
           <header className="maintenance-issues-heading" key="resolved"><h2>Resolved issues</h2></header>,
           ...resolved.map(renderCard),
         ] : []),
-      ] : query.pending ? <p role="status">Loading issues...</p>
+      ] : query.pending ? <div className="loading-surface" role="status"><span>Loading issues...</span></div>
         : !query.error && <p>No issues are available.</p>}
     </section>
   </article>;

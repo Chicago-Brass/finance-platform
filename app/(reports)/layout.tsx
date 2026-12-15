@@ -31,7 +31,7 @@ export default async function ReportsLayout({ children }: { children: React.Reac
         <div className="topbar-inner">
           <div className="brand">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="brand-logo" src="/images/chicago-brass-white.png" width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Chicago Brass Architectural Hardware" />
+            <img className="brand-logo" src="/images/chicago-brass-white.png" width={LOGO_WIDTH} height={LOGO_HEIGHT} alt="Chicago Brass" />
           </div>
           <NavLinks maintenance={maintenance} canViewMaintenance={canViewMaintenance} />
           <div className="ledger-actions">

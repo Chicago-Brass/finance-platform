@@ -8,8 +8,8 @@ export function initialPeriod(params: Pick<URLSearchParams, "get">, today: strin
   return { month, range: { from: month.slice(0, 4) + "-01-01", to: month.slice(0, 4) + "-12-31" } };
 }
 
-export function periodDataRequest(selected: PeriodRange, overview: PeriodRange, tab: string, page: number, status: string) {
-  return `/api/periods?${new URLSearchParams({ from: selected.from, to: selected.to, overviewFrom: overview.from, overviewTo: overview.to, tab, page: String(page), status })}`;
+export function periodDataRequest(selected: PeriodRange, overview: PeriodRange, tab: string, page: number) {
+  return `/api/periods?${new URLSearchParams({ from: selected.from, to: selected.to, overviewFrom: overview.from, overviewTo: overview.to, tab, page: String(page), status: "pending" })}`;
 }
 export type PeriodGrouping = "month" | "quarter" | "year";
 export type PeriodOverview = {
@@ -53,15 +53,17 @@ export function nextMonth(month: string): string {
   return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 10);
 }
 
+const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
 export function periodGroups(range: PeriodRange, grouping: PeriodGrouping, periods: PeriodOverview[] = []): PeriodGroup[] {
   const grouped = new Map<string, PeriodGroup>(), byMonth = new Map(periods.map(period => [period.period_month, period]));
   for (let month = range.from; month <= range.to; month = nextMonth(month)) {
     const year = month.slice(0, 4), quarter = Math.floor((Number(month.slice(5, 7)) - 1) / 3) + 1;
     const key = grouping === "year" ? year : grouping === "quarter" ? `${year}-Q${quarter}` : month;
     const label = grouping === "year" ? year : grouping === "quarter" ? `Q${quarter} ${year}`
-      : new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(month + "T12:00:00Z"));
+      : monthLabel.format(new Date(month + "T12:00:00Z"));
     let group = grouped.get(key);
-    if (!group) { group = { key, label, from: month, to: monthEnd(month), months: [], status: "not_open", posted: 0, pending: 0, adjustments: 0 }; grouped.set(key, group); }
+    if (!group) { group = { key, label, from: month, to: month, months: [], status: "not_open", posted: 0, pending: 0, adjustments: 0 }; grouped.set(key, group); }
     group.months.push(month); group.to = monthEnd(month);
     const period = byMonth.get(month);
     group.posted += Number(period?.posted_count ?? 0); group.pending += Number(period?.pending_count ?? 0);

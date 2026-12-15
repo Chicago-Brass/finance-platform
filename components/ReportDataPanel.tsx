@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./Button";
 import type { ReactNode } from "react";
 import type { ReportQuery } from "./ReportData";
 import { ReportDataBoundary, ReportDataLoading } from "./ReportNavigation";
@@ -13,7 +14,7 @@ export function ReportDataPanel({ query, analytics = false, label, children }: {
       <ReportDataBoundary resetKey={query.data} analytics={analytics}>
         {query.pending ? <ReportDataLoading analytics={analytics} label={label} /> : query.error ?
           <div className={`report-workspace${analytics ? " has-analytics" : ""}`}>
-            <section className="statement-panel report-panel-loading" role="alert"><p>Report data could not be loaded.</p><button className="btn btn-quiet" type="button" onClick={query.retry}>Try again</button></section>
+            <section className="statement-panel report-panel-loading" role="alert"><p>Report data could not be loaded.</p><Button onClick={query.retry}>Try again</Button></section>
             {analytics && <aside className="report-analytics report-panel-loading"><span>Analytics unavailable</span></aside>}
           </div> : children}
       </ReportDataBoundary>

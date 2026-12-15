@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./Button";
 import { DismissibleMenu } from "./DismissibleMenu";
 import { useState } from "react";
 import { ReportForm } from "./ReportNavigation";
@@ -26,7 +27,7 @@ function BalanceDatePicker({ options }: { options: BalanceSheetOptions }) {
           <div className="date-presets date-fill-presets" role="group" aria-label="Quick as-of dates">
             {balanceDatePresets().map(preset => <button key={preset.label} type="button" className="preset-link" aria-pressed={draft === preset.asOf} onClick={() => setDraft(preset.asOf)}>{preset.label}</button>)}
           </div>
-          <button className="btn btn-primary" type="submit">Apply date</button>
+          <Button variant="primary" type="submit">Apply date</Button>
         </ReportForm>
       </div>
     </DismissibleMenu>

@@ -1,5 +1,6 @@
 "use client";
 
+import { slidingSelection } from "./slidingSelection";
 import { useId, useRef } from "react";
 import type { ComponentProps, FocusEventHandler, KeyboardEvent, ReactNode, Ref } from "react";
 import { ReportIcon } from "./ReportIcons";
@@ -77,7 +78,7 @@ export function SegmentedControl<G extends string | boolean>({ label, value, opt
     buttons.current[next]?.focus();
   };
   return <FilterField label={label} className={className}>
-    <div className="filter-segmented" role="group" aria-label={label} aria-disabled={disabled || undefined}>
+    <div ref={slidingSelection} className="filter-segmented" role="group" aria-label={label} aria-disabled={disabled || undefined}>
       {options.map((option, index) => <button key={String(option.value)} ref={button => { buttons.current[index] = button; }}
         type="button" disabled={disabled} aria-pressed={value === option.value} tabIndex={index === (selected < 0 ? 0 : selected) ? 0 : -1}
         onClick={() => onChange(option.value)} onKeyDown={event => move(event, index)}>{option.label}</button>)}

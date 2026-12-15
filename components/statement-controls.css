@@ -1,9 +1,8 @@
+.statement-control-bar.filter-control-bar > .control-reset { margin-left: 0; }
 @media screen { .statement-page .report-entity { display: none; } }
 .statement-control-bar .period-picker-trigger { max-width: 250px; }
 .statement-control-bar .period-picker-trigger > span:not(:last-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .statement-control-bar .filter-search-field { flex: 0 1 202px; }
-.statement-control-bar > .report-filter-menu { flex: none; margin-left: auto; align-self: center; }
-.statement-control-bar > .report-filter-menu + .control-reset { margin-left: 0; }
 .statement-results { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; height: 100%; --statement-indent: 20px; --statement-caret-gutter: 18px; }
 .statement-results > .report-workspace { min-height: 0; flex: 1; }
 .statement-results .fin-table .statement-row-label {
@@ -20,12 +19,27 @@
   top: 50%;
   transform: translateY(-50%);
 }
-.statement-results .fin-table .row-summary-group > * { font-weight: 600; }
+.statement-results .fin-table .row-summary-group > * { font-weight: 400; color: var(--ink); }
 @media (max-width: 720px) {
-  .statement-results { --statement-indent: 14px; }
+  .statement-results { --statement-indent: 9px; --statement-caret-gutter: 14px; }
   .statement-control-bar .filter-search-field { flex: 1 1 180px; }
   .statement-control-bar .period-picker-trigger { max-width: 100%; }
 }
 @media print {
   .statement-results, .statement-results > .report-workspace { display: block; height: auto; min-height: 0; }
+}
+
+@media screen and (max-width: 760px) {
+  .statement-page .report-header { align-items: center; gap: 6px; }
+  .statement-page .report-header .report-heading { flex-basis: auto; }
+  .statement-page .report-exports .btn { font-size: 0; gap: 0; width: 34px; padding: 0; }
+  .statement-page .statement-control-bar { column-gap: 6px; }
+  .statement-page .statement-control-bar .filter-search-field { flex: 1 1 44%; min-width: 0; }
+  .statement-control-bar .statement-period-controls { flex: 1 1 50%; min-width: 0; }
+  .statement-control-bar .period-picker-trigger { display: flex; gap: 4px; padding-inline: 6px; width: 100%; }
+  .statement-page .statement-control-bar .branch-filter { flex: 1 1 108px; min-width: 104px; }
+  .statement-control-bar .searchable-select-field input { min-width: 0; }
+  .statement-control-bar .filter-segmented > button { padding-inline: 5px; font-size: 12px; }
+  .statement-page .statement-control-bar .btn { padding-inline: 7px; }
+  .statement-page .report-status { padding-block: 5px; gap: 2px 12px; }
 }

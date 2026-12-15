@@ -1,3 +1,4 @@
+import { Button } from "@/components/Button";
 export const metadata = { title: "Access not approved · Chicago Brass Finance" };
 
 export default function NotAuthorized() {
@@ -10,7 +11,7 @@ export default function NotAuthorized() {
           You signed in successfully, but your account isn&apos;t on the approved list for this app yet. Ask Ram to add you.
         </p>
         <form action="/auth/signout" method="post">
-          <button className="btn" type="submit">Sign out</button>
+          <Button type="submit">Sign out</Button>
         </form>
       </div>
     </main>
