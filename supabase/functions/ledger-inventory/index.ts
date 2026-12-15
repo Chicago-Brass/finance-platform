@@ -15,7 +15,7 @@ import { loadCountAdjustments, planStockCount, type StockCountAdjustment } from 
 import { readDevelopLedgerReferences, syncInventorySourceLinks, syncLedgerLinks } from "../_shared/ledger-links.ts";
 import { reverseJournals } from "../ledger-reversal/reversal.ts";
 import { accountingDate } from "../_shared/accounting-date.ts";
-import type { InventorySource } from "./customer-allocations.ts";
+import { readSecuringBranch, type InventorySource } from "./customer-allocations.ts";
 import { cancelledAssignment, currentStock, RETURN_TO_STOCK, RETURN_TO_STOCK_ON } from "./stock-intake.ts";
 import { OPS_BASE } from "../_shared/ops-po-line.ts";
 
@@ -266,6 +266,10 @@ async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, d
   const selected = prepared.find(row => row.group.lines.some(line => line.id === recordId));
   const line = selected?.group.lines.find(line => line.id === recordId);
   if (!selected || !line) return { status: "skipped" };
+  if (!line.branch) {
+    const schedule = new AirtableClient(scheduleToken, deadline, fetch, { readOnly: true });
+    line.branch = await readSecuringBranch(schedule, raw, data.scheduleMtas ?? []);
+  }
   const [snapshot] = await db().begin(async tx => {
     await tx`set local role service_role`;
     return await tx<Snapshot[]>`select ordered_tenths as ordered, available_tenths as available, version, observed_on::text as date
@@ -311,9 +315,11 @@ async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, d
     }
   } else if (line.received && !selected.group.bills.length && !(data.bills ?? []).some(row =>
     row.fields.fld9e6yDIv0PtBDV0 === "AP" && row.fields.fld2YNpvvqweloE6S !== "Voided" && !row.fields.fldbovm1ab4HOZDBe)) {
-    const receipt = selected.plan.events.find(event => event.source?.recordId === recordId &&
-      event.categories.some(category => category.ruleCode === "STK-02"));
-    if (dryRun) return receipt ? { status: "ready", rule: "STK-02", date: line.received.date, receipt } : { status: "skipped" };
+    if (dryRun) {
+      const receipt = buildPlan(selected.group.lines, selected.group.bills).events.find(event => event.source?.recordId === recordId &&
+        event.categories.some(category => category.ruleCode === "STK-02"));
+      return receipt ? { status: "ready", rule: "STK-02", date: line.received.date, receipt } : { status: "skipped" };
+    }
     const result = await applyPlan(run, selected.group.lines, selected.group.bills, [], line.received.date, recordId);
     changed = result.results.some(row => row.postedCount > 0);
   }

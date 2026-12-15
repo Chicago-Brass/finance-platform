@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cancelledAssignment, currentStock } from "./stock-intake.ts";
 import { stockDelta } from "./stock.ts";
+import { readSecuringBranch } from "./customer-allocations.ts";
 
 const id = prefix => "rec" + prefix.repeat(14);
 const line = { id: id("L"), po: id("P"), quantity: 100 };
@@ -37,4 +38,17 @@ test("a direct cancellation uses the approved reciprocal record and returned uni
     fldLSLtphWsQ4lCea: "Approved - Leave on Schedule", fldWSOGLwjNYdoRdT: [line.id], fldrVecaSqvLq97NL: 2.5 } };
   assert.deepEqual(cancelledAssignment(ops, [approval]), { cancellation: mta, date: "2026-12-15", quantity: 25 });
   assert.equal(cancelledAssignment(ops, [{ ...approval, fields: { ...approval.fields, fldWSOGLwjNYdoRdT: [id("X")] } }]), undefined);
+});
+
+test("an unbilled receipt uses a single verified securing branch", async () => {
+  const securing = id("S");
+  let branches = ["Milwaukee"];
+  const client = { async readSourceRecords(_base, table) {
+    return table === "tblm091Iu5d3IPfaK"
+      ? [{ id: id("T"), fields: { fldNmdGKqux8wKl54: [securing] } }]
+      : [{ id: securing, fields: { fldh4fyjBIOwUcFXz: branches } }];
+  } };
+  assert.equal(await readSecuringBranch(client, raw, [schedule]), "Milwaukee");
+  branches = ["Milwaukee", "Chicago"];
+  assert.equal(await readSecuringBranch(client, raw, [schedule]), undefined);
 });

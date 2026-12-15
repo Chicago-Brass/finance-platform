@@ -85,3 +85,29 @@ export async function readCustomerMtas(client: AirtableClient, lines: InventoryS
   }
   return client.readSourceRecords(RETURN_MTA_BASE, RETURN_MTA_TABLE, [...ids], Object.values(CUSTOMER_MTA), false);
 }
+
+export async function readSecuringBranch(client: AirtableClient, line: InventorySource, mtas: InventorySource[]) {
+  const ids = customerMtaIds(line.fields);
+  const assigned = mtas.filter(row => ids.includes(row.id) &&
+    ![row.fields[CUSTOMER_MTA.type]].flat().includes("Return Transaction"));
+  const transactionIds = assigned.flatMap(row => {
+    const value = row.fields[CUSTOMER_MTA.transaction];
+    return Array.isArray(value) && value.length === 1 && typeof value[0] === "string" ? value : [];
+  });
+  if (!assigned.length || transactionIds.length !== assigned.length) return;
+  const transactionTable = "tblm091Iu5d3IPfaK";
+  const securingTable = "tblUvW4Rc0iDyptEe";
+  const securing = "fldNmdGKqux8wKl54";
+  const branch = "fldh4fyjBIOwUcFXz";
+  const transactions = await client.readSourceRecords(RETURN_MTA_BASE, transactionTable, transactionIds, [securing], false);
+  if (transactions.length !== new Set(transactionIds).size) return;
+  const securingIds = transactions.map(row => row.fields[securing]);
+  if (securingIds.some(ids => !Array.isArray(ids) || !ids.length)) return;
+  const linked = [...new Set(securingIds.flat() as string[])];
+  const records = await client.readSourceRecords(RETURN_MTA_BASE, securingTable, linked, [branch], false);
+  if (records.length !== linked.length || records.some(row => !Array.isArray(row.fields[branch]) || row.fields[branch].length !== 1)) return;
+  const names = [...new Set(records.flatMap(row => row.fields[branch]))];
+  if (names.length !== 1) return;
+  const [name] = names;
+  return typeof name === "string" && ["Chicago", "Milwaukee", "Minneapolis"].includes(name) ? name : undefined;
+}

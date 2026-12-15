@@ -8,7 +8,7 @@ The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Int
   rows that still need their first MTA calculation. The read-only preview accepts the next
   Airtable cursor and a valuation date so a historical confirmation range can be checked
   against shipments through the current date.
-- STK-02 reads the OPS PO line's Received Date, raw ordered or partial received quantity, and raw unit cost. It accrues only the unbilled amount.
+- STK-02 reads the OPS PO line's Received Date, raw ordered or partial received quantity, and raw unit cost. It accrues only the unbilled amount. When FIN has no branch, the live worker uses the linked Schedule transactions' Securing records if they all identify a single ledger branch.
 - STK-03A/B and STK-04A/B run in the same transaction for a matched vendor bill. GRNI clears only
   the matched receipt from that PO line at original receipt cost. AP records the gross bill
   including billed freight. Verified MTA units on the bill go to COGS at invoiced cost. The
