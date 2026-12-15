@@ -10,7 +10,8 @@ update public.ledger_rules set enabled=(rule_code=any(array[
   'PAY-20','PAY-21','PAY-23','PAY-24','PAY-27','PAY-28','PAY-29','PAY-30',
   'PAY-31','PAY-32','PAY-33',
   'MAN-01','OTH-01','OTH-02','OTH-03','OTH-04','OTH-05','OTH-06','OTH-07',
-  'STK-01','STK-07','STK-08','STK-09','STK-10','STK-12A','STK-12B'
+  'STK-01','STK-02','STK-03A','STK-03B','STK-04A','STK-04B','STK-05','STK-06',
+  'STK-07','STK-08','STK-09','STK-10','STK-12A','STK-12B'
 ]));
-do $$ begin if (select count(*) from public.ledger_rules where enabled)<>73 then raise exception 'Expected 73 enabled production rules'; end if; end $$;
+do $$ begin if (select count(*) from public.ledger_rules where enabled)<>80 then raise exception 'Expected 80 enabled production rules'; end if; end $$;
 commit;

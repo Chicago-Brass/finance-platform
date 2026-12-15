@@ -284,7 +284,9 @@ async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string) {
     }
   } else if (line.received && !selected.group.bills.length && !(data.bills ?? []).some(row =>
     row.fields.fld9e6yDIv0PtBDV0 === "AP" && row.fields.fld2YNpvvqweloE6S !== "Voided" && !row.fields.fldbovm1ab4HOZDBe)) {
-    if (dryRun) return { status: "ready", rule: "STK-02", date: line.received.date };
+    const receipt = selected.plan.events.find(event => event.source?.recordId === recordId &&
+      event.categories.some(category => category.ruleCode === "STK-02"));
+    if (dryRun) return receipt ? { status: "ready", rule: "STK-02", date: line.received.date, receipt } : { status: "skipped" };
     const result = await applyPlan(run, selected.group.lines, selected.group.bills, [], line.received.date, recordId);
     changed = result.results.some(row => row.postedCount > 0);
   }
@@ -503,7 +505,9 @@ Deno.serve(async request => {
       if (!invoiceIds) return Response.json({ result, mismatches, rejectedPlans });
       const requested = new Set(invoiceIds);
       const matched = prepared.flatMap(row => row.plan.events).filter(row => requested.has(row.invoiceRecordId));
-      return Response.json({ result, mismatches, rejectedPlans, matched, excludedBills: excludedBills.filter(([id]) => requested.has(id)) });
+      const receipts = prepared.filter(row => row.group.bills.some(bill => requested.has(bill.id)))
+        .flatMap(row => row.plan.events.filter(event => event.categories.some(category => category.ruleCode === "STK-02")));
+      return Response.json({ result, mismatches, rejectedPlans, matched, receipts, excludedBills: excludedBills.filter(([id]) => requested.has(id)) });
     }
     if (input.mode === "preview") {
       if (!Array.isArray(input.lines) || !Array.isArray(input.bills)) throw new Error("Provide the OPS lines and their complete bill history.");
