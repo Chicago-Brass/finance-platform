@@ -15,6 +15,7 @@ export interface Line {
   stock: boolean;
   customerQuantity?: number; // Verified MTA quantity, in tenths. Absent in legacy replay payloads.
   poExtras?: number;
+  linkedInvoice?: boolean; // Also covers linked invoices outside the AP posting population.
   received?: { date: string; quantity: number };
   branch?: string;
   name?: string;
@@ -64,6 +65,12 @@ export const titles: Record<string, string> = {
 
 export function cents(n: number): string {
   return (n / 100).toFixed(2);
+}
+
+// Round the line total once, including half-cent costs on fractional purchases.
+export function orderedCents(quantity: number, unit: number, rounding = 0): number {
+  const value = (quantity * unit + rounding) * 100;
+  return Math.round(value + Math.abs(value) * Number.EPSILON * 3);
 }
 
 export function prorate(total: number, take: number, quantity: number): number {
@@ -199,8 +206,7 @@ function sharesFor(bill: Bill, states: State[]): Share[] {
     quantity: s.quantityKnown ? s.line.quantity - s.billedQuantity : undefined }));
   if (merchandise < remaining && eligible.length && eligible.every(s =>
     !s.line.stock && s.accrued - s.cleared === s.ordered - s.billed && s.line.branch === eligible[0].line.branch)) {
-    // All remaining merchandise is received in one branch. An amount-only bill can reduce the
-    // entire open accrual by its verified amount. Allocate the clearing across those receipts.
+    // Allocate the bill amount among same-branch customer lines for AP only.
     let prior = 0;
     return eligible.flatMap(s => {
       const before = prorate(merchandise, prior, remaining);
@@ -247,28 +253,29 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
     states.set(line.id, { line, ordered: line.poCost, billed: 0, billedQuantity: 0, customerBilled: 0, accrued: 0, cleared: 0, uncertain: false, quantityKnown: true });
   }
   if (new Set(bills.map(b => b.id)).size !== bills.length) throw new Error("A bill must be provided once.");
-  const billGroups = new Map<string, { lines: string[]; cost: number; extra: number; bills: Bill[] }>();
+  const billGroups = new Map<string, { lines: string[]; bills: Bill[] }>();
   for (const bill of bills) {
     const ids = [...bill.lineIds].sort();
     if (!ids.every(id => states.has(id) && !states.get(id)!.line.stock)) continue;
     const key = ids.join(",");
-    const samePo = ids.every(id => states.get(id)!.line.po === states.get(ids[0])?.line.po);
-    if (!billGroups.has(key)) billGroups.set(key, { lines: ids,
-      cost: ids.reduce((sum, id) => sum + states.get(id)!.ordered, 0),
-      extra: samePo && ids.length ? states.get(ids[0])!.line.poExtras ?? 0 : 0, bills: [] });
+    if (!billGroups.has(key)) billGroups.set(key, { lines: ids, bills: [] });
     billGroups.get(key)!.bills.push(bill);
   }
-  const groupsByLine = new Map<string, { cost: number; bills: Bill[] }[]>();
-  for (const group of billGroups.values()) for (const id of group.lines) {
-    const groups = groupsByLine.get(id) ?? [];
-    groups.push(group);
-    groupsByLine.set(id, groups);
-  }
+  const groupsByLine = new Map<string, number>();
+  for (const group of billGroups.values()) for (const id of group.lines)
+    groupsByLine.set(id, (groupsByLine.get(id) ?? 0) + 1);
   const allocated = new Map<string, Bill>();
   for (const group of billGroups.values()) {
-    if (group.lines.some(id => groupsByLine.get(id)!.length !== 1)) continue;
+    if (group.lines.some(id => groupsByLine.get(id) !== 1)) continue;
     for (const bill of wholeOrderAllocations(group.bills, group.lines.map(id => states.get(id)!.line))) allocated.set(bill.id, bill);
   }
+  const byPo = new Map<string, State[]>();
+  for (const state of states.values()) {
+    const group = byPo.get(state.line.po) ?? [];
+    group.push(state);
+    byPo.set(state.line.po, group);
+  }
+  const invoiced = new Set<string>();
   const timeline = [
     ...bills.map(input => ({ date: input.date, id: input.id, bill: allocated.get(input.id) ?? input })),
     ...lines.flatMap(line => line.received ? [{ date: line.received.date, id: line.id, line }] : []),
@@ -277,7 +284,7 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
     if ("line" in row) {
       const state = states.get(row.id)!;
       const line = row.line;
-      const value = prorate(state.ordered, line.received!.quantity, line.quantity);
+      const value = state.ordered;
       const bookedReceipt = posted?.receipts.get(line.id);
       if (bookedReceipt) {
         if (bookedReceipt.date !== row.date || bookedReceipt.cents > value)
@@ -288,22 +295,9 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
       // Earlier source receipts explain the PO history. Only a booked receipt or a
       // receipt inside this run's window can create a balance for a bill to clear.
       if (accrualFrom && row.date < accrualFrom) continue;
-      if (state.uncertain) {
-        const groups = groupsByLine.get(line.id) ?? [];
-        const earlier = groups.length === 1 ? groups[0].bills.filter(bill => bill.date <= row.date && bill.gross > bill.freight) : [];
-        const billed = earlier.reduce((sum, bill) => sum + bill.gross - bill.freight, 0);
-        // A whole linked PO has no unbilled amount once its cumulative merchandise gross
-        // agrees with the full raw PO cost, regardless of individual partial bill allocation.
-        const group = earlier.length ? billGroups.get([...earlier[0].lineIds].sort().join(","))! : undefined;
-        const rounding = Math.max(1, group?.lines.length ?? 0);
-        const bundled = group?.extra && earlier.every(b => !b.freight) && Math.abs(group.cost + group.extra - billed) <= rounding;
-        if (!group || (Math.abs(group.cost - billed) > rounding && !bundled))
-          issues.push({ id: line.id, kind: "receipt", cents: value });
-      } else {
-        state.accrued = Math.max(0, value - state.billed);
-        if (state.accrued)
-          events.push(lineEvent(line, row.date, "STK-02", UNBILLED, GRNI, state.accrued, "receipt"));
-      }
+      if (invoiced.has(line.po) || line.linkedInvoice) continue;
+      state.accrued = value;
+      if (value) events.push(lineEvent(line, row.date, "STK-02", UNBILLED, GRNI, value, "receipt"));
       continue;
     }
     const bill = row.bill;
@@ -323,6 +317,7 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
     }
     const merchandise = bill.gross - bill.freight;
     const shares = sharesFor(bill, linked);
+    for (const state of linked) invoiced.add(state.line.po);
     const splits = shares.map(share => {
       const state = states.get(share.line.id)!;
       const customer = customerUnits(share, state);
@@ -334,7 +329,6 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
       continue;
     }
     for (const { share, state: s, customer } of splits) {
-      const cleared = Math.min(share.nominal, s.accrued - s.cleared);
       s.billed += share.nominal;
       s.billedQuantity += share.quantity ?? 0;
       s.customerBilled += Math.max(0, customer!);
@@ -343,20 +337,11 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
         ? prorate(amount, customer!, share.quantity)
         : customer === -1 ? amount : 0;
       const customerCost = customerPart(share.billed);
-      const customerClear = customerPart(cleared);
       for (const part of [
-        { stock: false, qty: Math.max(0, customer!), cost: customerCost, clear: customerClear },
-        { stock: true, qty: (share.quantity ?? 0) - Math.max(0, customer!), cost: share.billed - customerCost, clear: cleared - customerClear },
+        { stock: false, qty: Math.max(0, customer!), cost: customerCost },
+        { stock: true, qty: (share.quantity ?? 0) - Math.max(0, customer!), cost: share.billed - customerCost },
       ]) {
         const split = part.stock ? "B" : "A";
-        const releaseRule = `STK-03${split}`;
-        if (part.clear && !bookedReleases.some(release => release.rule === releaseRule)) {
-          const posting = pair(GRNI, UNBILLED, part.clear, s.line, bill);
-          const original = posted?.receipts.get(s.line.id);
-          if (original) posting.branch = original.branch ?? [];
-          category(categories, releaseRule, posting);
-          s.cleared += part.clear;
-        }
         if (part.cost) category(categories, `STK-04${split}`, pair(part.stock ? STOCK : COGS, AP, part.cost, s.line, bill));
         if (part.cost && part.qty) costs.push({ bill: bill.id, line: s.line.id, quantity: part.qty, cents: part.cost, stock: part.stock });
       }
@@ -370,17 +355,35 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
         continue;
       }
       const available = linked.filter(s => s.billed < s.ordered);
-      const open = available.filter(s => s.accrued > s.cleared);
       const branch = new Set(available.map(s => s.line.branch));
       // Keep line-level allocation conservative. Aggregate AP is unambiguous in a single inventory class.
       for (const s of available) s.uncertain = true;
-      if (open.length || available.some(s => s.line.received) || stock) issues.push({ id: bill.id, kind: "match", cents: merchandise });
+      if (stock) issues.push({ id: bill.id, kind: "match", cents: merchandise });
       const posting = pair(stock ? STOCK : COGS, AP, merchandise, undefined, bill, branch.size === 1 ? available[0]?.line.branch : undefined);
       posting.poRecordIds = [...new Set(linked.map(s => s.line.finPo ?? s.line.po))];
       category(categories, stock ? "STK-04B" : "STK-04A", posting);
     }
     if (bill.freight) category(categories, linked.every(s => s.line.stock) ? "STK-04B" : "STK-04A",
       pair("922.000", AP, bill.freight, undefined, bill, "Overhead"));
+    const releases: Category[] = [];
+    // The first bill closes the whole PO at original cost. Invoice allocation only affects AP.
+    for (const po of new Set(linked.map(s => s.line.po))) {
+      for (const state of byPo.get(po)!) {
+        const line = state.line;
+        const open = state.accrued - state.cleared;
+        if (!open) continue;
+        const customer = prorate(open, line.customerQuantity ?? (line.stock ? 0 : line.quantity), line.quantity);
+        for (const [rule, amount] of [["STK-03A", customer], ["STK-03B", open - customer]] as const) {
+          if (!amount || bookedReleases.some(release => release.rule === rule)) continue;
+          const posting = pair(GRNI, UNBILLED, amount, line, bill);
+          const original = posted?.receipts.get(line.id);
+          if (original) posting.branch = original.branch ?? [];
+          category(releases, rule, posting);
+          state.cleared += amount;
+        }
+      }
+    }
+    categories.unshift(...releases);
     for (const row of categories) row.display = { vendorNames: bill.vendorNames };
     events.push({ invoiceRecordId: bill.id, source: { tableId: FIN_INVOICE, recordId: bill.id, recordName: bill.name },
       entryDate: row.date, eventType: "created", categories });

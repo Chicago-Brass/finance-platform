@@ -1,7 +1,7 @@
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import type { AirtableClient } from "../ledger-daily/airtable.ts";
 import { OPS_BASE as OPS } from "../_shared/ops-po-line.ts";
-import { OPS_LINE, IDs, prorate, validDate, type AllocatedCommitment } from "./plan.ts";
+import { OPS_LINE, IDs, orderedCents, prorate, validDate, type AllocatedCommitment } from "./plan.ts";
 import { InventoryAttemptRun } from "./tracking.ts";
 import { CUSTOMER_MTA_SOURCE_FIELDS, customerAllocation, readCustomerMtas, repeatedMtaLinks, type InventorySource } from "./customer-allocations.ts";
 
@@ -15,7 +15,11 @@ const confirmed = ["Confirmed", "Partially Received", "Fully Received"];
 export function calculateCommitments(orders: InventorySource[], lines: InventorySource[], mtas: InventorySource[], asOf: string) {
   const lineById = new Map(lines.map(line => [line.id, line]));
   const mtaById = new Map(mtas.map(mta => [mta.id, mta.fields]));
-  const repeated = repeatedMtaLinks(lines);
+  const scope = new Set(orders.map(order => order.id));
+  const repeated = repeatedMtaLinks(lines.filter(({ fields }) => {
+    const parents = fields[LINE.po];
+    return Array.isArray(parents) && parents.some(id => scope.has(id));
+  }));
   const candidates: AllocatedCommitment[] = [];
   const held: string[] = [];
   for (const { id, fields: f } of orders) {
@@ -33,18 +37,20 @@ export function calculateCommitments(orders: InventorySource[], lines: Inventory
         const parents = l?.[LINE.po];
         if (!line || !l || !Array.isArray(parents) || parents.length !== 1 || parents[0] !== id)
           throw new Error("The confirmed PO has a missing or unrelated line.");
-        if (l[LINE.type] !== "Standard Item" || l[LINE.returned]) continue;
-        const { assigned, shipped } = customerAllocation(line, mtaById, asOf, repeated);
-        if (!assigned) continue;
-        const q = Number(l[LINE.quantity]);
+        if (l[LINE.type] === "Return Item" || l[LINE.type] === "Display Item" || l[LINE.returned]) continue;
+
+        const q = Number(l[LINE.quantity] ?? 0);
+        if (q === 0) continue;
         const ordered = Math.round(q * 10);
         const unitCost = l[LINE.unitCost];
-        const cents = Math.round((q * Number(unitCost) + Number(l[LINE.rounding] ?? 0)) * 100);
-        if (typeof unitCost !== "number" || !Number.isSafeInteger(ordered) || ordered < assigned ||
+        const cents = orderedCents(q, Number(unitCost), Number(l[LINE.rounding] ?? 0));
+        if (typeof unitCost !== "number" || !Number.isSafeInteger(ordered) || ordered <= 0 ||
             !Number.isSafeInteger(cents) || cents < 0 || Math.abs(q * 10 - ordered) > 1e-7)
           throw new Error("The MTA quantity or original PO line cost could not be verified.");
-        totals.quantity += assigned;
-        totals.cents += prorate(cents, assigned, ordered);
+        // A shipment cannot consume more than this PO line contributed.
+        const shipped = Math.min(ordered, customerAllocation(line, mtaById, asOf, repeated, true).shipped);
+        totals.quantity += ordered;
+        totals.cents += cents;
         totals.shippedQuantity += shipped;
         totals.shippedCents += prorate(cents, shipped, ordered);
       }

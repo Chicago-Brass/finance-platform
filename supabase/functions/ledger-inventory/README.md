@@ -2,15 +2,17 @@
 
 The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Intranet/_layouts/15/doc2.aspx?sourcedoc=%7BF609079B-B392-421C-A170-878D5E60CD60%7D) defines the inventory rules. Hosted develop can post and replay with its service key. Production uses the ledger webhook secret for the confirmed-PO dispatcher, customer return and stock count intake, and verified bill reference refresh. The rule catalog controls which routes can post.
 
-- STK-01 tracks confirmed Standard PO quantities from linked customer MTAs at PO line cost. The
-  Ship Out Date releases those MTA units from the outstanding balance. Both sides are tracking only.
-  After discovering newly confirmed POs, the nightly sync refreshes open commitments and older
-  rows that still need their first MTA calculation. The read-only preview accepts the next
-  Airtable cursor and a valuation date so a historical confirmation range can be checked
-  against shipments through the current date.
-- STK-02 reads the OPS PO line's Received Date, raw ordered or partial received quantity, and raw unit cost. It accrues only the unbilled amount. When FIN has no branch, the live worker uses the linked Schedule transactions' Securing records if they all identify a single ledger branch.
-- STK-03A/B and STK-04A/B run in the same transaction for a matched vendor bill. GRNI clears only
-  the matched receipt from that PO line at original receipt cost. AP records the gross bill
+- STK-01 tracks all costed merchandise on confirmed standard POs, including unallocated stock.
+  Exclude returns, displays and adjustment POs. Count each line once at ordered quantity times
+  unit cost plus rounding. Deduct shipped Schedule MTA quantities through the cutoff at that
+  line's cost, capped at the ordered quantity. Receipt and payment do not change this tracking
+  balance. The nightly sync discovers confirmations and refreshes outstanding POs.
+- STK-02 records the full cost of a dated receipt while its parent PO has no linked invoice.
+  Debit 131.200 and credit 211.200. The live worker can resolve a missing branch from a single
+  verified Securing branch across linked Schedule transactions.
+- STK-03A/B clear all open receipts on each linked PO at the first vendor bill, even a partial
+  bill. Debit 211.200 and credit 131.200 at the original receipt amount and branch. Subsequent
+  invoices do not clear those lines again. STK-04A/B record only the actual bill amount
   including billed freight. Verified MTA units on the bill go to COGS at invoiced cost. The
   remaining billed merchandise goes to On-Hand Stock. For a partial bill on a mixed line, provide
   reviewed customer quantities if the other allocations do not prove the split. A consistent

@@ -2,7 +2,7 @@ import { buildPlan } from './plan.ts';
 import { customerAllocation, repeatedMtaLinks } from './customer-allocations.ts';
 import { calculateCommitments } from './commitments.ts';
 
-export function planAirtableInventory(data, { documents = [], normalPurchases = false } = {}) {
+export function planAirtableInventory(data, { documents = [], normalPurchases = false, postedReceipts = new Set() } = {}) {
   const { start, through } = data.scope;
   const docByBill = new Map(documents.filter(e => e.kind === 'bill' && e.allocations?.length).map(e => [e.id, e]));
   const index = rows => new Map(rows.map(r => [r.id, r.fields]));
@@ -56,13 +56,15 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     let incompleteAllocation = false;
     for (const lineId of rawLines) {
       const field = lines.get(lineId);
-      if (!field || !field.fld7nm9bfocUuT8td?.includes(id) || field.fldLSM3z1FZcz2XJs || field.fldRazqEU2g0dMr07 !== 'Standard Item') continue;
+      if (!field || !field.fld7nm9bfocUuT8td?.includes(id) || field.fldLSM3z1FZcz2XJs) continue;
+      // An unassigned stock line can have a formula error because it has no transaction.
+      const stockLine = field.fldRazqEU2g0dMr07 === 'ERROR' && (postedReceipts.has(lineId) || field.fldm3rV2NYqMkTa4P ||
+        (!source.fldwOZ3IYWXUrUnU1?.length && !fin.get(finMirrors.get(id))?.fldMH4h278hsKVkLB?.length));
+      if (field.fldRazqEU2g0dMr07 !== 'Standard Item' && !stockLine) continue;
       const quantity = Math.round(field.fldMSFjEYFAPyvdFm * 10);
       const poCost = cents(field.fldEMUpFMD4XupgTv * field.fldMSFjEYFAPyvdFm + (field.fldob6YNdYhSm7uUu ?? 0));
       if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(poCost) || poCost < 0) continue;
       const receivedDate = date(field.fldY9T0Qxah7Kx9iF);
-      const receivedQuantity = Math.round((field.fldcoAGtDRAvHTtVp ?? field.fldMSFjEYFAPyvdFm) * 10);
-      if (receivedDate && (!Number.isSafeInteger(receivedQuantity) || receivedQuantity <= 0 || receivedQuantity > quantity)) continue;
       const finPo = finMirrors.get(id) ?? undefined;
       let customerQuantity;
       if (allocationRows && !normalPurchases) {
@@ -79,23 +81,17 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
       const stock = customerQuantity === undefined ? !normalPurchases && Boolean(field.fldm3rV2NYqMkTa4P) : customerQuantity === 0;
       group.push({ id: lineId, po: id, finPo, quantity, poCost, poExtras, stock, customerQuantity,
         name: field.fldpESgdr8JuTzKPH, vendorNames: vendorNames(source.fldlByyUNYX9DKjfZ, opsVendors, 'fldr94k5LMJE2P8NH'),
-        ...(receivedDate && receivedDate <= through ? { received: { date: receivedDate, quantity: receivedQuantity } } : {}) });
+        ...(receivedDate && receivedDate <= through ? { received: { date: receivedDate, quantity } } : {}) });
     }
     if (!group.length || incompleteAllocation) continue;
     byPo.set(id, group);
-    const confirmed = date(source.fldnOBGoogIDSpfOZ);
-    const customerLines = group.filter(line => !line.stock);
-    const value = customerLines.reduce((sum, line) => sum + line.poCost, 0);
-    if (!allocationRows && confirmed && source.fldVLpL547vSa9kLA?.length && value > 0 &&
-        ['Confirmed', 'Fully Received'].includes(source.fld2Hl3xfBE8uEvgj) && within(confirmed)) {
-      commitments.set(id, { id, date: confirmed, cents: value, quantity: customerLines.reduce((sum, line) => sum + line.quantity, 0) });
-    }
+    // Without Schedule evidence a replay cannot determine shipments. Preserve existing tracking.
   }
 
   if (allocationRows) {
     const tracked = calculateCommitments(data.opsPos.filter(row => within(date(row.fields.fldnOBGoogIDSpfOZ))),
       data.opsLines, data.scheduleMtas, through);
-    for (const row of tracked.candidates) if (byPo.has(row.id)) commitments.set(row.id, row);
+    for (const row of tracked.candidates) commitments.set(row.id, row);
     for (const id of tracked.held) allocationHolds.push({ id, error: 'Confirmed PO tracking requires verifiable MTAs and ship dates.' });
   }
 
@@ -184,6 +180,8 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     if (!group.commitments.length && !group.bills.some(b => within(b.date)) && !group.lines.some(l => l.received && within(l.received.date))) continue;
     // Match the clearing branch to the original receipt; homogeneous POs inherit the known invoice branch.
     for (const line of group.lines) {
+      if (!poBills.get(line.po)?.length && (ops.get(line.po)?.fldwOZ3IYWXUrUnU1?.length ||
+          fin.get(line.finPo)?.fldMH4h278hsKVkLB?.length)) line.linkedInvoice = true;
       const branches = unique((poBills.get(line.po) ?? []).map(id => bills.get(id).bill.branch).filter(Boolean));
       if (branches.length === 1) line.branch = branches[0];
     }
@@ -205,6 +203,11 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
       }
       rejectedPlans.push({ id: group.lines[0].po, error: error.message, bills: group.bills.map(b => b.id) });
     }
+  }
+  // AP allocation errors must not drop confirmed stock or completed shipments.
+  const included = new Set(prepared.flatMap(row => row.group.commitments.map(item => item.id)));
+  for (const item of commitments.values()) {
+    if (!included.has(item.id)) prepared.push({ group: { lines: [], bills: [], commitments: [item] }, plan: buildPlan([], []) });
   }
   const events = prepared.flatMap(r => r.plan.events).filter(e => within(e.entryDate));
   const byRule = {};

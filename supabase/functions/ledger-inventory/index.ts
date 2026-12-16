@@ -218,7 +218,20 @@ async function syncVendorBill(input: { recordId: string; entryDate: string; gros
   const deadline = Date.now() + 70_000;
   const data: { opsLines?: InventorySource[] } = await loadAirtableInventory({ start: input.entryDate, through: input.entryDate, token, linkedToken,
     scheduleToken, deadline, invoiceIds: [input.recordId], lineIds: undefined });
-  const { prepared } = planAirtableInventory(data);
+  // Keep stock receipts identifiable after a bill is linked even without a customer transaction.
+  const unresolved = (data.opsLines ?? []).filter(line => line.fields.fldRazqEU2g0dMr07 === "ERROR").map(line => line.id);
+  const postedReceipts = new Set<string>();
+  if (unresolved.length) {
+    const records = await db().begin(async tx => {
+      await tx`set local role service_role`;
+      return await tx<{ source_record_id: string }[]>`select j.source_record_id from public.journal_entries j
+        where j.source_table=${OPS_LINE} and j.source_record_id=any(${unresolved}::text[]) and j.rule_code='STK-02'
+          and j.status='posted' and j.reverses_entry_id is null
+          and not exists (select 1 from public.journal_entries r where r.reverses_entry_id=j.id and r.status='posted')`;
+    });
+    for (const row of records) postedReceipts.add(row.source_record_id);
+  }
+  const { prepared } = planAirtableInventory(data, { postedReceipts });
   const selected = prepared.find(row => row.group.bills.some(bill => bill.id === input.recordId));
   const bill = selected?.group.bills.find(row => row.id === input.recordId);
   const draft = selected?.plan.events.find(event => event.invoiceRecordId === input.recordId);

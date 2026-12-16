@@ -48,13 +48,18 @@ export function repeatedMtaLinks(lines: InventorySource[]): Set<string> {
 }
 
 export function customerAllocation(line: InventorySource, records: ReadonlyMap<string, InventorySource["fields"]>, asOf?: string,
-    repeated?: ReadonlySet<string>) {
+    repeated?: ReadonlySet<string>, shippedOnly = false) {
   let assigned = 0, shipped = 0;
   for (const id of customerMtaIds(line.fields)) {
     const f = records.get(id);
     if (!f) throw new Error("A linked Schedule MTA could not be read.");
     const types = [f[CUSTOMER_MTA.type]].flat();
     if (types.includes("Return Transaction")) continue;
+    const rawDates = asOf === undefined ? [] : [f[CUSTOMER_MTA.shipped]].flat().filter(date => date != null && date !== "");
+    const dates = [...new Set(rawDates.map(date => typeof date === "string" ? date.slice(0, 10) : ""))];
+    if (dates.length > 1 || dates.some(date => !validDate(date)))
+      throw new Error("A linked customer MTA has conflicting or invalid ship dates.");
+    if (shippedOnly && (!dates[0] || !asOf || dates[0] > asOf)) continue;
     if (repeated?.has(id)) throw new Error("A customer MTA is linked to multiple PO lines without a verified split.");
     const job = f[CUSTOMER_MTA.transaction];
     const qty = f[CUSTOMER_MTA.quantity];
@@ -64,10 +69,6 @@ export function customerAllocation(line: InventorySource, records: ReadonlyMap<s
       throw new Error("A linked customer MTA has no verifiable transaction or quantity.");
     assigned += tenths;
     if (asOf === undefined) continue;
-    const rawDates = [f[CUSTOMER_MTA.shipped]].flat().filter(date => date != null && date !== "");
-    const dates = [...new Set(rawDates.map(date => typeof date === "string" ? date.slice(0, 10) : ""))];
-    if (dates.length > 1 || dates.some(date => !validDate(date)))
-      throw new Error("A linked customer MTA has conflicting or invalid ship dates.");
     if (dates[0] && dates[0] <= asOf) shipped += tenths;
   }
   if (!Number.isSafeInteger(assigned) || !Number.isSafeInteger(shipped)) throw new Error("MTA allocation exceeds safe precision.");

@@ -46,12 +46,10 @@ test('Receipts and bills carry their vendor names and branch into every journal'
     row.postings.every(posting => posting.branch === 'Milwaukee'))));
 });
 
-test('Two partial bills accrue only the received portion not covered by the first bill', () => {
+test('A partial invoice before receipt prevents any GRNI', () => {
   const plan = buildPlan([raw], [bill(20, [raw], 6_700, '2026-10-01'), bill(21, [raw], 3_300)]);
   assert.deepEqual(pairs(plan), [
     ['STK-04A', '004.010', '211.100', '67.00'],
-    ['STK-02', '131.200', '211.200', '33.00'],
-    ['STK-03A', '211.200', '131.200', '33.00'],
     ['STK-04A', '004.010', '211.100', '33.00'],
   ]);
 });
@@ -91,8 +89,8 @@ test('One mixed bill clears both receipt balances and credits total AP once', ()
     ['STK-02', '131.200', '211.200', '100.00'],
     ['STK-02', '131.200', '211.200', '50.00'],
     ['STK-03A', '211.200', '131.200', '100.00'],
-    ['STK-04A', '004.010', '211.100', '100.00'],
     ['STK-03B', '211.200', '131.200', '50.00'],
+    ['STK-04A', '004.010', '211.100', '100.00'],
     ['STK-04B', '131.300', '211.100', '50.00'],
   ]);
 });
@@ -130,17 +128,17 @@ test('Stock consumption posts only each delta and restores the recorded issue co
   assert.throws(() => checkObservation({ ...first, assignmentQuantities: [] }), /raw customer assignments/);
 });
 
-test('the full mixed bill clears only the partially received line and splits actual invoice cost by MTA units', () => {
+test('a received date accrues the full PO line and splits actual invoice cost by MTA units', () => {
   const mixed = line(1, { customerQuantity: 40, received: { date: '2026-10-02', quantity: 50 } });
   const invoice = bill(20, [mixed], 11_000, '2026-10-03', {
     allocations: [{ lineId: mixed.id, quantity: 100, cents: 11_000 }],
   });
   const plan = buildPlan([mixed], [invoice]);
   assert.deepEqual(pairs(plan), [
-    ['STK-02', '131.200', '211.200', '50.00'],
-    ['STK-03A', '211.200', '131.200', '20.00'],
+    ['STK-02', '131.200', '211.200', '100.00'],
+    ['STK-03A', '211.200', '131.200', '40.00'],
+    ['STK-03B', '211.200', '131.200', '60.00'],
     ['STK-04A', '004.010', '211.100', '44.00'],
-    ['STK-03B', '211.200', '131.200', '30.00'],
     ['STK-04B', '131.300', '211.100', '66.00'],
   ]);
   assert.deepEqual(plan.costs, [
@@ -164,4 +162,18 @@ test('partial mixed bills need evidence of the customer units on that bill', () 
     ['STK-04B', '131.300', '211.100', '10.00'],
     ['STK-04B', '131.300', '211.100', '50.00'],
   ]);
+});
+
+test('a small invoice clears every received line of its PO once, without touching other POs', () => {
+  const other = line(2, { poCost: 5000 });
+  const later = line(3, { received: { date: '2026-10-04', quantity: 100 } });
+  const unrelated = line(4, { po: id(8) });
+  const plan = buildPlan([raw, other, later, unrelated], [bill(20, [raw], 1000), bill(21, [raw], 9000, '2026-10-05')]);
+  assert.deepEqual(pairs(plan).filter(([code]) => code.startsWith('STK-03')).map(row => row[3]), ['100.00', '50.00']);
+  assert.equal(pairs(plan).filter(([code]) => code === 'STK-02').length, 3);
+  assert.deepEqual(pairs(plan).filter(([code]) => code.startsWith('STK-04')).map(row => row[3]), ['10.00', '90.00']);
+});
+
+test('a linked invoice outside AP posting scope blocks a new receipt', () => {
+  assert.deepEqual(buildPlan([{ ...raw, linkedInvoice: true }], []).events, []);
 });

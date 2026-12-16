@@ -27,7 +27,7 @@ const hosted = [], failures = [];
 let processed = 0;
 async function runGroup({ group, plan }) {
   if (mode === 'post' && !plan.events.length && !group.commitments.length) return;
-  const identity = { po: group.lines[0].po, bills: group.bills.map(b => b.id) };
+  const identity = { po: group.lines[0]?.po ?? group.commitments[0]?.id, bills: group.bills.map(b => b.id) };
   try {
     const response = await fetch(endpoint, { method: 'POST', headers: { apikey: secret, 'Content-Type': 'application/json', 'x-region': 'us-west-2' },
       body: JSON.stringify({ mode, ...group, ...(options.includes('--bounded') && { from: start }) }), signal: AbortSignal.timeout(120_000) });
