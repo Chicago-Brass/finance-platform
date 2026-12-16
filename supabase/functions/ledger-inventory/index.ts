@@ -85,7 +85,9 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
   return await db().begin(async tx => {
     await lock(tx, [input.id, ...input.originals.map(row => row.id)]);
     const [saved] = await tx<{ same: boolean; journal_id: string; status: string }[]>`
-      select r.plan->'input'=${tx.json(input)}::jsonb as same, r.journal_id::text, j.status
+      select r.plan->'input'=${tx.json(input)}::jsonb or
+        (not (r.plan->'input' ? 'vendorDisposition') and r.plan->'input'=(${tx.json(input)}::jsonb-'vendorDisposition')) as same,
+        r.journal_id::text, j.status
       from ledger_private.inventory_customer_returns r join public.journal_entries j on j.id=r.journal_id
       where return_mta_id=${input.id}`;
     if (saved) {
