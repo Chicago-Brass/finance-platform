@@ -234,3 +234,30 @@ for(const scenario of [
   assert.equal(patches[0][snapshotField],scenario.expected);
  else assert(!Object.hasOwn(patches[0],snapshotField));
 });
+
+test('receipt cleanup clears only the exact removed receipt and verifies the saved blank', async () => {
+ const {syncInventorySourceLinks} = await import('./ledger-links.ts');
+ const {OPS_LINE} = await import('./ops-po-line.ts');
+ const id = source.recordId, field = LINK_FIELDS[OPS_LINE].reference;
+ const uuid = '11111111-2222-3333-4444-555555555555';
+ const entry = {id:uuid,environment:'main',kind:'journal',rule:'STK-02',key:'receipt'};
+ for (const mode of ['dry','unrelated','additional','exists','clear','retry']) {
+   let value = mode==='retry'?undefined:JSON.stringify({version:1,postedKeys:['main:STK-02'],
+     entries:mode==='additional'?[entry,entry]:[entry]});
+   let writes=0;
+   const sql={begin:async run=>run(async strings=>strings.join('').includes('select id from public.journal_entries')&&mode==='exists'?[{}]:[])};
+   const fetcher=async(url,opts)=>{
+     if(opts.method==='PATCH'){
+       writes++;
+       assert.deepEqual(JSON.parse(opts.body).records,[{id,fields:{[field]:null}}]);
+       value=undefined;
+     }
+     return Response.json({records:[{id,fields:{[field]:value}}]});
+   };
+   const result=await syncInventorySourceLinks(sql,OPS_LINE,[id],'fixture',fetcher,Date.now()+20000,mode==='dry',
+     {[id]:mode==='unrelated'?'other':uuid});
+   assert.equal(writes,mode==='clear'?1:0);
+   assert.equal(result.verified,['clear','retry'].includes(mode)?1:0);
+   assert.equal(result.changed,['clear','dry'].includes(mode)?1:0);
+ }
+});

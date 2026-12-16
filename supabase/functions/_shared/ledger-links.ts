@@ -121,7 +121,7 @@ async function ledgerLinkRows(tx: TransactionSql, source: LedgerSource) {
 }
 
 export async function syncInventorySourceLinks(sql: Sql, tableId: typeof VENDOR_BILL | typeof OPS_LINE | typeof RETURN_MTA_TABLE, ids: string[], token: string,
-    fetcher: typeof fetch, deadline: number, dryRun: boolean) {
+    fetcher: typeof fetch, deadline: number, dryRun: boolean, removedReceipts?: Record<string, string>) {
   const reference = LINK_FIELDS[tableId].reference;
   const ownerRules = tableId === VENDOR_BILL ? ["STK-03A", "STK-03B", "STK-04A", "STK-04B", "EXP-15"]
     : tableId === RETURN_MTA_TABLE ? ["STK-08", "STK-09", "STK-10"]
@@ -150,9 +150,37 @@ export async function syncInventorySourceLinks(sql: Sql, tableId: typeof VENDOR_
       for (const recordId of chunk) await lockLedgerSource(tx, { tableId, recordId });
       const prior = await read();
       const result = { pending: [] as string[], verified: [] as string[], changed: [] as string[] };
-      const edits: { id: string; fields: Record<string, string> }[] = [];
+      const edits: { id: string; fields: Record<string, string | null> }[] = [];
       for (const id of chunk) {
         const rows = await ledgerLinkRows(tx, { tableId, recordId: id });
+        if (removedReceipts) {
+          // Only clear the sole stale main receipt under its source lock. Never remove a live link.
+          const expected = removedReceipts[id];
+          if (tableId !== OPS_LINE || !prior.has(id) || rows.length || !expected) {
+            result.pending.push(id);
+            continue;
+          }
+          const value = prior.get(id);
+          if (value == null) {
+            result.verified.push(id);
+            continue;
+          }
+          try {
+            const saved = JSON.parse(String(value));
+            const entry = saved.entries?.[0];
+            if (saved.version !== 1 || saved.entries.length !== 1 || entry?.id !== expected ||
+                entry.environment !== "main" || entry.rule !== "STK-02" || entry.kind !== "journal" ||
+                entry.key !== "receipt" || JSON.stringify(saved.postedKeys) !== '["main:STK-02"]' ||
+                (await tx`select id from public.journal_entries where id=${expected}::uuid`).length) {
+              result.pending.push(id);
+              continue;
+            }
+            edits.push({ id, fields: { [reference]: null } });
+          } catch {
+            result.pending.push(id);
+          }
+          continue;
+        }
         if (!rows.some(row => row.status === "posted" && ownerRules.includes(row.rule)) ||
             !prior.has(id)) {
           result.pending.push(id);
@@ -179,7 +207,7 @@ export async function syncInventorySourceLinks(sql: Sql, tableId: typeof VENDOR_
       }
       const saved = await read();
       for (const row of edits) {
-        if (saved.get(row.id) !== row.fields[reference]) result.pending.push(row.id);
+        if (!saved.has(row.id) || (saved.get(row.id) ?? null) !== row.fields[reference]) result.pending.push(row.id);
         else {
           result.changed.push(row.id);
           result.verified.push(row.id);

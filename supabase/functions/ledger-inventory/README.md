@@ -126,3 +126,8 @@ Develop uses its service-authenticated `stock-count-post` and `stock-count-rever
 node --env-file=/path/to/ledger.env airtable/tools/replay-inventory-counts.mjs PRIVATE_DIR FROM THROUGH preview
 node --env-file=/path/to/ledger.env airtable/tools/replay-inventory-counts.mjs PRIVATE_DIR FROM THROUGH post recAdjustmentId
 ```
+
+For historical cleanup, service-only sync-receipt-links accepts removedReceipts keyed by
+OPS record ID with the exact deleted journal UUID as the value. Preview first. A write clears
+only a sole main STK-02 receipt when the journal is gone and no current posting remains.
+Other saved links are left intact and reported as pending.

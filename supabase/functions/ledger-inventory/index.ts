@@ -599,7 +599,11 @@ Deno.serve(async request => {
       const deadline = Date.now() + 85_000;
       const dryRun = input.dryRun !== false;
       const client = new AirtableClient(token, deadline, fetch, { readOnly: dryRun });
-      return Response.json(await syncInventorySourceLinks(db(), tableId, ids, token, client.fetch.bind(client), deadline, dryRun));
+      const removed = input.removedReceipts;
+      if (removed !== undefined && (!service || tableId !== OPS_LINE || !removed || typeof removed !== "object" ||
+          ids.some(id => typeof removed[id] !== "string" || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(removed[id]))))
+        return Response.json({ error: "Receipt cleanup requires service access and exact removed journal IDs." }, { status: 400 });
+      return Response.json(await syncInventorySourceLinks(db(), tableId, ids, token, client.fetch.bind(client), deadline, dryRun, removed));
     }
     if (input.mode === "sync-vendor-bill" && production) return Response.json(await syncVendorBill(input));
     if (input.mode === "sync-stock-changes" && production) return Response.json(await syncStockChanges(input.dryRun === true));
