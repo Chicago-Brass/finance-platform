@@ -21,6 +21,7 @@ export type CustomerReturn = {
   id: string; name?: string; transaction: string; transactionType: string; item: string;
   receivedDate: string; resolved: boolean; outcome: Outcome; quantity: number;
   originals: Original[]; destinations: Destination[];
+  vendorDisposition?: { quantity: number; branch?: string; vendorNames: string[]; po?: string };
 };
 
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
@@ -31,17 +32,21 @@ export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<
       !Object.hasOwn(customerReturnRules, input.outcome) || !positive(input.quantity))
     throw new Error("The return MTA must identify a received, resolved customer return with one outcome.");
   const rule = customerReturnRules[input.outcome];
+  const vendorReturn = input.outcome === "Request Back to Vendor";
+  const disposition = vendorReturn ? input.vendorDisposition : undefined;
   if (!input.destinations.length || input.destinations.some(dest => !IDs.test(dest.line) ||
       dest.handling !== input.outcome || !validDate(dest.date) ||
       dest.disposed !== (input.outcome === "For Disposal")))
     throw new Error("The linked disposition lines do not confirm the selected return outcome.");
-  if (input.outcome === "Request Back to Vendor" &&
+  if (vendorReturn &&
       input.destinations.some(dest => !dest.vendorReturn || dest.returnPoStatus !== "Fully Received"))
     throw new Error("The linked vendor Return PO must be Fully Received.");
+  if (vendorReturn && disposition?.quantity !== input.quantity)
+    throw new Error("The vendor Return PO line quantity must match the return MTA quantity.");
   const entryDate = [input.receivedDate, ...input.destinations.map(dest => dest.date)].sort().at(-1)!;
   if (!input.originals.length || new Set(input.originals.map(row => row.id)).size !== input.originals.length ||
-      input.originals.some(row => !IDs.test(row.id) || row.id === input.id || row.item !== input.item ||
-        !validDate(row.shipmentDate) || row.shipmentDate > input.receivedDate ||
+      input.originals.some(row => !IDs.test(row.id) || row.id === input.id ||
+        (!vendorReturn && (row.item !== input.item || !validDate(row.shipmentDate) || row.shipmentDate > input.receivedDate)) ||
         !positive(row.quantity) || !positive(row.costCents) ||
         (row.po !== undefined && !IDs.test(row.po)) || (row.line !== undefined && !IDs.test(row.line))))
     throw new Error("Link the original shipped item and verify its quantity and cost.");
@@ -51,22 +56,22 @@ export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<
   const allocations = [...input.originals].sort((a, b) => a.id.localeCompare(b.id)).map(original => {
     const quantity = input.originals.length === 1 ? input.quantity : original.quantity;
     const before = previous.get(original.id) ?? 0;
-    if (!Number.isSafeInteger(before) || before < 0 || before + quantity > original.quantity)
+    if (!vendorReturn && (!Number.isSafeInteger(before) || before < 0 || before + quantity > original.quantity))
       throw new Error("Cumulative customer returns exceed the original shipped quantity.");
-    const amount = prorate(original.costCents, before + quantity, original.quantity) -
-      prorate(original.costCents, before, original.quantity);
+    const amount = vendorReturn ? prorate(original.costCents, quantity, original.quantity)
+      : prorate(original.costCents, before + quantity, original.quantity) - prorate(original.costCents, before, original.quantity);
     if (!positive(amount)) throw new Error("The returned quantity has no positive cost at cent precision.");
     const refs = {
       amount: cents(amount),
-      branch: original.branch,
-      poRecordId: original.po,
+      branch: vendorReturn ? disposition?.branch : original.branch,
+      poRecordId: vendorReturn ? disposition?.po : original.po,
       sourceRecordIds: [...new Set([input.id, input.transaction, original.id, original.line,
         ...input.destinations.map(dest => dest.line)].filter((id): id is string => Boolean(id)))],
     };
     postings.push({ ...refs, debitAccount: { number: rule.debit }, creditAccount: { number: "004.010" } });
     return { original: original.id, quantity, cents: amount };
   });
-  const vendorNames = [...new Set(input.originals.flatMap(row => row.vendorNames))].sort();
+  const vendorNames = [...new Set(vendorReturn ? disposition?.vendorNames ?? [] : input.originals.flatMap(row => row.vendorNames))].sort();
   const event: LedgerPaymentEvent = {
     inventoryReturnRecordId: input.id,
     source: { tableId: RETURN_MTA_TABLE, recordId: input.id, recordName: input.name },

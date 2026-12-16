@@ -80,9 +80,22 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
           vendorNames: links(originalPo, po.vendor).map(id => vendorById.get(id)?.fields[vendorName]).filter(Boolean),
         };
       });
+      const vendorLines = destinations.map(dest => lineById.get(dest.line));
+      const vendorPos = distinct(vendorLines.flatMap(op => links(op, line.po)));
+      const branches = distinct((f[mta.branch] ?? []).filter(Boolean).map(value =>
+        ["Chicago", "Milwaukee", "Minneapolis", "Overhead"].includes(value) ? value : "Overhead"));
+      const vendorDisposition = action === "Request Back to Vendor" ? {
+        quantity: distinct(destinations.map(dest => dest.line)).length === destinations.length &&
+          vendorLines.every(op => qty(op?.fields[line.quantity]) !== 0)
+          ? vendorLines.reduce((sum, op) => sum + Math.abs(qty(op.fields[line.quantity])), 0) : 0,
+        branch: one(branches),
+        po: one(vendorPos),
+        vendorNames: distinct(vendorPos.flatMap(id => links(orderById.get(id), po.vendor))
+          .map(id => vendorById.get(id)?.fields[vendorName]).filter(Boolean)),
+      } : undefined;
       const input = { id: row.id, name: f[mta.name], transaction: transactionId, transactionType: transaction.fields[tx.type],
         item: one(links(row, mta.item)), receivedDate, resolved: f[mta.resolved] === true,
-        outcome: action, quantity: -qty(f[mta.quantity]), originals: originalItems, destinations,
+        outcome: action, quantity: -qty(f[mta.quantity]), originals: originalItems, destinations, ...(vendorDisposition && { vendorDisposition }),
       };
       const plan = planCustomerReturn(input);
       if (plan.event.entryDate >= from && plan.event.entryDate <= through) ready.push({ input, plan });

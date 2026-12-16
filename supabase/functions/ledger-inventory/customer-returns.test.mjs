@@ -7,6 +7,7 @@ const day = "2026-12-05";
 const input = (outcome = "Add To Stock") => ({
   id: rid(1), transaction: rid(2), transactionType: "Return Transaction", item: rid(3),
   receivedDate: day, resolved: true, outcome, quantity: 15,
+  ...(outcome === "Request Back to Vendor" && { vendorDisposition: { quantity: 15, branch: "Chicago", vendorNames: ["Test Vendor"] } }),
   originals: [{ id: rid(4), item: rid(3), shipmentDate: "2026-11-21", quantity: 30,
     costCents: 301, vendorNames: ["Test Vendor"], branch: "Chicago" }],
   destinations: [{ line: rid(5), handling: outcome, date: "2026-12-06",
@@ -110,4 +111,20 @@ test("a return with its reversal checkbox checked stays out of posting", async (
   assert.deepEqual(prepareCustomerReturns(sources, day, day), { ready: [], held: [] });
   delete row.fields[RETURN_MTA_LEDGER.reverse];
   assert.equal(prepareCustomerReturns(sources, day, day).held[0].id, row.id);
+});
+
+
+test("vendor routing uses matching current quantities and original unit cost across item and shipment discrepancies", () => {
+  const item = input("Request Back to Vendor");
+  item.quantity = 40;
+  item.vendorDisposition = { quantity: 40, branch: "Minneapolis", vendorNames: ["Return PO Vendor"], po: rid(7) };
+  item.originals[0].item = rid(8);
+  item.originals[0].shipmentDate = "2026-12-07";
+  const result = planCustomerReturn(item, new Map([[rid(4), 30]]));
+  assert.deepEqual(pairs(result.event), [["131.400", "004.010", "4.01"]]);
+  assert.equal(result.event.categories[0].postings[0].branch, "Minneapolis");
+  assert.equal(result.event.categories[0].postings[0].poRecordId, rid(7));
+  assert.deepEqual(result.event.categories[0].display.vendorNames, ["Return PO Vendor"]);
+  item.vendorDisposition.quantity = 30;
+  assert.throws(() => planCustomerReturn(item), /quantity must match/);
 });
