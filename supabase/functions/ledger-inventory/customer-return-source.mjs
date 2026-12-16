@@ -10,7 +10,7 @@ const mta = {
   outcome: "fld9Azgp37tOlRAGK", resolved: "fldaGWW00TpeFLgRu", received: "fldxMrPazbw0tt2jQ",
   receivedDate: "fldVGXv4qNnPqXclc", selectedOn: "fldeMVt4lK0lCwzWG", quantity: "fldHZ8qlXNldUYKLl",
   original: "fldmqQKV8BkRVqDcS", returns: "fldH3SEODWucOHrmM", item: "fldlYs4e6iXippxXG",
-  unitCost: "fldx28wU5LKDuLskf", vendorLine: "fldBDfEedYyxiSuI5", destination: "fldRXVl0j8qUyuvMN",
+  officialVendor: "fldrlzQ7EQA7mPsmo", unitCost: "fldx28wU5LKDuLskf", vendorLine: "fldBDfEedYyxiSuI5", destination: "fldRXVl0j8qUyuvMN",
   shipped: "fldfWjX1n4PIDUiV2", delivered: "fldcnKoxVAiqvTF0r", branch: "fld9VswbI0f5FnIwR",
 };
 const tx = { type: "fldZz3X8otDZ5yShV", items: "fldaXDqn6jU5sHSdO" };
@@ -25,6 +25,11 @@ const links = (record, field) => (record?.fields[field] ?? []).filter(id => type
 const all = (records, field) => distinct(records.flatMap(record => links(record, field)));
 const one = values => values.length === 1 ? values[0] : undefined;
 const qty = raw => typeof raw === "number" ? Math.round(raw * 10) : 0;
+
+export function stockVendors(poVendors, official) {
+  if (poVendors.length) return poVendors;
+  return distinct([official].flat().filter(value => typeof value === "string" && value.trim()).map(value => value.trim()));
+}
 
 export function isCustomerReturnCandidate(row) {
   return row?.fields[mta.resolved] === true && !row.fields[RETURN_MTA_LEDGER.reverse] &&
@@ -91,6 +96,8 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
           vendorNames: links(originalPo, po.vendor).map(id => vendorById.get(id)?.fields[vendorName]).filter(Boolean),
         };
       });
+      const disposalVendors = action === "For Disposal" && !originalItems.some(row => row.vendorNames.length)
+        ? stockVendors([], f[mta.officialVendor]) : [];
       const dispositionLines = destinations.map(dest => lineById.get(dest.line));
       const dispositionPos = distinct(dispositionLines.flatMap(op => links(op, line.po)));
       const branches = distinct((f[mta.branch] ?? []).filter(Boolean).map(value =>
@@ -103,6 +110,7 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
       };
       const stockDisposition = action === "Add To Stock" ? {
         ...disposition,
+        vendorNames: stockVendors(disposition.vendorNames, f[mta.officialVendor]),
         unitCostCents: typeof f[mta.unitCost] === "number" ? Math.round(f[mta.unitCost] * 100) : 0,
       } : undefined;
       const vendorDisposition = action === "Request Back to Vendor" ? {
@@ -116,6 +124,7 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
       const input = { id: row.id, name: f[mta.name], transaction: transactionId, transactionType: transaction.fields[tx.type],
         item: one(links(row, mta.item)), receivedDate, resolved: f[mta.resolved] === true,
         outcome: action, quantity: returnQuantity, originals: originalItems, destinations,
+        ...(disposalVendors.length && { disposalVendors }),
         ...(stockDisposition && { stockDisposition }), ...(vendorDisposition && { vendorDisposition }),
       };
       const plan = planCustomerReturn(input);

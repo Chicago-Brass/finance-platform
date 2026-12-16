@@ -87,6 +87,11 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
     await lock(tx, [input.id, ...input.originals.map(row => row.id)]);
     const [saved] = await tx<{ same: boolean; journal_id: string; status: string }[]>`
       select r.plan->'input'=${tx.json(input)}::jsonb or
+        (${input.outcome}='For Disposal' and
+          ((r.plan->'input')-'disposalVendors'::text)=(${tx.json(input)}::jsonb-'disposalVendors'::text)) or
+        (${input.outcome}='Add To Stock' and
+          ((r.plan->'input') #- '{stockDisposition,vendorNames}') =
+          (${tx.json(input)}::jsonb #- '{stockDisposition,vendorNames}')) or
         (not (r.plan->'input' ? 'vendorDisposition') and r.plan->'input'=(${tx.json(input)}::jsonb-'vendorDisposition'::text)) or
         (${input.outcome}='Add To Stock' and not (r.plan->'input' ? 'stockDisposition') and
           ((r.plan->'input')-'originals'::text)=(${tx.json(input)}::jsonb-'originals'::text-'stockDisposition'::text)) or

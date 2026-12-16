@@ -187,3 +187,20 @@ test("an unlinked vendor return uses current cost only for matching fully receiv
   row.vendorDisposition.unitCostCents = 0;
   assert.throws(() => planCustomerReturn(row), /cost/);
 });
+
+test("stock uses the Schedule vendor when there is no vendor PO", async () => {
+  const { stockVendors } = await import("./customer-return-source.mjs");
+  assert.deepEqual(stockVendors(["PO vendor"], ["Catalog"]), ["PO vendor"]);
+  assert.deepEqual(stockVendors([], [" Catalog ", "Catalog", null]), ["Catalog"]);
+  assert.deepEqual(stockVendors([], undefined), []);
+});
+
+test("a disposal without an original vendor can display the current official vendor without changing cost", () => {
+  const record = input("For Disposal");
+  record.disposalVendors = ["Official"];
+  assert.deepEqual(planCustomerReturn(record).event.categories[0].display.vendorNames, ["Test Vendor"]);
+  record.originals[0].vendorNames = [];
+  const event = planCustomerReturn(record).event;
+  assert.deepEqual(event.categories[0].display.vendorNames, ["Official"]);
+  assert.deepEqual(pairs(event), [["009.102", "004.010", "1.51"]]);
+});

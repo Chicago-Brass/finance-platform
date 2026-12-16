@@ -20,7 +20,7 @@ type Destination = {
 export type CustomerReturn = {
   id: string; name?: string; transaction: string; transactionType: string; item: string;
   receivedDate: string; resolved: boolean; outcome: Outcome; quantity: number;
-  originals: Original[]; destinations: Destination[];
+  originals: Original[]; destinations: Destination[]; disposalVendors?: string[];
   stockDisposition?: { unitCostCents: number; branch?: string; vendorNames: string[]; po?: string };
   vendorDisposition?: { quantity: number; unitCostCents?: number; branch?: string; vendorNames: string[]; po?: string };
 };
@@ -93,6 +93,7 @@ export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<
     return { original: original.id, quantity, cents: amount };
   });
   const vendorNames = [...new Set(stock?.vendorNames ?? (vendorReturn ? disposition?.vendorNames ?? [] : input.originals.flatMap(row => row.vendorNames)))].sort();
+  if (input.outcome === "For Disposal" && !vendorNames.length) vendorNames.push(...new Set(input.disposalVendors));
   const event: LedgerPaymentEvent = {
     inventoryReturnRecordId: input.id,
     source: { tableId: RETURN_MTA_TABLE, recordId: input.id, recordName: input.name },
