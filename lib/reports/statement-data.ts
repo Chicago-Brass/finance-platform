@@ -17,7 +17,7 @@ export type BalanceGrain = BalanceSheetOptions["grain"];
 export type IncomeRange = Pick<IncomeStatementOptions, "year" | "from" | "to" | "toYear" | "branch">;
 
 export type IncomeStatementData = IncomeRange & { months: Snapshot[]; previous: AccountBalance[]; posted: number; salesTaxPaid: SalesTaxPaid };
-export type BalanceSheetData = { branch?: string; asOf: string; balances: Record<string, AccountBalance[]>; posted: number };
+export type BalanceSheetData = { branch?: string; asOf: string; balances: Record<string, AccountBalance[]>; commitment?: { asOf: string; cents: number } | null; posted: number };
 
 /** One period per calendar month in the range. Quarters and years are sums of these. */
 export function incomeStatementMonths({ year, from, to, toYear }: IncomeRange): Period[] {
@@ -96,7 +96,7 @@ export function buildBalanceSheetView(data: BalanceSheetData, grain: BalanceGrai
   };
   const snapshots = periods.map(period => ({ period, accounts: at(period.to) }));
   const priorYears = new Map(columnYears.map(year => [year, at(`${year - 1}-12-31`)]));
-  const report = getBalanceSheet(options, snapshots, priorYears, data.posted);
+  const report = getBalanceSheet(options, snapshots, priorYears, data.posted, data.commitment);
   const trend = trendDates.map(date => ({ period: { key: date, label: formatDate(date), from: date, to: date }, accounts: at(date) }));
   return { options, report, analytics: getBalanceAnalytics(report, data.asOf, at(comparisonDate), trend) };
 }

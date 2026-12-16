@@ -26,7 +26,7 @@ export function balanceSheetPeriods(options: BalanceSheetOptions): Period[] {
   return dates.map((date, index) => ({ key: `p${index}`, label: formatDate(date), from: monthStart(Number(date.slice(0, 4)), 1), to: date }));
 }
 
-export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapshot[], priorYears: ReadonlyMap<number, AccountBalance[]>, posted: number): Report {
+export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapshot[], priorYears: ReadonlyMap<number, AccountBalance[]>, posted: number, commitment?: { asOf: string; cents: number } | null): Report {
   const accounts = snapshots[snapshots.length - 1].accounts, keys = snapshots.map(snapshot => snapshot.period.key);
   const group = (id: string, label: string, rows: AccountBalance[], creditPositive: boolean, depth = 2) => accountGroup(id, label, rows, snapshots, { creditPositive, summary: options.summary, depth });
   const assets = accounts.filter(row => row.account_type === "asset"), liabilities = accounts.filter(row => row.account_type === "liability");
@@ -39,11 +39,18 @@ export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapsho
     if (row.account_number === "143.200") return "deposit";
     return row.account_subtype;
   };
+  const inventory = group("inventory", "Inventory", assets.filter(row => assetGroup(row) === "inventory"), false);
+  if (!options.branch && commitment && commitment.asOf <= options.asOf) {
+    // This operational snapshot has no matching liability. Keep it outside all ledger totals.
+    inventory.lines = inventory.lines.filter(line => line.id !== "131.100" || Object.values(line.values).some(Boolean));
+    inventory.lines.push(amountLine("committed-memo", `131.100 Committed (memo only, ${formatDate(commitment.asOf)})`,
+      { [keys[keys.length - 1]]: commitment.cents }, "account", 2));
+  }
   const currentAssetGroups = [
     group("cash", "Cash and cash equivalents", assets.filter(row => assetGroup(row) === "bank"), false),
     group("receivables", "Accounts receivable, net", assets.filter(row => assetGroup(row) === "receivable"), false),
     group("other-receivables", "Other receivables", assets.filter(row => assetGroup(row) === "other-receivable"), false),
-    group("inventory", "Inventory", assets.filter(row => assetGroup(row) === "inventory"), false),
+    inventory,
     group("prepaid", "Prepaid Asset", assets.filter(row => assetGroup(row) === "prepaid"), false),
   ];
   const depreciation = group("depreciation", "Accumulated depreciation", assets.filter(row => assetGroup(row) === "depreciation"), false);

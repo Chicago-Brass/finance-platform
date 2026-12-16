@@ -69,3 +69,35 @@ test("a replay cannot release more than the cost of the returned units", () => {
   assert.throws(() => planReturnMovement(src, { ...row, assigned: 0 }, date, first.next,
     [{ quantity: 10, cents: 334 }]), /cost differs/);
 });
+
+import { readReturnedStock } from "./returned-source.ts";
+
+test("scheduled return checks verify both sources and ignore replay, reversal and ambiguous assignments", async () => {
+  const customer = "rec" + "C".repeat(14), transaction = "rec" + "D".repeat(14);
+  const mirror = "rec" + "E".repeat(14), item = "rec" + "F".repeat(14);
+  const line = { fld4sfs4UIR8lVfy7: [mta], fldRxXa1h6rZ4QgYG: [item], fldLO5tEkjGPM9MT9: "Add To Stock",
+    fldMSFjEYFAPyvdFm: 3, fldzO8j3mmHX4Nu8l: [customer], fldl2P3sBpVOGyjGR: "2026-10-04T17:00:00Z" };
+  const assignment = { fldHZ8qlXNldUYKLl: 1, fld3wDEBWG7ajWbxv: [transaction] };
+  const returned = { fld3wDEBWG7ajWbxv: [transaction], fld9Azgp37tOlRAGK: "Add To Stock", fldaGWW00TpeFLgRu: true,
+    fldxMrPazbw0tt2jQ: [true], fldVGXv4qNnPqXclc: ["2026-10-01"], fldHZ8qlXNldUYKLl: -3, fldlYs4e6iXippxXG: [item],
+    fldx28wU5LKDuLskf: 4, fldRXVl0j8qUyuvMN: [mirror], fld9VswbI0f5FnIwR: ["Chicago"] };
+  const rows = { [id]: line, [customer]: assignment, [mta]: returned,
+    [transaction]: { fldZz3X8otDZ5yShV: "Return Transaction", fldaXDqn6jU5sHSdO: [mta] },
+    [mirror]: { fldl2VLRmAYt4BqHX: id, fldiGhXnLJGTJ0pDC: [mta] } };
+  const client = { readSourceRecords: async (_, __, ids) => ids.map(id => ({ id, fields: rows[id] })) };
+  const read = previous => readReturnedStock(client, client, id, mta, date, previous);
+  const issue = await read(0);
+  assert.equal(issue.status, "ready");
+  assert.deepEqual([issue.expectedCents, issue.line.assigned, issue.date], [1200, 10, "2026-10-04"]);
+  assert.equal((await read(10)).status, "unchanged");
+  assignment.fld6y1aBBKgwSppfu = "Approved - Delete off Schedule";
+  assert.equal((await read(10)).line.assigned, 0);
+  returned.fldaGWW00TpeFLgRu = false;
+  assert.equal((await read(10)).status, "waiting");
+  returned.fldaGWW00TpeFLgRu = true;
+  assignment.fldBDfEedYyxiSuI5 = [mirror, item];
+  assert.equal((await read(10)).status, "waiting");
+  delete assignment.fldBDfEedYyxiSuI5;
+  line.fldXO0mOsft92BcAA = true;
+  assert.equal((await read(10)).status, "waiting");
+});

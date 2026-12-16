@@ -1,3 +1,4 @@
+import { readReturnedStock } from "./returned-source.ts";
 import postgres, { type TransactionSql } from "npm:postgres@3.4.9";
 import { postPayment, type LedgerPaymentEvent, type PostingResult } from "../ledger-payment/ledger.ts";
 import { buildPlan, cents, FIN_INVOICE, IDs, lineEvent, OPS_LINE, prorate, validDate, type Bill, type AllocatedCommitment, type Commitment, type Line, type PostedInventory } from "./plan.ts";
@@ -278,6 +279,33 @@ async function syncVendorBill(input: { recordId: string; entryDate: string; gros
   }
 }
 
+async function postReturnedMovement(attempt: InventoryAttemptRun, line: Parameters<typeof returnedMovement>[1],
+  date: string, expectedCents: number, dryRun: boolean, version?: number) {
+  return db().begin(async tx => {
+    await lock(tx, [line.id, ...line.returnIds]);
+    if (version !== undefined) {
+      const [current] = await tx`select version from ledger_private.inventory_snapshots where line_record_id=${line.id}`;
+      if ((current?.version ?? 0) !== version) return { status: "retry" };
+    }
+    const plan = await returnedMovement(tx, line, date, expectedCents);
+    if (!plan) return { status: "unchanged" };
+    if (dryRun) return { status: "ready", ...plan };
+    const { event, move, next } = plan;
+    attempt.event(event);
+    const result = await postPayment(db(), event, { transaction: tx, inventory: true, allowAdditionalCategories: true });
+    requirePosted(result);
+    if (result.postedCount !== 1) throw new Error("Expected one new stock movement.");
+    await tx`insert into ledger_private.inventory_snapshots values
+      (${line.id}, ${next.ordered}, ${next.available}, ${date}, ${next.version})
+      on conflict (line_record_id) do update set available_tenths=excluded.available_tenths,
+      observed_on=excluded.observed_on,version=excluded.version`;
+    await tx`insert into ledger_private.inventory_movements values
+      (${line.id}, ${next.version}, ${move.quantity}, ${move.cents}, ${result.journalEntryIds[0]}::uuid)`;
+    await attempt.save(tx, "succeeded");
+    return { status: "posted", move, journalEntryIds: result.journalEntryIds };
+  });
+}
+
 async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, deadline = Date.now() + 80_000) {
   if (typeof recordId !== "string" || !IDs.test(recordId)) throw new Error("Provide one OPS PO line ID.");
   const token = Deno.env.get("AIRTABLE_PAT");
@@ -286,6 +314,32 @@ async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, d
   if (!token || !linkedToken || !opsToken) throw new Error("FIN or OPS ledger access is unavailable.");
   const scheduleToken = ledgerWritebackToken(RETURN_MTA_TABLE, production) ?? linkedToken;
   const through = accountingDate(new Date().toISOString());
+  const returns = await db().begin(async tx => {
+    await tx`set local role service_role`;
+    return tx<{ mta: string; assigned: number; version: number; observed?: string }[]>`
+      select r.return_mta_id mta, s.observed_on::text observed, coalesce(s.ordered_tenths-s.available_tenths,0) assigned, coalesce(s.version,0) version
+      from ledger_private.inventory_customer_returns r join public.journal_entries j on j.id=r.journal_id
+      left join ledger_private.inventory_snapshots s on s.line_record_id=${recordId}
+      where j.rule_code='STK-08' and j.status='posted'
+        and r.plan#>'{input,destinations}' @> jsonb_build_array(jsonb_build_object('line',${recordId}::text))
+        and not exists(select from public.journal_entries x where x.reverses_entry_id=j.id and x.status in ('posted','pending'))`;
+  });
+  if (returns.length) {
+    if (returns.length !== 1) return { status: "waiting" };
+    const source = returns[0];
+    const read = (pat: string) => new AirtableClient(pat, deadline, fetch, { readOnly: true });
+    const candidate = await readReturnedStock(read(opsToken), read(scheduleToken), recordId, source.mta, through, source.assigned, source.observed);
+    if (candidate.status !== "ready") {
+      // Retry link writeback after a successful transaction even when quantity has not changed.
+      if (!dryRun && candidate.status === "unchanged" && source.version > 0)
+        await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId }, opsToken, fetch, deadline);
+      return candidate;
+    }
+    const result = await postReturnedMovement(new InventoryAttemptRun(runKey), candidate.line, candidate.date,
+      candidate.expectedCents, dryRun, source.version);
+    if (!dryRun && result.status === "posted") await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId }, opsToken, fetch, deadline);
+    return result;
+  }
   const data: { opsLines?: InventorySource[]; bills?: InventorySource[]; assignments?: InventorySource[];
     scheduleMtas?: InventorySource[] } = await loadAirtableInventory({ start: "0001-01-01", through, token, linkedToken,
     scheduleToken, deadline, lineIds: [recordId], invoiceIds: undefined });
@@ -495,6 +549,11 @@ async function syncStockChanges(dryRun: boolean) {
     const ids = await tx<{ id: string }[]>`
       select l.id from (
         select line_record_id as id from ledger_private.inventory_snapshots
+        union select r.plan#>>'{input,destinations,0,line}' from ledger_private.inventory_customer_returns r
+          join public.journal_entries j on j.id=r.journal_id
+          where j.rule_code='STK-08' and j.status='posted' and r.plan#>>'{input,destinations,0,line}' is not null
+            and r.plan#>'{input,destinations,1}' is null
+            and not exists(select from public.journal_entries x where x.reverses_entry_id=j.id and x.status in ('posted','pending'))
         union select unnest(${candidates}::text[])
       ) l left join ledger_private.inventory_stock_checks c on c.line_record_id=l.id
       where c.checked_at is null or c.checked_at < now() - interval '10 minutes'
@@ -714,26 +773,7 @@ Deno.serve(async request => {
     }
     if (input.mode === "returned-stock") {
       const { line, date, expectedCents } = input;
-      const attempt = run;
-      return Response.json(await db().begin(async tx => {
-        await lock(tx, [line.id, ...line.returnIds]);
-        const plan = await returnedMovement(tx, line, date, expectedCents);
-        if (!plan) return { status: "unchanged" };
-        if (input.dryRun !== false) return { status: "ready", ...plan };
-        const { event, move, next } = plan;
-        attempt.event(event);
-        const result = await postPayment(db(), event, { transaction: tx, inventory: true, allowAdditionalCategories: true });
-        requirePosted(result);
-        if (result.postedCount !== 1) throw new Error("Expected one new stock movement.");
-        await tx`insert into ledger_private.inventory_snapshots values
-          (${line.id}, ${next.ordered}, ${next.available}, ${date}, ${next.version})
-          on conflict (line_record_id) do update set available_tenths=excluded.available_tenths,
-          observed_on=excluded.observed_on,version=excluded.version`;
-        await tx`insert into ledger_private.inventory_movements values
-          (${line.id}, ${next.version}, ${move.quantity}, ${move.cents}, ${result.journalEntryIds[0]}::uuid)`;
-        await attempt.save(tx, "succeeded");
-        return { status: "posted", move, journalEntryIds: result.journalEntryIds };
-      }));
+      return Response.json(await postReturnedMovement(run, line, date, expectedCents, input.dryRun !== false));
     }
     if (input.mode === "observe") return Response.json(await observe(run, input.observation, input.dryRun === true));
     if (input.mode === "return") return Response.json(await returnDirect(run, input.cancellation));

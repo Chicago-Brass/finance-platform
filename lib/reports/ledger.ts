@@ -216,3 +216,11 @@ export async function getTChart() {
     return (data ?? []) as TChartRow[];
   });
 }
+
+export async function getInventoryCommitment(): Promise<{ asOf: string; cents: number } | null> {
+  return ledgerRead(async supabase => {
+    const { data, error } = await supabase.rpc("get_inventory_commitment_summary");
+    if (error) throw new Error("Unable to read the inventory commitment memo.");
+    return data;
+  });
+}

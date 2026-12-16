@@ -160,6 +160,17 @@ and the absence of a purchase against OPS before submitting the line. The databa
 unreversed journal, quantity, single destination, branch and movement history. Use the real return
 MTA and OPS line IDs. The original vendor PO is unnecessary. This mode has no Airtable writeback.
 
+### Scheduled reuse of returned stock
+
+The production stock watcher selects single destinations of posted, unreversed STK-08 returns
+even before the first stock snapshot exists. The OPS handler checks location, reversal and disposal
+flags, the reciprocal Schedule reference, and the current customer assignments. It holds a purchase
+link or ambiguous split for verification. On a change it rechecks the resolved return transaction,
+destination, quantity and current return cost against the original debit before posting STK-05
+or STK-06. The movement and snapshot share a transaction and a version check. A replay can retry
+OPS link synchronization without posting the movement again. Develop uses the service-only replay
+above with read-only source checks outside the hosted worker.
+
 ### Disposal reconciliation
 
 - Count unique Schedule MTA IDs separately from absolute units. Filter on Return Transaction,
