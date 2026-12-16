@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planReturnMovement } from "./return-stock.ts";
+import { planReturnMovement, returnVendor } from "./return-stock.ts";
 import { activeStockAssignments } from "./stock-intake.ts";
 
 const mta = "rec" + "A".repeat(14), id = "rec" + "B".repeat(14);
@@ -80,7 +80,7 @@ test("scheduled return checks verify both sources and ignore replay, reversal an
   const assignment = { fldHZ8qlXNldUYKLl: 1, fld3wDEBWG7ajWbxv: [transaction] };
   const returned = { fld3wDEBWG7ajWbxv: [transaction], fld9Azgp37tOlRAGK: "Add To Stock", fldaGWW00TpeFLgRu: true,
     fldxMrPazbw0tt2jQ: [true], fldVGXv4qNnPqXclc: ["2026-10-01"], fldHZ8qlXNldUYKLl: -3, fldlYs4e6iXippxXG: [item],
-    fldx28wU5LKDuLskf: 4, fldRXVl0j8qUyuvMN: [mirror], fld9VswbI0f5FnIwR: ["Chicago"] };
+    fldrlzQ7EQA7mPsmo: ["Vendor A"], fldx28wU5LKDuLskf: 4, fldRXVl0j8qUyuvMN: [mirror], fld9VswbI0f5FnIwR: ["Chicago"] };
   const rows = { [id]: line, [customer]: assignment, [mta]: returned,
     [transaction]: { fldZz3X8otDZ5yShV: "Return Transaction", fldaXDqn6jU5sHSdO: [mta] },
     [mirror]: { fldl2VLRmAYt4BqHX: id, fldiGhXnLJGTJ0pDC: [mta] } };
@@ -88,6 +88,7 @@ test("scheduled return checks verify both sources and ignore replay, reversal an
   const read = previous => readReturnedStock(client, client, id, mta, date, previous);
   const issue = await read(0);
   assert.equal(issue.status, "ready");
+  assert.deepEqual(issue.line.vendorNames, ["Vendor A"]);
   assert.deepEqual([issue.expectedCents, issue.line.assigned, issue.date], [1200, 10, "2026-10-04"]);
   assert.equal((await read(10)).status, "unchanged");
   assignment.fld6y1aBBKgwSppfu = "Approved - Delete off Schedule";
@@ -100,4 +101,16 @@ test("scheduled return checks verify both sources and ignore replay, reversal an
   delete assignment.fldBDfEedYyxiSuI5;
   line.fldXO0mOsft92BcAA = true;
   assert.equal((await read(10)).status, "waiting");
+});
+
+test("return vendor matches posted identity even when the legacy plan lacks vendors", () => {
+  const posted = ["Vendor A"];
+  assert.deepEqual(returnVendor(posted, undefined, [" Vendor A "]), posted);
+  assert.deepEqual(returnVendor(posted, [], posted), posted);
+  assert.deepEqual(returnVendor(posted, posted), posted);
+  assert.throws(() => returnVendor(null, [], posted), /vendor/);
+  assert.throws(() => returnVendor([], [], []), /vendor/);
+  assert.throws(() => returnVendor(posted, ["Vendor B"], posted), /vendor/);
+  assert.throws(() => returnVendor(posted, [], ["Vendor B"]), /vendor/);
+  assert.throws(() => returnVendor(["Vendor A", "Vendor B"]), /vendor/);
 });

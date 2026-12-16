@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateCommitments } from "./commitments.ts";
+import { calculateCommitments, withdrawnOrders } from "./commitments.ts";
 
 const id = n => 'recSTKTEST' + String(n).padStart(7, '0');
 const po = fields => ({ id: id(0), fields: {
@@ -66,4 +66,10 @@ test('unassigned stock with a missing transaction formula uses raw PO cost and r
   const [row] = calculate([po({ fldwQapzS10261spQ: [stock.id] })], [stock]).candidates;
   assert.equal(row.cents, 6369);
   assert.equal(row.shippedCents, 0);
+});
+
+test("only explicit withdrawal or cancellation clears a prior commitment", () => {
+  for (const status of ["Sent, Not Confirmed", "Cancelled"])
+    assert.deepEqual(withdrawnOrders([po({ fld2Hl3xfBE8uEvgj: status })]), [id(0)]);
+  assert.deepEqual(withdrawnOrders([po(), po({ fld2Hl3xfBE8uEvgj: undefined }), po({ fldwQapzS10261spQ: [] })]), []);
 });

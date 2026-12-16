@@ -39,5 +39,5 @@ export async function readReturnedStock(ops: AirtableClient, schedule: AirtableC
   const date = latest && latest >= ready[0].plan.event.entryDate && (!observedOn || latest > observedOn) ? latest : through;
   return { status: "ready", date, expectedCents: prorate(input.stockDisposition.unitCostCents, input.quantity, 10),
     line: { id, name: String(f.fldpESgdr8JuTzKPH ?? id), returnIds: [mta] as string[], quantity: input.quantity,
-      assigned, disposed: false, hasPurchaseCost: false } } as const;
+      assigned, vendorNames: input.stockDisposition.vendorNames, disposed: false, hasPurchaseCost: false } } as const;
 }

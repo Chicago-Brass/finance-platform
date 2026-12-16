@@ -188,6 +188,12 @@ const testFields = {
   [lineTable]: ['fldkhhHCD2qKD71rI','fldnFlk1K93bUEkFz'],
 };
 for(const scenario of [
+  {name:'a split stock bill verifies net FIN value against gross AP and discount',table:invoiceTable,
+    lineRows:[invoiceLine('STK-04A',-8000,'211.100'),invoiceLine('STK-04B',-2000,'211.100')],amount:98,discount:-2,expected:98},
+  {name:'a changed stock bill cannot establish a false snapshot',table:invoiceTable,
+    lineRows:[invoiceLine('STK-04A',-10000,'211.100')],amount:99,discount:-2},
+  {name:'a receipt clearing is separate from an undiscounted stock invoice',table:invoiceTable,
+    lineRows:[invoiceLine('STK-03A',6000,'211.200'),invoiceLine('STK-04B',-6000,'211.100')],amount:60,discount:0,expected:60},
   {name:'partial payment leaves the snapshot unset',table:paymentTable,lineRows:[bankLine('EXP-19',-6000)],amount:100},
   {name:'fully posted split payment writes the snapshot',table:paymentTable,lineRows:[bankLine('EXP-19',-6000),bankLine('EXP-20',-4000)],amount:100,expected:100},
   {name:'the invoice snapshot uses its gross receivable before an applied credit',table:invoiceTable,
@@ -206,7 +212,7 @@ for(const scenario of [
  const owner={tableId:scenario.table,recordId:source.recordId};
  const [amountField,snapshotField]=testFields[scenario.table];
  const reference=LINK_FIELDS[scenario.table].reference;
- const values={[amountField]:scenario.amount};
+ const values={[amountField]:scenario.amount,fldsPglrh1E185nU4:scenario.discount};
  if(scenario.previous!==undefined)values[snapshotField]=scenario.previous;
  const rows=[...new Set(scenario.lineRows.map(line=>line.rule))].map((rule,i)=>({
   rule,key:'',id:'journal-'+i,datetime:'2026-12-04T00:00:00.000Z',status:scenario.status??'posted',reversal_id:null,

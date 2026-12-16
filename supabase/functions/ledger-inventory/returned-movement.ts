@@ -1,7 +1,7 @@
 import type { TransactionSql } from "npm:postgres@3.4.9";
 import type { LedgerPaymentEvent } from "../ledger-payment/ledger.ts";
 import { cents, IDs, OPS_LINE, titles } from "./plan.ts";
-import { planReturnMovement, type ReturnedLine } from "./return-stock.ts";
+import { planReturnMovement, returnVendor, type ReturnedLine } from "./return-stock.ts";
 import type { Snapshot } from "./stock.ts";
 
 // Caller holds the inventory locks for the return MTA and its destination.
@@ -24,11 +24,12 @@ export async function returnedMovement(
       cogsCredit: number;
       branch: string;
       vendors: string[];
+      postedVendors: string[] | null;
     }[]
   >`
     select (r.plan#>>'{input,quantity}')::int quantity,
       array(select value->>'line' from jsonb_array_elements(r.plan#>'{input,destinations}')) destinations,
-      j.entry_date::text "postedOn", min(l.branch) branch,
+      j.entry_date::text "postedOn", j.vendor_names "postedVendors", min(l.branch) branch,
       array(select jsonb_array_elements_text(r.plan#>'{input,stockDisposition,vendorNames}')) vendors,
       (sum(l.debit-l.credit) filter(where l.account_code='131.300')*100)::int "stockDebit",
       (sum(l.credit-l.debit) filter(where l.account_code='004.010')*100)::int "cogsCredit"
@@ -66,7 +67,7 @@ export async function returnedMovement(
       ruleCode: rule,
       entryKey: "stock-" + next.version,
       transactionType: titles[rule],
-      display: { vendorNames: source.vendors },
+      display: { vendorNames: returnVendor(source.postedVendors, source.vendors, line.vendorNames) },
       postings: [{
         debitAccount: { number: debit },
         creditAccount: { number: credit },

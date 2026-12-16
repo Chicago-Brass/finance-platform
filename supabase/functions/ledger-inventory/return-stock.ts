@@ -19,6 +19,21 @@ export interface ReturnedLine {
   assigned: number;
   disposed: boolean;
   hasPurchaseCost: boolean;
+  vendorNames?: string[];
+}
+
+// A legacy plan can omit vendors. Never replace a conflicting posted identity silently.
+export function returnVendor(posted: string[] | null, saved?: string[], current?: string[]) {
+  const names = new Set<string>();
+  for (const list of [posted, saved, current]) {
+    if (list == null) continue;
+    if (!Array.isArray(list) || list.some(name => typeof name !== "string"))
+      throw new Error("Invalid return vendor evidence.");
+    for (const name of list) if (name.trim()) names.add(name.trim());
+  }
+  if (names.size !== 1 || !posted?.some(name => name.trim()))
+    throw new Error("Verify the vendor on the posted return and its sources.");
+  return [...names];
 }
 
 export function planReturnMovement(

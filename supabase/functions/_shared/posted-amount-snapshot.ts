@@ -55,7 +55,7 @@ function verifiedAmount(table: string, sourceCents: number, lines: SnapshotLine[
   return sourceCents !== 0 && lines.reduce((total, line) => total + Math.max(0, net(line)), 0) === Math.abs(sourceCents);
 }
 
-export async function provenPostedAmount(tx: TransactionSql, table: string, journalIds: string[], sourceAmount: unknown): Promise<number | undefined> {
+export async function provenPostedAmount(tx: TransactionSql, table: string, journalIds: string[], sourceAmount: unknown, discount?: unknown): Promise<number | undefined> {
   if (typeof sourceAmount !== "number" || !Number.isFinite(sourceAmount) || !journalIds.length) return;
   const [digits, exponent = "0"] = String(Math.abs(sourceAmount)).split("e");
   const cents = Math.sign(sourceAmount) * Math.round(Number(`${digits}e${Number(exponent) + 2}`));
@@ -64,5 +64,16 @@ export async function provenPostedAmount(tx: TransactionSql, table: string, jour
     ((l.debit-l.credit)*100)::bigint::text as cents, a.is_bank as bank, a.subtype='credit_card' as card
     from public.journal_lines l join public.journal_entries e on e.id=l.entry_id
     join public.accounts a on a.code=l.account_code where l.entry_id=any(${journalIds}::uuid[])`;
+  if (table === INVOICES && lines.some(line => line.rule === "STK-04A" || line.rule === "STK-04B")) {
+    // The invoice amount includes the discount. The AP accrual is gross before PAY-10.
+    const payable = lines.filter(line => line.account === "211.100");
+    if (!payable.length || payable.some(line =>
+      !["STK-04A", "STK-04B"].includes(line.rule) || Number(line.cents) >= 0)) return;
+    if (typeof discount !== "number" || !Number.isFinite(discount) || discount > 0 || cents <= 0) return;
+    const gross = payable.reduce((total, line) => total - Number(line.cents), 0);
+    if (Number.isSafeInteger(gross) && Math.abs(gross + discount * 100 - sourceAmount * 100) < 0.5000001)
+      return cents / 100;
+    return;
+  }
   if (lines.length && verifiedAmount(table, cents, lines)) return cents / 100;
 }

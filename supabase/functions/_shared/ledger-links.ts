@@ -269,12 +269,16 @@ export async function syncLedgerLinks(sql: Sql, source: LedgerSource, token: str
     if (!links.journalEntryIds.length && !clearEmpty) return { links, rolledBack: false };
     const amountFields = captureAmount !== false && rows.length && rows.every(row => row.status === "posted" && !row.reversal_id)
       ? AMOUNT_SNAPSHOT_FIELDS[source.tableId] : undefined;
+    const inventoryInvoice = amountFields && source.tableId === VENDOR_BILL &&
+      rows.some(row => row.rule === "STK-04A" || row.rule === "STK-04B");
+    const discountField = "fldsPglrh1E185nU4"; // FIN Discount Lines Total, signed
     const priorReference = await readLinkFields(source,
-      amountFields ? [reference, amountFields.amount, amountFields.snapshot] : [reference], token, fetcher, deadline);
+      amountFields ? [reference, amountFields.amount, amountFields.snapshot, ...(inventoryInvoice ? [discountField] : [])] : [reference], token, fetcher, deadline);
     if (!priorReference) throw new LedgerWritebackError("unconfirmed", { operation: "GET", status: 200, attempt: 1, reason: "invalid_response" });
     const snapshot = amountFields && (priorReference[amountFields.snapshot] == null || repostId)
       ? await provenPostedAmount(tx, source.tableId, links.journalEntryIds,
-        typeof captureAmount === "number" ? captureAmount : priorReference[amountFields.amount])
+        typeof captureAmount === "number" ? captureAmount : priorReference[amountFields.amount],
+        inventoryInvoice ? priorReference[discountField] : undefined)
       : undefined;
     const values = {
       ...(amountFields && snapshot !== undefined ? { [amountFields.snapshot]: snapshot } : {}),

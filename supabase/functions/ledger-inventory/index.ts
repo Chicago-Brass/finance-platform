@@ -306,7 +306,7 @@ async function postReturnedMovement(attempt: InventoryAttemptRun, line: Paramete
   });
 }
 
-async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, deadline = Date.now() + 80_000) {
+async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, deadline = Date.now() + 80_000, deferReturnLinks = false) {
   if (typeof recordId !== "string" || !IDs.test(recordId)) throw new Error("Provide one OPS PO line ID.");
   const token = Deno.env.get("AIRTABLE_PAT");
   const linkedToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? token;
@@ -331,15 +331,16 @@ async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, d
     const candidate = await readReturnedStock(read(opsToken), read(scheduleToken), recordId, source.mta, through, source.assigned, source.observed);
     if (candidate.status !== "ready") {
       // Retry link writeback after a successful transaction even when quantity has not changed.
-      if (!dryRun && candidate.status === "unchanged" && source.version > 0)
+      if (!dryRun && !deferReturnLinks && candidate.status === "unchanged" && source.version > 0)
         await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId }, opsToken, fetch, deadline);
       return candidate;
     }
     const result = await postReturnedMovement(new InventoryAttemptRun(runKey), candidate.line, candidate.date,
       candidate.expectedCents, dryRun, source.version);
-    if (!dryRun && result.status === "posted") await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId }, opsToken, fetch, deadline);
+    if (!dryRun && !deferReturnLinks && result.status === "posted") await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId }, opsToken, fetch, deadline);
     return result;
   }
+  if (deferReturnLinks) throw new Error("Deferred links require an existing return source.");
   const data: { opsLines?: InventorySource[]; bills?: InventorySource[]; assignments?: InventorySource[];
     scheduleMtas?: InventorySource[] } = await loadAirtableInventory({ start: "0001-01-01", through, token, linkedToken,
     scheduleToken, deadline, lineIds: [recordId], invoiceIds: undefined });
@@ -674,7 +675,9 @@ Deno.serve(async request => {
     if (input.mode === "sync-vendor-bill" && production) return Response.json(await syncVendorBill(input));
     if (input.mode === "sync-stock-changes" && production) return Response.json(await syncStockChanges(input.dryRun === true));
     if (input.mode === "sync-ops-line" && production) {
-      return Response.json(await syncOpsLine(input.recordId, input.dryRun === true, input.runKey));
+      if (input.deferReturnLinks && !service) return Response.json({ error: "Service access required." }, { status: 403 });
+      return Response.json(await syncOpsLine(input.recordId, input.dryRun === true, input.runKey, undefined,
+        input.deferReturnLinks === true));
     }
     if (!service && !["stock-count-sync", "customer-return-sync", "customer-return-retries", "preview-source"].includes(input.mode)) return Response.json({ error: "Unauthorized." }, { status: 401 });
     if (input.mode === "preview-source" && production) {

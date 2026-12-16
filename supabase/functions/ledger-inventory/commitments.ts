@@ -81,6 +81,14 @@ export async function saveCommitments(tx: TransactionSql, candidates: AllocatedC
     returning po_record_id`;
 }
 
+// A confirmation can be withdrawn after the PO has entered the tracking register.
+// Never infer cancellation from missing lines, a failed lookup or a missing status.
+export function withdrawnOrders(orders: InventorySource[]) {
+  return orders.filter(({ fields }) =>
+    fields[PO.status] === "Sent, Not Confirmed" || fields[PO.status] === "Cancelled"
+  ).map(row => row.id);
+}
+
 type Checkpoint = { state: { offset?: string; refresh?: boolean; after?: string; inventoryDone?: boolean } };
 
 export async function syncCommitmentPage(sql: Sql, client: AirtableClient, schedule: AirtableClient, from: string, to: string,
@@ -101,19 +109,20 @@ export async function syncCommitmentPage(sql: Sql, client: AirtableClient, sched
   if (state?.refresh) {
     const due = await sql<{ po_record_id: string }[]>`
       select po_record_id from ledger_private.inventory_commitments
-      where confirmed_on < ${from}::date and (allocation_as_of is null or allocation_as_of < ${to}::date)
-        and (quantity_tenths > shipped_quantity_tenths or quantity_tenths = 0)
+      where (allocation_as_of is null or allocation_as_of < ${to}::date)
         and po_record_id > ${state.after ?? ""}
-      order by po_record_id limit 30`;
+      order by po_record_id limit 100`;
     orders = await client.readSourceRecords(OPS, ORDERS, due.map(row => row.po_record_id), Object.values(PO), false);
-    if (due.length === 30) after = due.at(-1)?.po_record_id;
+    if (due.length === 100) after = due.at(-1)?.po_record_id;
   } else {
     const date = await client.sourceField(OPS, ORDERS, PO.confirmed);
     const type = await client.sourceField(OPS, ORDERS, PO.type);
     const status = await client.sourceField(OPS, ORDERS, PO.status);
     const adjustment = await client.sourceField(OPS, ORDERS, PO.adjustment);
     const statusFilter = confirmed.map(value => `${status}="${value}"`).join(",");
-    const formula = `AND(${date}>=DATETIME_PARSE("${from}"),${date}<DATEADD(DATETIME_PARSE("${to}"),1,'days'),${type}="Standard PO",OR(${statusFilter}),NOT(${adjustment}))`;
+    // A late confirmation can have a backdated Confirmed Date. Keep explicit previews bounded.
+    const start = preview ? from : from.slice(0, 4) + "-01-01";
+    const formula = `AND(${date}>=DATETIME_PARSE("${start}"),${date}<DATEADD(DATETIME_PARSE("${to}"),1,'days'),${type}="Standard PO",OR(${statusFilter}),NOT(${adjustment}))`;
     const page = await client.querySourceRecords(OPS, ORDERS, formula, Object.values(PO), preview?.offset ?? state?.offset);
     orders = page.records;
     offset = page.offset;
@@ -137,6 +146,11 @@ export async function syncCommitmentPage(sql: Sql, client: AirtableClient, sched
     const [rule] = await tx`select enabled from public.ledger_rules where rule_code='STK-01' and active and retired_at is null for share`;
     if (!rule?.enabled) return { status: "disabled" };
     const changed = await saveCommitments(tx, candidates);
+    const withdrawn = withdrawnOrders(orders);
+    if (withdrawn.length) await tx`
+      update ledger_private.inventory_commitments
+      set quantity_tenths=0,cents=0,shipped_quantity_tenths=0,shipped_cents=0,allocation_as_of=${asOf}
+      where po_record_id=any(${withdrawn}::text[]) and (allocation_as_of is null or allocation_as_of<=${asOf}::date)`;
     const done = Boolean(state?.refresh && !after);
     await tx`insert into public.ledger_daily_runs(run_key,state)
       values (${key},${tx.json({ mode: "inventory-commitments", done: true, inventoryDone: done,

@@ -182,3 +182,23 @@ above with read-only source checks outside the hosted worker.
   A manual shortage or overage requires an explicit Adjustment Context.
 - For STK-09 with no original link, use the current MTA cost only after confirming the matching
   quantity and fully received vendor Return PO. A missing destination stays unresolved.
+
+### Production inventory reconciliation
+
+The nightly commitment pass checks the calendar year containing the start date for late
+confirmations. It then rereads older or skipped register rows that still have a stale cutoff,
+including fully shipped POs. Only an explicit cancellation or change to Sent, Not Confirmed
+clears a prior commitment to zero. The register keeps its PO identity. A missing lookup does
+not establish a withdrawal. Explicit previews retain their requested date bounds.
+
+For a returned-stock movement, require a single vendor on the posted STK-08 journal. Compare
+the saved plan and current Schedule vendor when present. Missing legacy lists are allowed,
+but a conflicting vendor must be resolved before issuing stock. For a controlled backfill,
+pause the stock watcher and preview each sync-ops-line request with dryRun set to true.
+A service caller can set deferReturnLinks to true to keep OPS link writes separate from the
+transaction. Verify the journal, snapshot and version before linking. Ordinary sync can retry
+missing links on unchanged quantities. Resume the watcher after checking the links.
+
+A FIN bill snapshot uses the net Invoice Amount only if the gross payable on STK-04A and
+STK-04B agrees with that amount after applying Discount Lines Total. Do not include GRNI
+clearing lines or replace an established snapshot on a normal retry.
