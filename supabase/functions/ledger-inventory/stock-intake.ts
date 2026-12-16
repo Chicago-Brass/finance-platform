@@ -6,6 +6,12 @@ import type { Snapshot } from "./stock.ts";
 export const RETURN_TO_STOCK = "fldUzdIRoms8NNaC3";
 export const RETURN_TO_STOCK_ON = "fldRlZ44L2rxIIKVk";
 
+// The dispatcher allows 115 seconds. Leave time for the response and share the
+// budget across the batch. AirtableClient reserves 20 seconds before each read.
+export function stockCheckDeadline(started: number, now = Date.now()) {
+  return Math.min(started + 105_000, now + 45_000);
+}
+
 function links(fields: InventorySource["fields"], keys: string[]) {
   const ids = keys.flatMap(key => Array.isArray(fields[key]) ? fields[key] as string[] : []);
   return [...new Set(ids)];

@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cancelledAssignment, currentStock } from "./stock-intake.ts";
+import { cancelledAssignment, currentStock, stockCheckDeadline } from "./stock-intake.ts";
 import { stockDelta } from "./stock.ts";
 import { readSecuringBranch } from "./customer-allocations.ts";
+import { AirtableClient } from "../ledger-daily/airtable.ts";
+
+test("a scheduled stock line can read Airtable after discovery without extending the dispatch deadline", async () => {
+  const now = Date.now();
+  const started = now - 10_000;
+  const deadline = stockCheckDeadline(started, now);
+  const read = new AirtableClient("fixture", deadline, async () => new Response("ok"), { readOnly: true });
+  assert.equal(await (await read.fetch("https://example.invalid/stock")).text(), "ok");
+  assert.equal(stockCheckDeadline(started, started + 80_000), started + 105_000);
+});
 
 const id = prefix => "rec" + prefix.repeat(14);
 const line = { id: id("L"), po: id("P"), quantity: 100 };

@@ -18,7 +18,7 @@ import { readDevelopLedgerReferences, syncInventorySourceLinks, syncLedgerLinks 
 import { reverseJournals } from "../ledger-reversal/reversal.ts";
 import { accountingDate } from "../_shared/accounting-date.ts";
 import { readSecuringBranch, type InventorySource } from "./customer-allocations.ts";
-import { cancelledAssignment, currentStock, RETURN_TO_STOCK, RETURN_TO_STOCK_ON } from "./stock-intake.ts";
+import { cancelledAssignment, currentStock, RETURN_TO_STOCK, RETURN_TO_STOCK_ON, stockCheckDeadline } from "./stock-intake.ts";
 import { OPS_BASE } from "../_shared/ops-po-line.ts";
 
 const url = Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "");
@@ -528,9 +528,10 @@ async function returnDirect(run: InventoryAttemptRun, input: Cancellation) {
 }
 
 async function syncStockChanges(dryRun: boolean) {
+  const started = Date.now();
   const token = ledgerWritebackToken(OPS_LINE, production);
   if (!token) throw new Error("OPS ledger access is unavailable.");
-  const client = new AirtableClient(token, Date.now() + 25_000, fetch, { readOnly: true });
+  const client = new AirtableClient(token, stockCheckDeadline(started), fetch, { readOnly: true });
   const [returnFlag, returnDate] = await Promise.all([
     client.sourceField(OPS_BASE, OPS_LINE, RETURN_TO_STOCK),
     client.sourceField(OPS_BASE, OPS_LINE, RETURN_TO_STOCK_ON),
@@ -569,7 +570,7 @@ async function syncStockChanges(dryRun: boolean) {
   // The watcher shares Airtable's request budget with native hooks.
   for (const { id } of selected) {
     try {
-      const { status } = await syncOpsLine(id, dryRun, undefined, Date.now()+17_000);
+      const { status } = await syncOpsLine(id, dryRun, undefined, stockCheckDeadline(started));
       results[status] = (results[status] ?? 0) + 1;
     } catch (error) {
       console.error("Inventory stock check failed", { id, error: error instanceof Error ? error.message : "Unknown error" });
