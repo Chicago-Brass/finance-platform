@@ -47,22 +47,33 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
       if (!transaction?.fields[tx.items]?.includes(row.id) || transaction.fields[tx.type] !== "Return Transaction" ||
           !f[mta.received]?.includes(true) || !receivedDate || qty(f[mta.quantity]) >= 0)
         throw new Error("The return transaction, physical receipt or returned quantity could not be verified.");
-      const destinationIds = links(row, mta.destination);
-      const destinations = destinationIds.map(id => {
+      const destinationSources = links(row, mta.destination).map(id => {
         const sync = mirrorById.get(id);
         const op = lineById.get(sync?.fields[mirror.opsId]);
         if (!sync?.fields[mirror.returns]?.includes(row.id) || !op || op.fields[line.outcome] !== action)
           throw new Error("The Schedule return line has no matching OPS disposition.");
         const parent = orderById.get(one(links(op, line.po)));
-        const vendorReturn = parent?.fields[po.type] === "Return PO";
-        const routeDate = [receivedDate, day(f[mta.selectedOn]), day(op.createdTime), day(op.fields[line.received])]
-          .filter(validDate).sort().at(-1);
-        return { line: op.id, handling: action,
-          date: action === "For Disposal" ? day(op.fields[line.disposedOn]) : routeDate,
-          disposed: op.fields[line.disposed] === true, vendorReturn,
-          ...(vendorReturn && { returnPoStatus: parent.fields[po.status] }),
-        };
+        return { op, parent };
       });
+      const returnQuantity = -qty(f[mta.quantity]);
+      const confirmedVendorQuantity = action === "Request Back to Vendor"
+        ? destinationSources.filter(({ parent }) =>
+          parent?.fields[po.type] === "Return PO" && parent.fields[po.status] === "Fully Received")
+          .reduce((sum, { op }) => sum + Math.abs(qty(op.fields[line.quantity])), 0)
+        : 0;
+      // A placeholder cannot represent a second physical return when the received Return PO already covers the full MTA.
+      const destinations = destinationSources.filter(({ op }) =>
+        confirmedVendorQuantity !== returnQuantity || links(op, line.po).length || validDate(day(op.fields[line.received])))
+        .map(({ op, parent }) => {
+          const vendorReturn = parent?.fields[po.type] === "Return PO";
+          const routeDate = [receivedDate, day(f[mta.selectedOn]), day(op.createdTime), day(op.fields[line.received])]
+            .filter(validDate).sort().at(-1);
+          return { line: op.id, handling: action,
+            date: action === "For Disposal" ? day(op.fields[line.disposedOn]) : routeDate,
+            disposed: op.fields[line.disposed] === true, vendorReturn,
+            ...(vendorReturn && { returnPoStatus: parent.fields[po.status] }),
+          };
+        });
       const originalItems = (action === "Add To Stock" ? [] : links(row, mta.original)).map(id => {
         const original = originalById.get(id);
         if (!original?.fields[mta.returns]?.includes(row.id) || links(original, mta.transaction).includes(transactionId))
@@ -102,7 +113,7 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
       } : undefined;
       const input = { id: row.id, name: f[mta.name], transaction: transactionId, transactionType: transaction.fields[tx.type],
         item: one(links(row, mta.item)), receivedDate, resolved: f[mta.resolved] === true,
-        outcome: action, quantity: -qty(f[mta.quantity]), originals: originalItems, destinations,
+        outcome: action, quantity: returnQuantity, originals: originalItems, destinations,
         ...(stockDisposition && { stockDisposition }), ...(vendorDisposition && { vendorDisposition }),
       };
       const plan = planCustomerReturn(input);

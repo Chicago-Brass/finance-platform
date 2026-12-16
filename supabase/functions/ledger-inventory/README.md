@@ -50,7 +50,7 @@ The inventory writer accepts the legacy EXP-15 event when the date, payable and 
 
 The daily invoice worker recognizes existing STK-04A/B journals under the same source when
 processing an EXP-15 candidate. The production `sync-bill-links` and `sync-receipt-links`
-operations refresh Ledger References for up to 100 invoices with a posted STK-04A/B journal
+operations refresh Ledger References for up to 100 invoices with a posted inventory bill or legacy EXP-15 journal
 or PO lines with a posted STK-02 journal. They default to dry run and return any IDs whose
 references could not be confirmed. They write only the reference field and preserve other
 environments' entries.
@@ -79,7 +79,8 @@ Multiple original costs require a complete quantity allocation. Retries preserve
 - STK-08 restores cost from COGS to On-Hand Stock after the linked OPS line confirms Add To Stock.
   Use the item, returned quantity and unit cost on the return MTA. An original MTA link is optional.
 - STK-09 restores cost from COGS to Pending Return Processing after the linked Return PO reaches
-  Fully Received. The vendor credit is a later AP event.
+  Fully Received. Ignore an unreceived placeholder without a PO if the fully received Return PO lines
+  cover the return MTA quantity. The vendor credit is a later AP event.
 - STK-10 debits Inventory Adjustments and credits COGS at original item cost. The linked OPS
   line must show Dispose Stock and an actual Stock Disposed Date.
 

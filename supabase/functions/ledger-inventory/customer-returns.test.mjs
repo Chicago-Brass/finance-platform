@@ -144,3 +144,31 @@ test("restock uses the current item, quantity, and cost with or without a confli
   record.stockDisposition.unitCostCents = 0;
   assert.throws(() => planCustomerReturn(record), /unit cost on the return MTA/);
 });
+
+test("a complete vendor return ignores an unreceived placeholder without a PO", async () => {
+  const { prepareCustomerReturns } = await import("./customer-return-source.mjs");
+  const outcome = "Request Back to Vendor";
+  const row = (id, fields) => ({ id: rid(id), fields });
+  const source = {
+    returns: [row(1, {
+      fld3wDEBWG7ajWbxv: [rid(2)], fld9Azgp37tOlRAGK: outcome, fldaGWW00TpeFLgRu: true,
+      fldxMrPazbw0tt2jQ: [true], fldVGXv4qNnPqXclc: [day], fldHZ8qlXNldUYKLl: -2,
+      fldmqQKV8BkRVqDcS: [rid(4)], fldlYs4e6iXippxXG: [rid(3)], fldRXVl0j8qUyuvMN: [rid(5), rid(6)],
+    })],
+    transactions: [row(2, { fldaXDqn6jU5sHSdO: [rid(1)], fldZz3X8otDZ5yShV: "Return Transaction" })],
+    originals: [row(4, { fldH3SEODWucOHrmM: [rid(1)], fldHZ8qlXNldUYKLl: 2,
+      fldx28wU5LKDuLskf: 10, fldlYs4e6iXippxXG: [rid(3)] })],
+    mirrors: [row(5, { fldiGhXnLJGTJ0pDC: [rid(1)], fldl2VLRmAYt4BqHX: rid(7) }),
+      row(6, { fldiGhXnLJGTJ0pDC: [rid(1)], fldl2VLRmAYt4BqHX: rid(8) })],
+    lines: [row(7, { fld7nm9bfocUuT8td: [rid(9)], fldLO5tEkjGPM9MT9: outcome, fldMSFjEYFAPyvdFm: -2 }),
+      row(8, { fldLO5tEkjGPM9MT9: outcome, fldMSFjEYFAPyvdFm: -2 })],
+    orders: [row(9, { fldHPzffArRiUOPQq: "Return PO", fld2Hl3xfBE8uEvgj: "Fully Received" })],
+    vendors: [],
+  };
+  const prepared = prepareCustomerReturns(source, day, day);
+  assert.equal(prepared.held.length, 0);
+  assert.deepEqual(prepared.ready[0].input.destinations.map(line => line.line), [rid(7)]);
+  assert.deepEqual(pairs(prepared.ready[0].plan.event), [["131.400", "004.010", "20.00"]]);
+  source.lines[0].fields.fldMSFjEYFAPyvdFm = -1;
+  assert.equal(prepareCustomerReturns(source, day, day).ready.length, 0);
+});
