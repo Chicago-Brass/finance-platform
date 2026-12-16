@@ -150,6 +150,10 @@ test("depreciation, prepaid-log and shipping reversals remain isolated to their 
       source:{tableId:f.tableId,recordId:f.recordId},categories:[{ruleCode:f.rule,transactionType:"Synthetic recorded expense",postings:[{
         debitAccount:{number:f.debit},creditAccount:{number:f.credit},amount:"6.25",sourceRecordId:f.recordId,
       }]}]};
+    if(f.rule==='INV-14'){
+      value.categories[0].entryKey=JSON.stringify([id(9107),625,'airtable-history']);
+      Object.assign(value.categories[0].postings[0],{invoiceRecordId:id(9107),invoiceRecordIds:[id(9107)]});
+    }
     const posted=await postPayment(sql,value);
     assert.equal(posted.postedCount,1);
     const reversal={source:{tableId:f.tableId,recordId:f.recordId},journalEntryIds:posted.journalEntryIds,reversalDate:"2026-11-09"};
@@ -166,12 +170,12 @@ test("closed periods retain pending reversals and nonreversible rules stay prote
   const blocked = { ...request(recordId), reversalDate: "2098-01-15" };
   await sql`insert into public.accounting_periods (period_month,status) values ('2098-01-01','closed') on conflict(period_month) do update set status='closed'`;
   assert.equal((await reverseJournals(sql,blocked)).status,"pending_review");
-  assert.equal((await journals(recordId)).length, 2);
+  assert.deepEqual((await journals(recordId)).map(row=>row.status).sort(), ["pending","pending","posted","posted"]);
   const [rule] = await sql`select reversible from public.ledger_rules where rule_code='PAY-09'`;
   await sql`update public.ledger_rules set reversible=false where rule_code='PAY-09'`;
   try {
     await assert.rejects(reverseJournals(sql, request(recordId)), /reversible/);
-    assert.equal((await journals(recordId)).length, 2);
+    assert.deepEqual((await journals(recordId)).map(row=>row.status).sort(), ["pending","pending","posted","posted"]);
   } finally {
     await sql`update public.ledger_rules set reversible=${rule.reversible} where rule_code='PAY-09'`;
   }

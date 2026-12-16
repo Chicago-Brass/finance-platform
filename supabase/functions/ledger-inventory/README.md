@@ -25,7 +25,7 @@ The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Int
   Stock changes for a reciprocally linked approved cancellation and a unique posted customer bill
   cost. A direct cancellation updates available quantity in the same transaction as its journal.
   The production cron invokes `ledger_private.dispatch_inventory_stock_changes()`.
-- STK-07 records a whole bank or card payment against posted inventory bills using the existing product payment allocator. Existing EXP-16 and PAY-08 journals stay identifiable as settlement history. Mixed or legacy payments use their existing route. PAY-10 still records discounts. The writer prevents duplicate inventory and legacy bills or payments.
+- STK-07 records a whole bank or card payment against posted inventory bills using the existing product payment allocator. Bank and card payments for inventory use STK-07, including payments covering both inventory and displays. Pure display bills and payments keep EXP-15 and EXP-16 or PAY-08. Product intake checks raw Schedule quantities even when a standard PO line has an item type formula error. Signed product credits and customer bills without a standard PO use the verified FIN amounts under STK-04A. PAY-10 still records discounts. The writer prevents duplicate inventory and legacy bills or payments.
 
 Receipt journals use the vendor name from the owning OPS PO. Bill journals use their linked FIN vendor names. Bank/card and discount replays resolve display names with the same helper as the daily worker. A resumed replay uses booked deductions once per source.
 
@@ -67,7 +67,7 @@ and the two customer MTA link fields. The worker posts eligible unbilled receipt
 stock movement against the billed stock and the original issue. Retries reuse the existing
 journals and refresh the owning PO line’s Ledger References.
 
-The source loader uses read-only Airtable calls. The stock checkpoint and all test journals live in develop. The Airtable snapshot field is available for a separately authorized writeback.
+The source loader uses read-only Airtable calls. Test journals stay in develop. Each deployed environment owns its own stock checkpoints. The Airtable snapshot field is available for a separately authorized writeback.
 
 ## Customer-return disposition
 

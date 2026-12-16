@@ -1,8 +1,17 @@
 -- Reference catalog only. No users, accounting periods, journals or financial transactions.
 -- Apply with the initial migration on a new database. Never reset a hosted project to load this seed.
 
+-- Keep operator switches across repeat runs of the baseline.
+create temporary table previous_ledger_switches as
+select rule_code, enabled from public.ledger_rules where retired_at is null
+and exists (select from public.ledger_rules where rule_code='EXP-37');
+
 insert into public.accounts (code, name, account_type, subtype, normal_balance, is_bank, is_postable, active, description, airtable_record_id)
 select code, name, account_type, subtype, normal_balance, is_bank, is_postable, active, description, airtable_record_id from jsonb_populate_recordset(null::public.accounts, '[
+  {"code": "161.400", "name": "Accumulated Depreciation - Display Fixtures & Equipment", "active": true, "is_bank": false, "subtype": "contra_asset", "description": null, "is_postable": true, "account_type": "asset", "normal_balance": "credit", "airtable_record_id": "recgd38h1NPM2TzYN"},
+  {"code": "161.300", "name": "Accumulated Depreciation - Software", "active": true, "is_bank": false, "subtype": "contra_asset", "description": null, "is_postable": true, "account_type": "asset", "normal_balance": "credit", "airtable_record_id": "recAmw7pPiOtWL2VE"},
+  {"code": "161.200", "name": "Accumulated Depreciation - Leasehold Improvements", "active": true, "is_bank": false, "subtype": "contra_asset", "description": null, "is_postable": true, "account_type": "asset", "normal_balance": "credit", "airtable_record_id": "recXOfTmxzQJC4lLj"},
+  {"code": "161.100", "name": "Accumulated Depreciation - Automobiles", "active": true, "is_bank": false, "subtype": "contra_asset", "description": null, "is_postable": true, "account_type": "asset", "normal_balance": "credit", "airtable_record_id": "recHDiolEoTWv2ZAS"},
   {
     "code": "004.001",
     "name": "Product Revenue – Brass Hardware",
@@ -4034,8 +4043,8 @@ select code,name,account_type::public.account_type,subtype,normal_balance::publi
 from jsonb_to_recordset($targets$[{"code": "004.011", "name": "Purchase Discounts & Rebates", "account_type": "expense", "subtype": "contra_cogs", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "112.100", "name": "Bank \u2013 Fifth Third", "account_type": "asset", "subtype": "bank", "normal_balance": "debit", "is_bank": true, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "121.100", "name": "Accounts Receivable", "account_type": "asset", "subtype": "receivable", "normal_balance": "debit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "122.100", "name": "Insurance Claims Receivable", "account_type": "asset", "subtype": "receivable", "normal_balance": "debit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "143.200", "name": "Security Deposits", "account_type": "asset", "subtype": "other_asset", "normal_balance": "debit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "211.100", "name": "Accounts Payable", "account_type": "liability", "subtype": "payable", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "221.300", "name": "Client Credits on Account", "account_type": "liability", "subtype": "customer_funds", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "231.100", "name": "Credit Card Payable", "account_type": "liability", "subtype": "credit_card", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "311.200", "name": "Additional Paid-in Capital", "account_type": "equity", "subtype": "capital", "normal_balance": "credit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}, {"code": "316.100", "name": "Shareholder Distributions", "account_type": "equity", "subtype": "distributions", "normal_balance": "debit", "is_bank": false, "is_postable": true, "active": true, "airtable_record_id": null}]$targets$::jsonb) as a(code text,name text,account_type text,subtype text,normal_balance text,is_bank boolean,is_postable boolean,active boolean,airtable_record_id text) on conflict(code) do nothing;
 
 -- Reordered Payment T-Charts. Retire only unreferenced rules; posted history stays reversible.
-update public.ledger_rules r set active=false,enabled=false where r.category='payment' and r.rule_code not in ('PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-12','PAY-30','PAY-13','PAY-31','PAY-16','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27');
-delete from public.ledger_rules r where r.category='payment' and r.rule_code not in ('PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-12','PAY-30','PAY-13','PAY-31','PAY-16','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27')
+update public.ledger_rules r set active=false,enabled=false where r.category='payment' and r.rule_code not in ('PAY-33','PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-12','PAY-30','PAY-13','PAY-31','PAY-16','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27');
+delete from public.ledger_rules r where r.category='payment' and r.rule_code not in ('PAY-33','PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-12','PAY-30','PAY-13','PAY-31','PAY-16','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27')
  and not exists(select 1 from public.journal_entries e where e.rule_code=r.rule_code)
  and not exists(select 1 from public.ledger_posting_requests p where p.status in ('pending','approved','rejected') and p.payload::text like '%'||r.rule_code||'%');
 
@@ -4315,7 +4324,7 @@ from jsonb_populate_recordset(null::public.ledger_rules,$payment$[
 ]$payment$::jsonb)
 on conflict(rule_code) do update set category=excluded.category,sort_order=excluded.sort_order,trigger_name=excluded.trigger_name,when_to_post=excluded.when_to_post,fin_notes=excluded.fin_notes,dev_notes=excluded.dev_notes,airtable_sources=excluded.airtable_sources,reversible=excluded.reversible,active=excluded.active,enabled=excluded.enabled,debit_label=excluded.debit_label,credit_label=excluded.credit_label;
 
-delete from public.ledger_rule_lines where line_order<>1 and rule_code in ('PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-12','PAY-30','PAY-13','PAY-31','PAY-16','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27');
+delete from public.ledger_rule_lines where line_order<>1 and rule_code in ('PAY-03','PAY-28','PAY-29','PAY-08','PAY-09','PAY-10','PAY-11','PAY-30','PAY-13','PAY-31','PAY-20','PAY-21','PAY-23','PAY-32','PAY-24','PAY-27');
 insert into public.ledger_rule_lines(rule_code,side,line_order,account_code,account_selector,label) values
 ('PAY-03','debit',1,null,'invoice_payment_account','Payment account linked
 Examples: Fifth Third Bank (112.100), Nickel (0747), Fidelity (112.200)'),
@@ -8917,3 +8926,128 @@ where r.rule_code in ('EXP-08','EXP-12','EXP-22','EXP-24','EXP-25','INV-02','INV
 delete from public.ledger_rules r where r.rule_code in ('EXP-08','EXP-12','EXP-22','EXP-24','EXP-25','INV-02','INV-09','INV-11','PAY-01','PAY-02','PAY-04','PAY-05','PAY-06','PAY-07','PAY-14','PAY-15','PAY-17','PAY-18','PAY-19','PAY-22','PAY-25','PAY-26')
  and not exists(select 1 from public.journal_entries e where e.rule_code=r.rule_code)
  and not exists(select 1 from public.ledger_posting_requests p where p.payload::text like '%'||r.rule_code||'%');
+
+-- Complete the baseline after the historical catalog and seed-only account dependencies.
+update public.ledger_rules set enabled=true
+where rule_code in ('INV-07','INV-17','STK-01') and retired_at is null
+  and not exists(select from public.ledger_rules where rule_code='EXP-37')
+  and not exists(select from public.journal_entries);
+
+insert into public.ledger_rules (rule_code, category, display_code, sort_order, trigger_name, source_label, source_table, debit_label, credit_label, chart_family, implementation_status, airtable_sources, reversible, active, enabled, when_to_post)
+values
+  ('EXP-37', 'expense', 'EXP-37', 38, 'Vendor purchase rebate invoice', 'Invoices', 'tbldQXuqNEp8G5pfs', 'Accounts Payable (211.100)', 'Purchase Discounts & Rebates (004.011)', 'Vendor Purchase Rebates', 'fully', 'FIN: Invoices and Chart of Accounts', true, true, true, 'Uncanceled negative AP Non-Sales Tax invoice linked to 004.011'),
+  ('EXP-38', 'expense', 'EXP-38', 39, 'Vendor purchase rebate receipt', 'Payments', 'tblR61NG9i0giid28', 'Bank account linked on the payment', 'Accounts Payable (211.100)', 'Vendor Purchase Rebates', 'fully', 'FIN: Payments, Invoices and Chart of Accounts', true, true, true, 'Sent negative regular payment fully matching one posted EXP-37 invoice'),
+  ('PAY-33', 'payment', 'PAY-05', 6, 'Financed Purchase Recorded', 'Loan Records', 'tblzYDob4qF6Kha8u', 'Linked Asset.Asset Account', 'Loan Records.Chart of Accounts
+Example: Auto Loan Payable (232.100)', 'Loans', 'fully', 'FIN: Loan Records', true, true, true, '[Record]
+Loan Records
+
+[Primary]
+Every day at 11:00 PM America/Chicago
+
+[Secondary]
+Dashboard Sync Button
+Manual Webhook (full or single record)')
+on conflict (rule_code) do nothing;
+
+insert into public.ledger_rule_lines (rule_code, side, line_order, account_code, account_selector, label, is_optional)
+values
+  ('EXP-06', 'debit', 2, '211.100', null, 'Accounts Payable - employee insurance withholding (211.100)', true),
+  ('EXP-06', 'credit', 2, '005.004', null, 'Insurance Expense - employee deductions (005.004)', true),
+  ('EXP-15', 'debit', 2, '922.000', null, 'Freight In (922.000)', true),
+  ('EXP-15', 'debit', 3, '006.005', null, 'Display Library Replenishment (006.005)', true),
+  ('EXP-35', 'debit', 2, '005.006', null, 'Payroll Taxes (005.006)', true),
+  ('EXP-35', 'debit', 3, '525.300', null, 'Workers Compensation (525.300)', true),
+  ('EXP-37', 'debit', 1, '211.100', null, 'Accounts Payable (211.100)', false),
+  ('EXP-37', 'credit', 1, '004.011', null, 'Purchase Discounts & Rebates (004.011)', false),
+  ('EXP-38', 'debit', 1, null, 'expense_payment_account', 'Bank account linked on the payment', false),
+  ('EXP-38', 'credit', 1, '211.100', null, 'Accounts Payable (211.100)', false)
+on conflict(rule_code,side,line_order) do update set account_code=excluded.account_code,
+  account_selector=excluded.account_selector,label=excluded.label,is_optional=excluded.is_optional;
+
+update public.ledger_rules r
+set sort_order=v.position, category=v.category::public.rule_category,
+    implementation_status=v.implementation, trigger_name=v.title, display_code=v.display
+from (values
+  ('EXP-03', 13, 'expense', 'fully', 'Record a prepaid asset vendor bill', 'EXP-12'),
+  ('EXP-04', 15, 'expense', 'fully', 'Amortize a prepaid asset', 'EXP-14'),
+  ('EXP-05', 21, 'expense', 'fully', 'Employee Tech Allowance - Not Paid', 'EXP-20'),
+  ('EXP-06', 23, 'expense', 'fully', 'Payroll - W2 payroll register (per pay date), Owner', 'EXP-22'),
+  ('EXP-07', 25, 'expense', 'fully', 'Payroll - offshore - unpaid', 'EXP-24'),
+  ('EXP-09', 27, 'expense', 'fully', 'Payrol - Bonuses (Unpaid)', 'EXP-26'),
+  ('EXP-10', 18, 'expense', 'fully', 'Monthly depreciation of equipment, vehicles, fixtures', 'EXP-17'),
+  ('EXP-11', 30, 'expense', 'fully', 'Bank fees and charges shown only on the bank statement (Unpaid)', 'EXP-29'),
+  ('EXP-13', 32, 'expense', 'fully', 'Income tax accrual (quarterly)', 'EXP-31'),
+  ('EXP-15', 5, 'expense', 'fully', 'Record a display vendor bill', 'EXP-04'),
+  ('EXP-16', 6, 'expense', 'fully', 'Pay a display vendor by bank', 'EXP-05'),
+  ('EXP-17', 14, 'expense', 'fully', 'Pay a prepaid asset vendor bill', 'EXP-13'),
+  ('EXP-18', 22, 'expense', 'fully', 'Employee Tech Allowance - Paid', 'EXP-21'),
+  ('EXP-19', 24, 'expense', 'fully', 'Payroll - W2 payroll register (Paid)', 'EXP-23'),
+  ('EXP-20', 26, 'expense', 'fully', 'Payroll - offshore - paid', 'EXP-25'),
+  ('EXP-21', 28, 'expense', 'fully', 'Payrol - Bonuses (paid)', 'EXP-27'),
+  ('EXP-23', 29, 'expense', 'fully', 'Payroll - offshore - Month-end accrual Bonus (Paid)', 'EXP-28'),
+  ('EXP-26', 33, 'expense', 'fully', 'Income tax accrual (Paid)', 'EXP-32'),
+  ('EXP-27', 31, 'expense', 'fully', 'Bank fees and charges shown only on the bank statement (Paid)', 'EXP-30'),
+  ('INV-07', 16, 'expense', 'fully', 'Fixed asset purchase invoice (vehicle or fixtures) Created', 'EXP-15'),
+  ('INV-17', 17, 'expense', 'fully', 'Fixed Asset Purchase Invoice is Paid', 'EXP-16'),
+  ('OTH-01', 1, 'other', 'not_implemented', 'Vendor PRICE INCREASE - goods received in a closed month, still in our warehouse', 'OTH-01'),
+  ('OTH-02', 2, 'other', 'not_implemented', 'Vendor PRICE INCREASE - goods already SOLD to the client in a closed month', 'OTH-02'),
+  ('OTH-03', 3, 'other', 'not_implemented', 'Vendor PRICE INCREASE - some units sold, some still in stock', 'OTH-03'),
+  ('OTH-04', 4, 'other', 'not_implemented', 'Vendor SUPPLEMENTAL bill for a price increase after the original bill was booked in a closed month', 'OTH-04'),
+  ('OTH-05', 5, 'other', 'not_implemented', 'Vendor PRICE DECREASE / credit after the month closed (goods already sold)', 'OTH-05'),
+  ('OTH-06', 6, 'other', 'not_implemented', 'CUSTOMER PRICE INCREASE - order already shipped and recorded in a closed month', 'OTH-06'),
+  ('OTH-07', 7, 'other', 'not_implemented', 'Correcting a WRONG ACCOUNT used in a closed month (e.g., carrier bill coded to revenue)', 'OTH-07'),
+  ('PAY-03', 9, 'invoice_entry', 'fully', 'Client Overpayment Received', 'INV-08'),
+  ('PAY-08', 7, 'expense', 'fully', 'Pay a display vendor by company card', 'EXP-06'),
+  ('PAY-13', 12, 'expense', 'fully', 'AP Refund Payment', 'EXP-11'),
+  ('PAY-16', 7, 'payment', 'fully', 'Monthly Loan Repayment (Principal and Interest)', 'PAY-06'),
+  ('PAY-20', 9, 'payment', 'fully', 'Owner distribution paid', 'PAY-08'),
+  ('PAY-21', 8, 'payment', 'fully', 'Owner puts money into the company', 'PAY-07'),
+  ('PAY-23', 10, 'payment', 'fully', 'Insurance claim payout received', 'PAY-09'),
+  ('PAY-24', 20, 'expense', 'fully', 'Security deposit paid (lease)', 'EXP-19'),
+  ('PAY-27', 11, 'payment', 'fully', 'Credit-card rebate earned (cash back)', 'PAY-10'),
+  ('PAY-31', 5, 'payment', 'fully', 'Loan Funding Recorded', 'PAY-04'),
+  ('PAY-32', 19, 'expense', 'fully', 'Security Deposit with Chart of Account Security Deposit', 'EXP-18'),
+  ('STK-01', 1, 'inventory', 'fully', 'Track confirmed PO commitments through shipment', 'STK-01')
+) v(code,position,category,implementation,title,display)
+where r.rule_code=v.code and r.retired_at is null;
+-- Keep stable rule identifiers, historical links and current enabled flags.
+update public.ledger_rules r
+set trigger_name = v.title, when_to_post = v.description
+from (values
+  ('STK-01', 'Track confirmed PO commitments through shipment',
+   'Each night, track all costed units on confirmed standard POs, including unallocated units. Reduce the outstanding cost for shipped MTA quantities using Shipped Out Date, capped at the ordered quantity. Tracking only.'),
+  ('STK-07', 'Pay the vendor by bank or company card',
+   'Post one sent bank or company card payment when all linked product bills are posted and at least one is an inventory bill. Include display shares in the same payment and preserve branch and discount allocations.'),
+  ('EXP-15', 'Record a display vendor bill',
+   'Post display-only bills to Display Library Replenishment. Ordinary product bills use STK-04A/B. Separate mixed PO types before posting.'),
+  ('EXP-16', 'Pay a display vendor by bank',
+   'Post display-only bank payments here. Use STK-07 for payments that include an inventory bill.'),
+  ('PAY-08', 'Pay a display vendor by company card',
+   'Post display-only company card payments here. Use STK-07 for payments that include an inventory bill.')
+) v(code,title,description)
+where r.rule_code=v.code and r.retired_at is null;
+
+update public.ledger_rules
+set debit_label='Display Library Replenishment (006.005)',
+    dev_notes=replace(dev_notes,'Display Library Replenishment (006.005) for Display bills. For regular purchases, Cost of Goods Sold (004.010) and Freight In (922.000).','Display Library Replenishment (006.005) for display bills. Ordinary purchases use STK-04A/B.')
+where rule_code='EXP-15' and retired_at is null;
+
+update public.ledger_rules r set enabled=s.enabled
+from previous_ledger_switches s where r.rule_code=s.rule_code and r.retired_at is null
+  and r.enabled is distinct from s.enabled;
+drop table pg_temp.previous_ledger_switches;
+
+-- Retain current line selectors and labels when restoring an older catalog.
+update public.ledger_rule_lines set account_code=null, account_selector='credit_card',
+  label='AMEX Credit Card (231.101) • Chase Credit Card (231.102)'
+where rule_code='EXP-02' and side='credit' and line_order=1;
+update public.ledger_rule_lines set label='Prepaid Asset (135.000)'
+where account_code='135.000' and label='Prepaid Expenses (135.000)';
+update public.ledger_rule_lines
+set label=replace(label,'Credit Card Clearing (231.100)','AMEX Credit Card (231.101) • Chase Credit Card (231.102)')
+where account_selector='expense_payment_account' and label like '%Credit Card Clearing (231.100)%';
+
+update public.ledger_rule_lines l set label=a.name||' ('||a.code||')'
+from public.accounts a where l.account_code=a.code and ((l.rule_code='INV-10'
+  and l.side='credit' and l.line_order=2 and a.code='007.012')
+  or (l.rule_code in ('PAY-12','PAY-16') and l.side='debit' and l.line_order>1));

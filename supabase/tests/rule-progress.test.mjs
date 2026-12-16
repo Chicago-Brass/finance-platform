@@ -9,12 +9,12 @@ if(!url||!['localhost','127.0.0.1'].includes(new URL(url).hostname))throw Error(
 const sql=postgres(url,{prepare:false,max:2,onnotice(){}});after(()=>sql.end());
 const rule='PROG-TEST',sourceTable='tbldQXuqNEp8G5pfs',id=n=>'rec'+String(n).padStart(14,'0');
 const approved='progress-viewer@example.test';
-async function viewer(email,fn){return sql.begin(async tx=>{await tx`set local role authenticated`;await tx`select set_config('request.jwt.claims',${JSON.stringify({email,role:'authenticated'})},true)`;return fn(tx);});}
+async function viewer(email,fn){return sql.begin(async tx=>{await tx`set local role authenticated`;await tx`select set_config('request.jwt.claims',${JSON.stringify({sub:crypto.randomUUID(),email,role:'authenticated'})},true)`;return fn(tx);});}
 async function overview(tx=sql,args={}){const [row]=await tx`select public.get_ledger_rule_progress(${args.from??null}::date,${args.to??null}::date,${args.q??''},${args.category??''},${args.implementation??''},${args.enabled??'all'},${args.rule??rule},${args.page??1},${args.size??50}) result`;return row.result;}
 async function detail(tx=sql,page=1){const [row]=await tx`select public.get_ledger_rule_journals(${rule},null,null,${page}) result`;return row.result;}
 let journalId;
 test('progress metadata and real posted/reversal counts do not depend on telemetry history',async()=>{
- await sql`insert into app_users(email,role) values(${approved},'viewer')`;
+ await sql`insert into app_users(email,role,can_view_maintenance) values(${approved},'viewer',true)`;
  await sql`insert into ledger_rules(rule_code,category,sort_order,trigger_name,enabled,reversible,source_table,source_label,implementation_status,chart_family,debit_label,credit_label)
  values(${rule},'other',1,'Progress accounting test',true,true,${sourceTable},'Invoices','fully','Vendor purchases','Utilities 006.002','Fifth Third 112.100')`;
  const packet={invoiceRecordId:id(14001),eventType:'entry_requested',entryDate:'2026-11-18',categories:[{ruleCode:rule,transactionType:'Progress accounting test',postings:[{debitAccount:{number:'006.002'},creditAccount:{number:'112.100'},amount:'12.50',branch:'Chicago'}]}]};
@@ -22,7 +22,7 @@ test('progress metadata and real posted/reversal counts do not depend on telemet
  let result=await viewer(approved,tx=>overview(tx));assert.equal(result.rules.length,1);let row=result.rules[0];assert.equal(row.postedCount,1);assert.equal(row.reversalCount,0);assert.equal(row.succeededCount,0);assert.equal(row.failedCount,0);assert(result.trackingSince);assert.equal(row.family,'Vendor purchases');
  await reverseJournals(sql,{source:{tableId:sourceTable,recordId:id(14001)},reversalDate:'2026-11-18'});
  result=await viewer(approved,tx=>overview(tx));row=result.rules[0];assert.equal(row.postedCount,1);assert.equal(row.reversalCount,1);assert.equal(result.summary.posted,1);
- const data=await viewer(approved,tx=>detail(tx));assert.equal(data.total,2);assert.equal(data.journals.length,2);assert(data.journals.some(j=>j.id===journalId));assert(data.journals.some(j=>j.isReversal));assert(data.journals.every(j=>j.lines.length===2));assert(data.journals.every(j=>j.lines.every(l=>l.branch==='Chicago'&&l.accountName)));assert(data.journals.every(j=>j.auditLink.includes(id(14001))));assert.equal(data.attemptsLimit,20);assert.equal((await detail(sql,2)).journals.length,0);
+ const data=await viewer(approved,tx=>detail(tx));assert.equal(data.total,2);assert.equal(data.journals.length,2);assert(data.journals.some(j=>j.id===journalId));assert(data.journals.some(j=>j.isReversal));assert(data.journals.every(j=>j.lines.length===2));assert(data.journals.every(j=>j.lines.every(l=>l.branch==='Chicago'&&l.accountName)));assert(data.journals.every(j=>j.auditLink.includes(id(14001))));assert.equal(data.attemptsLimit,20);assert.equal((await viewer(approved,tx=>detail(tx,2))).journals.length,0);
 });
 test('rule attempts persist with the checkpoint, dedupe resume writes, and preserve precise Chicago date boundaries',async()=>{
  const runId=crypto.randomUUID(),lease=crypto.randomUUID();
@@ -43,13 +43,13 @@ test('lost lease rolls back attempt metadata together with its checkpoint',async
 test('approved reads filter/search all account labels; retired rules vanish without deleting accounting history',async()=>{
  assert.equal((await viewer(approved,tx=>overview(tx,{q:'112.100'}))).total,1);assert.equal((await viewer(approved,tx=>overview(tx,{q:'Invoices'}))).total,1);
  assert.equal((await viewer(approved,tx=>overview(tx,{q:'not found'}))).total,0);assert.equal((await viewer(approved,tx=>overview(tx,{enabled:'disabled'}))).total,0);
- await sql`update ledger_rules set retired_at=now(),enabled=false where rule_code=${rule}`;assert.equal((await viewer(approved,tx=>overview(tx))).total,0);assert.equal(await detail(),null);const [count]=await sql`select count(*) n from journal_entries where rule_code=${rule}`;assert.equal(Number(count.n),2);await sql`update ledger_rules set retired_at=null,enabled=true where rule_code=${rule}`;
+ await sql`update ledger_rules set retired_at=now(),enabled=false where rule_code=${rule}`;assert.equal((await viewer(approved,tx=>overview(tx))).total,0);assert.equal(await viewer(approved,tx=>detail(tx)),null);const [count]=await sql`select count(*) n from journal_entries where rule_code=${rule}`;assert.equal(Number(count.n),2);await sql`update ledger_rules set retired_at=null,enabled=true where rule_code=${rule}`;
 });
 test('progress obeys approved-user RLS and never grants browser writes or anonymous function execution',async()=>{
- assert.equal((await viewer('outsider@example.test',tx=>overview(tx))).total,0);
+ await assert.rejects(()=>viewer('outsider@example.test',tx=>overview(tx)),e=>e.code==='42501');
  await assert.rejects(()=>viewer(approved,tx=>tx`insert into ledger_rule_attempts(run_id,rule_code,source_table,source_record_id,outcome) values(${crypto.randomUUID()},${rule},${sourceTable},${id(14030)},'succeeded')`),e=>e.code==='42501');
  await assert.rejects(()=>sql.begin(async tx=>{await tx`set local role anon`;return overview(tx);}),e=>e.code==='42501');
- await assert.rejects(()=>overview(sql,{page:0}),e=>e.code==='22023');await assert.rejects(()=>overview(sql,{from:'2026-11-18',to:'2026-11-17'}),e=>e.code==='22023');
+ await assert.rejects(()=>viewer(approved,tx=>overview(tx,{page:0})),e=>e.code==='22023');await assert.rejects(()=>viewer(approved,tx=>overview(tx,{from:'2026-11-18',to:'2026-11-17'})),e=>e.code==='22023');
 });
 test('period overview includes a month containing only posted journals',async()=>{
  const month='2099-11-01';
@@ -72,7 +72,7 @@ test('journal detail pages contain 25 complete entries without gaps or duplicate
 });
 test('existing catalog RLS allows active admins to toggle while denying viewer, finance and anonymous writes',async()=>{
  const admin='progress-admin@example.test',finance='progress-finance@example.test',inactive='progress-inactive@example.test';
- await sql`insert into app_users(email,role,active) values(${admin},'admin',true),(${finance},'finance',true),(${inactive},'admin',false)`;
+ await sql`insert into app_users(email,role,active,can_view_maintenance) values(${admin},'admin',true,true),(${finance},'finance',true,true),(${inactive},'admin',false,true)`;
  for(const email of [approved,finance,inactive,'unknown@example.test']){
   const changed=await viewer(email,tx=>tx`update ledger_rules set enabled=false where rule_code=${rule} and retired_at is null returning rule_code`);assert.equal(changed.length,0,email);
  }

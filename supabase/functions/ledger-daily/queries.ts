@@ -30,7 +30,8 @@ export function candidateFormula(category: CategoryDefinition, query: FormulaBui
         if (!repost) parts.push(query.eq(category.tableId, fields.reverse, 0), `${query.field(category.tableId, fields.reverseDate)}=BLANK()`);
         // Targeted retries verify the database and all links even after a partially saved marker.
         if (!recordId && !query.ignorePostingMarkers) {
-            const codes = category.code === "EXP-15" ? [category.code, "STK-04A", "STK-04B"] : [category.code];
+            const codes = category.code === "EXP-15" ? [category.code, "STK-04A", "STK-04B"] :
+                ["PAY-08", "EXP-16"].includes(category.code) ? [category.code, "STK-07"] : [category.code];
             for (const code of codes) {
                 const key = postedKey(code);
                 parts.push(`FIND(${JSON.stringify(JSON.stringify(key))},${query.field(category.tableId, fields.reference)}&"")=0`);

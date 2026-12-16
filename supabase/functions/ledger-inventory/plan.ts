@@ -53,7 +53,7 @@ export interface PostedInventory {
   releases: Map<string, { line: string; cents: number; rule: string }[]>;
 }
 export const titles: Record<string, string> = {
-  "STK-01": "Confirm a PO for a customer order",
+  "STK-01": "Track confirmed PO commitments through shipment",
   "STK-02": "Goods arrive before the vendor bill",
   "STK-03A": "Vendor bills received goods for a customer order",
   "STK-03B": "Vendor bills received goods purchased for stock",

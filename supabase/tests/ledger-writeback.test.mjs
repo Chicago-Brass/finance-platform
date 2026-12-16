@@ -18,6 +18,13 @@ const category = (code = "PAY-09", key = "") => ({ ruleCode: code, entryKey: key
 const payment = n => ({ paymentRecordId: id(n), eventType: "sent", entryDate: "2026-11-01", categories: [category()] });
 const count = async recordId => Number((await sql`select count(*) as n from public.journal_entries where source_record_id=${recordId}`)[0].n);
 
+function references(raw, kind = "journal") {
+  const saved = JSON.parse(raw);
+  assert.equal(saved.version, 1);
+  assert.deepEqual(saved.postedKeys, [...new Set(saved.entries.filter(e => e.kind === "journal").map(e => e.environment + ":" + e.rule))].sort());
+  return saved.entries.filter(e => e.kind === kind && e.environment === "main");
+}
+
 function airtable() {
   const records = new Map(), calls = [];
   const fetcher = async (url, options) => {
@@ -42,17 +49,17 @@ test("original payment webhook writes complete structured links and independentl
   event.categories.push(category("PAY-08", "231.100"));
   const result = await postAndSync(sql, event, token, a.fetcher);
   assert.equal(result.postedCount, 2);
-  assert.deepEqual(a.calls.map(c => c.method), ["PATCH", "GET"]);
+  assert.deepEqual(a.calls.map(c => c.method), ["GET", "PATCH", "GET"]);
   const fields = LINK_FIELDS[P], saved = a.records.get(`${P}/${event.paymentRecordId}`);
-  assert.deepEqual(JSON.parse(saved[fields.postings]), result.ledgerPostings);
+  assert.deepEqual(references(saved[fields.reference]).map(({id, rule, key}) => ({id, rule, key})), result.ledgerPostings.map(({id, rule, key}) => ({id, rule, key})));
   assert.equal(result.ledgerPostings.length, 2);
   assert(result.ledgerPostings.every(p => /^\d{4}-.*T.*Z$/.test(p.datetime) && p.id));
   assert.deepEqual(result.ledgerPostings.map(p => [p.rule, p.key]), [["PAY-08", "231.100"], ["PAY-09", ""]]);
-  assert.deepEqual(JSON.parse(saved[fields.reversalIds]), []);
+  assert.deepEqual(references(saved[fields.reference], "reversal").map(e => e.id), []);
   a.records.clear();
   const retried = await postAndSync(sql, event, token, a.fetcher);
   assert.equal(retried.duplicateCount, 2); assert.equal(await count(event.paymentRecordId), 2);
-  assert.equal(JSON.parse(a.records.get(`${P}/${event.paymentRecordId}`)[fields.ids]).length, 2);
+  assert.equal(references(a.records.get(`${P}/${event.paymentRecordId}`)[fields.reference]).map(e => e.id).length, 2);
 });
 
 test("native invoice creation and payment-triggered invoice packets update the invoice, not the payment", async () => {
@@ -74,7 +81,7 @@ test("writeback keeps prior event categories and restores the entire source jour
   const result = await postAndSync(sql, later, token, a.fetcher);
   assert.equal(result.journalEntryIds.length, 1, "existing response still describes the submitted event");
   assert.equal(result.ledgerPostings.length, 2, "Airtable receives all source-owned original journals");
-  assert.equal(JSON.parse(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].ids]).length, 2);
+  assert.equal(references(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].reference]).map(e => e.id).length, 2);
 });
 
 test("unreadable Airtable retains journals and reports an unconfirmed outcome", async t => {
@@ -111,11 +118,11 @@ test("lost PATCH response without a save rolls back every new journal and its li
     const parsed = new URL(url);
     assert.equal(parsed.searchParams.get("maxRecords"), "1");
     assert.equal(parsed.searchParams.get("filterByFormula"), `RECORD_ID()="${event.paymentRecordId}"`);
-    assert.deepEqual(parsed.searchParams.getAll("fields[]").sort(), Object.values(LINK_FIELDS[P]).sort());
+    assert(parsed.searchParams.getAll("fields[]").includes(LINK_FIELDS[P].reference));
     return Response.json({ records: [{ id: event.paymentRecordId, fields: {} }] });
   };
   await assert.rejects(() => postAndSync(sql, event, token, fetcher), error => error.outcome === "rolled_back");
-  assert.deepEqual(calls, ["PATCH", "GET", "PATCH", "GET", "PATCH", "GET"]);
+  assert.deepEqual(calls, ["GET", "PATCH", "GET", "PATCH", "GET", "PATCH", "GET"]);
   assert.equal(await count(event.paymentRecordId), 0);
   assert.equal(Number((await sql`select count(*) as n from public.journal_lines where airtable_record_id=${event.paymentRecordId}`)[0].n), 0);
   const retry = await postAndSync(sql, event, token, airtable().fetcher);
@@ -141,7 +148,8 @@ test("a partial save containing a new ID never deletes its journals", async t =>
     const response = await a.fetcher(url, options);
     if (options.method === "PATCH") {
       const saved = a.records.get(`${P}/${event.paymentRecordId}`);
-      delete saved[LINK_FIELDS[P].postings];
+      const field = LINK_FIELDS[P].reference;
+      saved[field] = JSON.stringify({ ...JSON.parse(saved[field]), postedKeys: [] });
       throw new Error("Partial save; response lost");
     }
     return response;
@@ -149,7 +157,7 @@ test("a partial save containing a new ID never deletes its journals", async t =>
   await assert.rejects(() => postAndSync(sql, event, token, partial), error => error.outcome === "unconfirmed");
   assert.equal(await count(event.paymentRecordId), 1);
   const saved = a.records.get(`${P}/${event.paymentRecordId}`);
-  assert.equal(JSON.parse(saved[LINK_FIELDS[P].ids]).length, 1);
+  assert.equal(JSON.parse(saved[LINK_FIELDS[P].reference]).entries.length, 1);
 });
 
 test("lost PATCH and GET responses never authorize deletion", async t => {
@@ -167,7 +175,7 @@ test("lost PATCH and GET responses never authorize deletion", async t => {
 test("daily posting uses verified writeback and does not retry a permanent rejection", async () => {
   const event = payment(9324), a = airtable(), daily = new DatabaseLedgerStore(sql, token, a.fetcher);
   const result = await daily.post(event);
-  assert.equal(result.postedCount, 1); assert.deepEqual(a.calls.map(c => c.method), ["PATCH", "GET"]);
+  assert.equal(result.postedCount, 1); assert.deepEqual(a.calls.map(c => c.method), ["GET", "PATCH", "GET"]);
   const bad = payment(9325);
   const rejected = new DatabaseLedgerStore(sql, token, async (url, options) => options.method === "PATCH" ? new Response("rejected", { status: 422 }) :
     Response.json({ records: [{ id: bad.paymentRecordId, fields: {} }] }));
@@ -212,9 +220,9 @@ test("reversal refreshes metadata and both ID arrays for all journals, and retri
     const result = await reverseAndSync(sql, request, token, a.fetcher);
     assert.equal(result.reversedCount, 0); assert.equal(result.duplicateCount, 2);
     const saved = a.records.get(`${tableId}/${recordId}`), fields = LINK_FIELDS[tableId];
-    assert.deepEqual(JSON.parse(saved[fields.postings]), result.ledgerPostings);
-    assert.deepEqual(JSON.parse(saved[fields.ids]), result.journalEntryIds);
-    assert.deepEqual(JSON.parse(saved[fields.reversalIds]), result.reversalJournalEntryIds);
+    assert.deepEqual(references(saved[fields.reference]).map(({id, rule, key}) => ({id, rule, key})), result.ledgerPostings.map(({id, rule, key}) => ({id, rule, key})));
+    assert.deepEqual(references(saved[fields.reference]).map(e => e.id), result.journalEntryIds);
+    assert.deepEqual(references(saved[fields.reference], "reversal").map(e => e.id), result.reversalJournalEntryIds);
     assert.equal(result.ledgerPostings.length, 2, "only originals belong in the posted-category cache");
     await reverseAndSync(sql, request, token, a.fetcher); assert.equal(await count(recordId), 4);
   }
@@ -236,8 +244,8 @@ test("reversal retries a transient rejected metadata PATCH without creating anot
   const request = { source: { tableId: P, recordId: event.paymentRecordId }, reversalDate: "2026-11-09" };
   const result = await reverseAndSync(sql, request, token, fetcher);
   assert.equal(result.reversedCount, 1); assert.equal(await count(event.paymentRecordId), 2);
-  assert.deepEqual(a.calls.map(c => c.method), ["PATCH", "GET", "PATCH", "GET"]);
-  assert.deepEqual(JSON.parse(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].reversalIds]), result.reversalJournalEntryIds);
+  assert.deepEqual(a.calls.map(c => c.method), ["GET", "PATCH", "GET", "PATCH", "GET"]);
+  assert.deepEqual(references(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].reference], "reversal").map(e => e.id), result.reversalJournalEntryIds);
   const replay = await reverseAndSync(sql, request, token, a.fetcher);
   assert.equal(replay.reversedCount, 0); assert.equal(replay.duplicateCount, 1); assert.equal(await count(event.paymentRecordId), 2);
 });
@@ -253,8 +261,8 @@ test("reversal verifies a saved PATCH with a lost response without retrying or d
     return saved;
   });
   assert.equal(result.reversedCount, 1); assert.equal(await count(event.paymentRecordId), 2);
-  assert.deepEqual(a.calls.map(c => c.method), ["PATCH", "GET"]);
-  assert.deepEqual(JSON.parse(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].reversalIds]), result.reversalJournalEntryIds);
+  assert.deepEqual(a.calls.map(c => c.method), ["GET", "PATCH", "GET"]);
+  assert.deepEqual(references(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].reference], "reversal").map(e => e.id), result.reversalJournalEntryIds);
 });
 
 test("posting recovers two transient writeback failures with exactly one balanced journal", async t => {
@@ -268,8 +276,8 @@ test("posting recovers two transient writeback failures with exactly one balance
     return a.fetcher(url, options);
   });
   assert.equal(result.postedCount, 1); assert.equal(await count(event.paymentRecordId), 1);
-  assert.deepEqual(a.calls.map(call => call.method), ["PATCH", "GET", "PATCH", "GET", "PATCH", "GET"]);
-  assert.deepEqual(JSON.parse(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].ids]), result.journalEntryIds);
+  assert.deepEqual(a.calls.map(call => call.method), ["GET", "PATCH", "GET", "PATCH", "GET", "PATCH", "GET"]);
+  assert.deepEqual(references(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].reference]).map(e => e.id), result.journalEntryIds);
   const [totals] = await sql`select sum(l.debit) as debit,sum(l.credit) as credit from public.journal_lines l join public.journal_entries e on e.id=l.entry_id where e.source_record_id=${event.paymentRecordId}`;
   assert.equal(totals.debit, totals.credit);
   const replay = await postAndSync(sql, event, token, a.fetcher);
@@ -297,8 +305,8 @@ test("concurrent metadata syncs serialize by source and preserve both event cate
   await postPayment(sql, event);
   await postPayment(sql, { ...event, eventType: "reconciled", categories: [category("PAY-13")] });
   await Promise.all([syncLedgerLinks(sql, { tableId: P, recordId: event.paymentRecordId }, token, a.fetcher), syncLedgerLinks(sql, { tableId: P, recordId: event.paymentRecordId }, token, a.fetcher)]);
-  assert.deepEqual(a.calls.map(c => c.method), ["PATCH", "GET", "PATCH", "GET"]);
-  assert.equal(JSON.parse(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].postings]).length, 2);
+  assert.deepEqual(a.calls.map(c => c.method), ["GET", "PATCH", "GET", "GET", "PATCH", "GET"]);
+  assert.equal(references(a.records.get(`${P}/${event.paymentRecordId}`)[LINK_FIELDS[P].reference]).length, 2);
 });
 
 test("daily writeback shares the native source lock and complete verified journal lists", async () => {
@@ -311,10 +319,10 @@ test("daily writeback shares the native source lock and complete verified journa
     syncLedgerLinks(sql, { tableId: P, recordId: event.paymentRecordId }, token, a.fetcher),
   ]);
   assert.equal(refs.length, 2);
-  assert.deepEqual(a.calls.map(c => c.method), ["PATCH", "GET", "PATCH", "GET"]);
+  assert.deepEqual(a.calls.map(c => c.method), ["GET", "PATCH", "GET", "GET", "PATCH", "GET"]);
   const saved = a.records.get(`${P}/${event.paymentRecordId}`), fields = LINK_FIELDS[P];
-  assert.equal(JSON.parse(saved[fields.ids]).length, 2);
-  assert.deepEqual(JSON.parse(saved[fields.reversalIds]), []);
+  assert.equal(references(saved[fields.reference]).map(e => e.id).length, 2);
+  assert.deepEqual(references(saved[fields.reference], "reversal").map(e => e.id), []);
   assert.equal(await count(event.paymentRecordId), 2);
 });
 
@@ -324,20 +332,20 @@ test("depreciation, prepaid and shipping records write to their own source field
     const a = airtable();
     const event = { [field]: id(n), eventType: "created", entryDate: "2026-11-01", categories: [{ ruleCode: rule, transactionType: "Existing log entry", postings: [{ debitAccount: { number: debit }, creditAccount: { number: credit }, amount: "1.00" }] }] };
     if(rule==='INV-14'){
-      const deposit=id(9371);
+      const deposit=id(9371);event.depositInvoiceAmountCents=100;
       await postPayment(sql,{invoiceRecordId:deposit,eventType:'entry_requested',entryDate:'2026-11-01',categories:[{ruleCode:'INV-12',transactionType:'Deposit for shipping source check',postings:[{debitAccount:{number:'121.100'},creditAccount:{number:'221.100'},amount:'1.00',invoiceRecordId:deposit}]}]});
       event.categories[0].entryKey=JSON.stringify([deposit,100]);Object.assign(event.categories[0].postings[0],{invoiceRecordId:deposit,invoiceRecordIds:[deposit]});
     }
     await assert.rejects(() => postAndSync(sql, event, ""), /could not be confirmed/); assert.equal(await count(id(n)), 0);
     const result = await postAndSync(sql, event, token, a.fetcher);
     assert.equal(result.postedCount, 1); assert.equal(result[field], id(n)); assert.equal(await count(id(n)), 1);
-    assert.deepEqual(a.calls.map(call => [call.tableId, call.method]), [[tableId, "PATCH"], [tableId, "GET"]]);
+    assert.deepEqual(a.calls.map(call => [call.tableId, call.method]), [[tableId, "GET"], [tableId, "PATCH"], [tableId, "GET"]]);
     const saved = a.records.get(`${tableId}/${id(n)}`), fields = LINK_FIELDS[tableId];
-    assert.deepEqual(JSON.parse(saved[fields.postings]), result.ledgerPostings);
-    assert.deepEqual(JSON.parse(saved[fields.ids]), result.journalEntryIds);
+    assert.deepEqual(references(saved[fields.reference]).map(({id, rule, key}) => ({id, rule, key})), result.ledgerPostings.map(({id, rule, key}) => ({id, rule, key})));
+    assert.deepEqual(references(saved[fields.reference]).map(e => e.id), result.journalEntryIds);
     const reversed = await reverseAndSync(sql, { source: { tableId, recordId: id(n) }, journalEntryIds: [], reversalDate: "2026-11-09" }, token, a.fetcher);
     assert.equal(reversed.reversedCount, 1); assert(a.calls.every(call => call.tableId === tableId));
-    assert.deepEqual(JSON.parse(a.records.get(`${tableId}/${id(n)}`)[fields.reversalIds]), reversed.reversalJournalEntryIds);
+    assert.deepEqual(references(a.records.get(`${tableId}/${id(n)}`)[fields.reference], "reversal").map(e => e.id), reversed.reversalJournalEntryIds);
 
   }
 });
@@ -349,14 +357,14 @@ test("an inferred invoice-line source posts, replays and reverses only its own m
   event.categories[0].postings[0].sourceRecordId = recordId;
   const result = await postAndSync(sql, event, token, a.fetcher);
   assert.equal(result.invoiceLineRecordId, recordId); assert.equal(result.postedCount, 1);
-  assert.deepEqual(a.calls.map(call => call.method), ["PATCH", "GET"]); assert(a.calls.every(call => call.tableId === tableId));
+  assert.deepEqual(a.calls.map(call => call.method), ["GET", "PATCH", "GET"]); assert(a.calls.every(call => call.tableId === tableId));
   assert(!a.records.has(`${I}/${invoiceId}`));
   const replay = await postAndSync(sql, event, token, a.fetcher); assert.equal(replay.duplicateCount, 1); assert.equal(await count(recordId), 1);
   const fields = LINK_FIELDS[tableId], saved = a.records.get(`${tableId}/${recordId}`);
-  assert.deepEqual(JSON.parse(saved[fields.postings]), result.ledgerPostings);
+  assert.deepEqual(references(saved[fields.reference]).map(({id, rule, key}) => ({id, rule, key})), result.ledgerPostings.map(({id, rule, key}) => ({id, rule, key})));
   const reversed = await reverseAndSync(sql, { source: { tableId, recordId }, journalEntryIds: [], reversalDate: "2026-11-09" }, token, a.fetcher);
   assert.equal(reversed.reversedCount, 1); assert.equal(await count(recordId), 2);
-  assert.deepEqual(JSON.parse(a.records.get(`${tableId}/${recordId}`)[fields.reversalIds]), reversed.reversalJournalEntryIds);
+  assert.deepEqual(references(a.records.get(`${tableId}/${recordId}`)[fields.reference], "reversal").map(e => e.id), reversed.reversalJournalEntryIds);
 });
 
 test("confirmed invoice-line writeback failure rolls back only its new journal", async () => {
@@ -367,5 +375,5 @@ test("confirmed invoice-line writeback failure rolls back only its new journal",
     return options.method === "PATCH" ? new Response("denied", { status: 403 }) : Response.json({ records: [{ id: recordId, fields: {} }] });
   };
   await assert.rejects(() => postAndSync(sql, event, token, fetcher), error => error.outcome === "rolled_back");
-  assert.deepEqual(calls, ["PATCH", "GET"]); assert.equal(await count(recordId), 0);
+  assert.deepEqual(calls, ["GET", "PATCH", "GET"]); assert.equal(await count(recordId), 0);
 });

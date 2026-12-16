@@ -47,5 +47,23 @@ docker exec -i "$container_name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d le
 docker exec "$container_name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d ledger_check \
   -c 'drop function public.create_journal_entry(jsonb,jsonb,boolean); drop function public.reverse_journal_entry(uuid,date,text);'
 port=$(docker port "$container_name" 5432/tcp | sed 's/.*://')
-LEDGER_TEST_DATABASE_URL="postgres://postgres:local-only-ledger-check@127.0.0.1:$port/ledger_check" \
-  node --test --test-concurrency=1 "$test_dir/post-airtable-payment.test.mjs" "$test_dir/reverse-airtable-ledger.test.mjs" "$test_dir/shipping-deposit.test.mjs" "$test_dir/daily-payment-worker.test.mjs" "$test_dir/ledger-writeback.test.mjs" "$test_dir/period-management.test.mjs" "$test_dir/journal-deletion.test.mjs" "$test_dir/expense-catalog.test.mjs" "$test_dir/finalized-catalog.test.mjs" "$project_dir/supabase/functions/ledger-payment/enabled.test.mjs" "$test_dir/tchart-labels.test.mjs" "$test_dir/payment-categories.test.mjs" "$test_dir/manual-journals.test.mjs" "$test_dir/rule-progress.test.mjs" "$test_dir/source-cancellation.test.mjs"
+# Historical migrations commit their own transactions. Give each replay a clean copy
+# so one old catalog cannot change rule flags or labels for later suites.
+database="postgres://postgres:local-only-ledger-check@127.0.0.1:$port"
+for suite in expense-catalog finalized-catalog tchart-labels payment-categories; do
+  docker exec "$container_name" createdb -U postgres -T ledger_check ledger_replay
+  LEDGER_TEST_DATABASE_URL="$database/ledger_replay" node --test "$test_dir/$suite.test.mjs"
+  docker exec "$container_name" dropdb -U postgres ledger_replay
+done
+LEDGER_TEST_DATABASE_URL="$database/ledger_check" node --test --test-concurrency=1 \
+  "$test_dir/post-airtable-payment.test.mjs" \
+  "$test_dir/reverse-airtable-ledger.test.mjs" \
+  "$test_dir/shipping-deposit.test.mjs" \
+  "$test_dir/daily-payment-worker.test.mjs" \
+  "$test_dir/ledger-writeback.test.mjs" \
+  "$test_dir/period-management.test.mjs" \
+  "$test_dir/journal-deletion.test.mjs" \
+  "$project_dir/supabase/functions/ledger-payment/enabled.test.mjs" \
+  "$test_dir/manual-journals.test.mjs" \
+  "$test_dir/rule-progress.test.mjs" \
+  "$test_dir/source-cancellation.test.mjs"

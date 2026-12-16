@@ -30,9 +30,11 @@ export function createCategoryEvaluator(client: AirtableClient, customerBalance?
     const linked = (source.value(payment.invoices) ?? []) as { id: string }[];
     const ids = [...new Set(linked.map(item => item.id))];
     const bills = await client.readRecords(TABLES.invoices, ids, [invoice.type, invoice.vendorType, invoice.purchaseOrders], false);
-    const inventory = paymentDate && ids.length && bills.length === ids.length &&
-      bills.every(bill => bill.text(invoice.type) === "AP" && bill.text(invoice.vendorType) === "AP - Product" &&
-        Boolean(bill.value(invoice.purchaseOrders)?.length)) && await inventoryOwner(source.id, ids, accountingDate(paymentDate));
+    // An applied AP credit reduces the payment. Only the product bills own its cash allocation.
+    const products = bills.filter(bill => bill.text(invoice.vendorType) === "AP - Product");
+    if (bills.length !== ids.length) throw new Error("A linked bill is unavailable for payment allocation.");
+    const inventory = paymentDate && products.length && products.every(bill => bill.text(invoice.type) === "AP") &&
+      await inventoryOwner(source.id, products.map(bill => bill.id), accountingDate(paymentDate));
     if (category.code !== "STK-07") return inventory ? null : evaluateSourceCategory(modules, category, source, repost);
     if (!inventory) return null;
     const card = source.text(payment.method) === "Credit Card";

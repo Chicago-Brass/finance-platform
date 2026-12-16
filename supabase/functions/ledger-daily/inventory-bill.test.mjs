@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { postInventoryBill } from "./inventory-bill.ts";
+import { postInventoryBill, customerBillEvent } from "./inventory-bill.ts";
 
 const bill = {
   invoiceRecordId: "recINVTEST0000001", eventType: "entry_requested", entryDate: "2026-12-15",
@@ -33,4 +33,19 @@ test("legacy and unverified sources preserve their existing paths", async () => 
   assert.equal(calls, 0);
   assert.equal(await post(bill), undefined);
   await assert.rejects(() => post(bill), /Invoice allocation/);
+});
+
+test("FIN customer and credit bills use inventory codes without changing the signed lines", () => {
+  for (const amount of ["41.20", "-41.20"]) {
+    const invoice = structuredClone(bill);
+    invoice.categories[0].postings[0].amount = amount;
+    const routed = customerBillEvent(invoice);
+    assert.equal(routed.eventType, "created");
+    assert.equal(routed.categories[0].ruleCode, "STK-04A");
+    assert.deepEqual(routed.categories[0].postings, invoice.categories[0].postings);
+    assert.equal(invoice.categories[0].ruleCode, "EXP-15");
+  }
+  const display = structuredClone(bill);
+  display.categories[0].postings[0].debitAccount.number = "006.005";
+  assert.equal(customerBillEvent(display), display);
 });

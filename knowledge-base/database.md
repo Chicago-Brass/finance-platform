@@ -112,6 +112,23 @@ Balance Sheet column uses its own prior-year baseline to separate current and un
 income from recorded equity. Account classification and signs are defined in
 [report mappings](../docs/ledger-reporting.md).
 
+## Ledger checks
+
+Compare the posted journal totals by entry ID first. Then compare the original source and its
+linked payment, amount changes, reversals, pending requests and outstanding snapshot writes.
+A failed attempt can precede a successful posting. A posted customer payment does not change
+the invoice amount.
+
+`v_rule_conformance` compares each line with the account list for that rule and side. It does
+not check source eligibility, amount, branch or allocation. Investigate opposite-side lines
+against the original entry before treating them as errors. A negative amount correction can
+invert both sides. Manual journal accounts come from the approved source lines. STK-01 tracks
+confirmed and shipped quantities separately and has no journal lines.
+
+The disposable catalog suites use separate copies of the migrated database. Historical
+migrations contain explicit commits and can overwrite current rule labels and switches.
+Never run those test replays against a hosted ledger.
+
 ## Migrations and seed
 
 - `20261105141013_initial_ledger.sql`: complete public-schema baseline.

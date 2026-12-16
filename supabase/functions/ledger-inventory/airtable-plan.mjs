@@ -57,10 +57,11 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     for (const lineId of rawLines) {
       const field = lines.get(lineId);
       if (!field || !field.fld7nm9bfocUuT8td?.includes(id) || field.fldLSM3z1FZcz2XJs) continue;
-      // An unassigned stock line can have a formula error because it has no transaction.
-      const stockLine = field.fldRazqEU2g0dMr07 === 'ERROR' && (postedReceipts.has(lineId) || field.fldm3rV2NYqMkTa4P ||
+      // A billed standard PO can still have no transaction on its unassigned units.
+      // With Schedule data, validate the raw links below even when the type formula fails.
+      const unresolvedType = field.fldRazqEU2g0dMr07 === 'ERROR' && ((allocationRows && field.fldEMUpFMD4XupgTv > 0) || postedReceipts.has(lineId) || field.fldm3rV2NYqMkTa4P ||
         (!source.fldwOZ3IYWXUrUnU1?.length && !fin.get(finMirrors.get(id))?.fldMH4h278hsKVkLB?.length));
-      if (field.fldRazqEU2g0dMr07 !== 'Standard Item' && !stockLine) continue;
+      if (field.fldRazqEU2g0dMr07 !== 'Standard Item' && !unresolvedType) continue;
       const quantity = Math.round(field.fldMSFjEYFAPyvdFm * 10);
       const poCost = cents(field.fldEMUpFMD4XupgTv * field.fldMSFjEYFAPyvdFm + (field.fldob6YNdYhSm7uUu ?? 0));
       if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(poCost) || poCost < 0) continue;
@@ -70,8 +71,9 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
       if (allocationRows && !normalPurchases) {
         try {
           const assigned = customerAllocation({ id: lineId, fields: field }, allocationRows, undefined, repeatedAllocations).assigned;
-          if (assigned > quantity) throw new Error('Customer MTAs exceed the ordered quantity.');
-          customerQuantity = assigned;
+          // An oversubscribed line has no stock left. Its excess demand cannot consume
+          // another line's stock or increase the amount billed by the vendor.
+          customerQuantity = Math.min(assigned, quantity);
         } catch (error) {
           allocationHolds.push({ id, line: lineId, error: error.message });
           incompleteAllocation = true;
@@ -128,7 +130,15 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     const plannedFreight = cents(ops.get(po).fldEYG4BJwotG1Ph7);
     const primary = fin.get(finLinks[0])?.fldMH4h278hsKVkLB ?? [];
     const other = fin.get(finLinks[0])?.fldA783xxyAAIqBYE ?? [];
-    const freight = explicitFreight || (finLinks.length === 1 && gross === merchandise + plannedFreight &&
+    // PO fees can be billed alongside freight. Only infer freight on a single reconciled bill.
+    // Fractional quantities may carry half cents until the PO total is rounded.
+    const extended = cents(poLines.reduce((sum, line) => {
+      const raw = lines.get(line.id);
+      return sum + raw.fldEMUpFMD4XupgTv * raw.fldMSFjEYFAPyvdFm + (raw.fldob6YNdYhSm7uUu ?? 0);
+    }, 0));
+    const matchesPo = [merchandise, extended].some(total =>
+      gross === total + plannedFreight || gross === total + poLines[0].poExtras);
+    const freight = explicitFreight || (finLinks.length === 1 && matchesPo &&
       primary.length === 1 && primary[0] === id && other.every(otherId => otherId === id) ? plannedFreight : 0);
     if (freight < 0 || freight > gross) {
       if (within(day)) excludedBills.set(id, { gross, reason: 'Freight exceeds invoice' });

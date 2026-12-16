@@ -44,7 +44,9 @@ test('two payments against the same five invoices post only their allocated cash
  const invoices=[0,1,2,3,4].map(n=>put(T.invoices,id(5100+n),{[I.type]:{name:'AR'},[I.vendorTypeAR]:{name:'AR - Product'},[I.kind]:{name:n<3?'Deposit Invoice':'Full Invoice'},[I.amount]:100,[I.paymentProportion]:0.2,[I.date]:'2026-11-01',[I.branch]:{name:'Chicago'}}));
  const account=put(T.accounts,id(5300),{[A.number]:'112.100'});
  const client={async readRecord(t,n){return rows.get(t+'/'+n)??null;},async readRecords(t,ids){return ids.map(n=>{const row=rows.get(t+'/'+n);assert(row);return row;});}};
- const evaluate=createCategoryEvaluator(client),paymentIds=[];
+ const {readCustomerBalance}=await import('../functions/_shared/customer-credit.ts');
+ for(const invoice of invoices)await postPayment(sql,{invoiceRecordId:invoice.id,eventType:'entry_requested',entryDate:'2026-11-01',categories:[{ruleCode:invoice.text(I.kind)==='Deposit Invoice'?'INV-12':'INV-15',transactionType:'AR funding',postings:[{debitAccount:{number:'121.100'},creditAccount:{number:invoice.text(I.kind)==='Deposit Invoice'?'221.100':'004.001'},amount:'100.00',invoiceRecordId:invoice.id}]}]});
+ const evaluate=createCategoryEvaluator(client,readCustomerBalance(sql)),paymentIds=[];
  for(const [index,amount]of [200,300].entries()){
   const payment=put(T.payments,id(5200+index),{[P.amount]:amount,[P.sent]:true,[P.recordType]:{name:'Regular Payment'},[P.date]:'2026-11-02',[P.invoices]:invoices.map(i=>({id:i.id})),[P.accounts]:[{id:account.id}]});paymentIds.push(payment.id);
   for(const code of ['INV-13','INV-16']){

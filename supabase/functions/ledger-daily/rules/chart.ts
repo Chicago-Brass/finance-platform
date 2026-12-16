@@ -2,12 +2,12 @@
 export const CHART = {
   "STK-07": {
     "sheet": "Category - Inventory",
-    "row": 9,
+    "row": 11,
     "name": "Pay the vendor by bank or company card",
     "status": "Fully",
-    "trigger": "Sent regular bank or company card payment for posted purchase-order vendor bills.",
+    "trigger": "All product bills are posted and at least one is an inventory bill. Post one regular sent bank or company card payment.",
     "mapping": "Debit Accounts Payable (211.100). Credit the linked bank or company card account. Use the posted bill and discount allocation by branch.",
-    "clarification": "Mixed and Display payments and historical legacy payments retain their existing posting rule."
+    "clarification": "Include display shares in the same payment when an inventory bill is present. Display-only payments stay under EXP-16 or PAY-08."
   },
   "EXP-37": {
     "sheet": "Category - Expenses",
@@ -192,18 +192,18 @@ export const CHART = {
   "EXP-15": {
     "sheet": "Category - Expenses",
     "row": 5,
-    "name": "Record a product or display vendor bill",
+    "name": "Record a display vendor bill",
     "status": "Fully",
-    "trigger": "[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
+    "trigger": "Post display-only bills to Display Library Replenishment. Ordinary product bills use STK-04A/B. Separate mixed PO types before posting.\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
     "mapping": "[Field Mapping]\nAmount = Invoices.Invoice Amount - Invoices.Discount Lines Total\nDate = Invoices.Invoice Date\nBranch = Use one verified Securing Branch when the bill belongs to one branch. Otherwise allocate merchandise by the purchase-order cost of MTA quantities and leave shares without branch evidence blank. Display bills use invoice branch, then transaction or Display PO branch. Use Freight from Lines first, then PO freight only when the bill equals the PO total and is its sole invoice. Freight In posts to Overhead.\nDebit = 006.005 when all Related Purchase Orders have PO Type = Display PO. For standard purchases, use 004.010 and 922.000 where applicable. A bill with both Display and other POs requires separate bills. Return and replacement POs use their existing rules.\nCredit = 211.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoices.Invoice ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\n006.005: Display Library Replenishment -> Supabase 006.005\n004.010: Cost of Goods Sold -> Supabase 004.010\n922.000: Freight In -> Supabase 922.000\n211.100: Standard Product -> Supabase 211.100",
     "clarification": "[Issues]\n- Negative AP Product invoices post with their original sign. Check whether future negative records are credits or offsets."
   },
   "EXP-16": {
     "sheet": "Category - Expenses",
     "row": 6,
-    "name": "Record a product or display vendor bank payment",
+    "name": "Pay a display vendor by bank",
     "status": "Fully",
-    "trigger": "[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
+    "trigger": "Post display-only bank payments here. Use STK-07 for payments that include an inventory bill.\n\n[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
     "mapping": "[Field Mapping]\nAmount = Allocate the posted Payment Amount across the linked bills. Exclude linked AP Credit shares from product cash allocation.\nDate = Payments.Payment Date\nBranch = Allocate installments against the bill's remaining Accounts Payable balance by branch after prior settlements and applied discounts. Keep one payment journal.\nDebit = 211.100\nCredit = Payments.Account to Pay/Receive (bank). A payment covering only Display bills is labeled Display vendor bank payment. Mixed payments use the existing allocation.\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Payments.Payment\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Payments.Reference Number\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200",
     "clarification": ""
   },
@@ -437,9 +437,9 @@ export const CHART = {
   "PAY-08": {
     "sheet": "Category - Expenses",
     "row": 7,
-    "name": "Pay a vendor with the company credit card",
+    "name": "Pay a display vendor by company card",
     "status": "Fully",
-    "trigger": "[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
+    "trigger": "Post display-only company card payments here. Use STK-07 for payments that include an inventory bill.\n\n[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
     "mapping": "[Field Mapping]\nAmount = Allocate the posted Payment Amount across the linked bills. Exclude linked AP Credit shares from product cash allocation.\nDate = Payments.Payment Date\nBranch = Allocate installments against the bill's remaining Accounts Payable balance by branch after prior settlements and applied discounts. Keep one payment journal.\nDebit = 211.100\nCredit = Payments.Account to Pay/Receive (AMEX 231.101 or Chase 231.102)\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Payments.Payment\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Payments.Reference Number\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n231.101: AMEX Credit Card -> Supabase 231.101\n231.102: Chase Credit Card -> Supabase 231.102",
     "clarification": ""
   },

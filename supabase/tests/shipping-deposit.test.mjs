@@ -2,16 +2,21 @@ import assert from 'node:assert/strict';
 import {after,test} from 'node:test';
 import postgres from 'postgres';
 import {postPayment} from '../functions/ledger-payment/ledger.ts';
-import {postCappedShipment,readDepositBalance} from '../functions/_shared/shipping-deposit.ts';
+import {postCappedShipment} from '../functions/_shared/shipping-deposit.ts';
 import {reverseJournals} from '../functions/ledger-reversal/reversal.ts';
 const url=process.env.LEDGER_TEST_DATABASE_URL;
 if(!url||!['127.0.0.1','localhost'].includes(new URL(url).hostname))throw Error('Use the disposable ledger test runner.');
 const sql=postgres(url,{prepare:false,max:4,onnotice(){}});after(()=>sql.end());
 const id=n=>'recShip'+String(n).padStart(10,'0');
+const deposits=new Map();
+async function readDepositBalance(sql,record){
+ const [row]=await sql`select coalesce(sum(l.debit-l.credit)*100,0)::bigint released from journal_lines l join journal_entries e on e.id=l.entry_id where e.status='posted' and e.source_table='tblrnXm1HN9y6HPxY' and l.account_code='221.100' and l.invoice_ref @> ${[record]}::text[]`;
+ return deposits.get(record)-Number(row.released);
+}
 const funding=async(n,amount='5000.00')=>{
- const record=id(n);await postPayment(sql,{invoiceRecordId:record,eventType:'entry_requested',entryDate:'2026-11-01',categories:[{ruleCode:'INV-12',transactionType:'Synthetic deposit funding',postings:[{debitAccount:{number:'121.100'},creditAccount:{number:'221.100'},amount,invoiceRecordId:record}]}]});return record;
+ const record=id(n);deposits.set(record,Math.round(Number(amount)*100));await postPayment(sql,{invoiceRecordId:record,eventType:'entry_requested',entryDate:'2026-11-01',categories:[{ruleCode:'INV-12',transactionType:'Synthetic deposit funding',postings:[{debitAccount:{number:'121.100'},creditAccount:{number:'221.100'},amount,invoiceRecordId:record}]}]});return record;
 };
-const shipment=(n,deposit,cents,amount=(cents/100).toFixed(2))=>({shippingRecordId:id(n),source:{tableId:'tblrnXm1HN9y6HPxY',recordId:id(n)},eventType:'created',entryDate:'2026-11-02',categories:[{ruleCode:'INV-14',entryKey:JSON.stringify([deposit,cents]),transactionType:'Shipment Against Customer Deposit',postings:[{debitAccount:{number:'221.100'},creditAccount:{number:'004.001'},amount,invoiceRecordId:deposit,invoiceRecordIds:[deposit],branch:'Chicago'}]}]});
+const shipment=(n,deposit,cents,amount=(cents/100).toFixed(2))=>({depositInvoiceAmountCents:deposits.get(deposit),shippingRecordId:id(n),source:{tableId:'tblrnXm1HN9y6HPxY',recordId:id(n)},eventType:'created',entryDate:'2026-11-02',categories:[{ruleCode:'INV-14',entryKey:JSON.stringify([deposit,cents]),transactionType:'Shipment Against Customer Deposit',postings:[{debitAccount:{number:'221.100'},creditAccount:{number:'004.001'},amount,invoiceRecordId:deposit,invoiceRecordIds:[deposit],branch:'Chicago'}]}]});
 test('sequential shipments release 3000 then only 2000 from one 5000 deposit, with exact replay and signed reversals',async()=>{
  const dep=await funding(1);assert.equal(await readDepositBalance(sql,dep),500000);
  const first=shipment(2,dep,300000);const a=await postCappedShipment(sql,first);assert.equal(a.postedCount,1);assert.equal(await readDepositBalance(sql,dep),200000);

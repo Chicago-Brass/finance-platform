@@ -19,7 +19,7 @@ export function inventoryPaymentOwner(sql: Sql): UsesInventoryPayment {
     const [row] = await sql.begin(async tx => {
       await tx`set transaction read only`;
       await tx`set local role service_role`;
-      return await tx<{ existing: boolean; legacy: boolean; payable: number }[]>`
+      return await tx<{ existing: boolean; legacy: boolean; payable: number; products: number }[]>`
         select
           exists(select from public.journal_entries
             where source_table='tblR61NG9i0giid28' and source_record_id=${paymentId}
@@ -28,23 +28,23 @@ export function inventoryPaymentOwner(sql: Sql): UsesInventoryPayment {
             where source_table='tblR61NG9i0giid28' and source_record_id=${paymentId}
               and rule_code in ('EXP-16','PAY-08') and status in ('posted','pending') and reverses_entry_id is null) as legacy,
           (select count(distinct e.source_record_id)::int
+            from public.journal_entries e
+            where e.source_table='tbldQXuqNEp8G5pfs' and e.source_record_id=any(${invoiceIds}::text[])
+              and e.rule_code in ('STK-04A','STK-04B') and e.status='posted' and e.reverses_entry_id is null
+              and e.entry_date<=${date}::date and not exists (select from public.journal_entries rev
+                where rev.reverses_entry_id=e.id and rev.status in ('posted','pending'))) as products,
+          (select count(distinct e.source_record_id)::int
             from public.journal_entries e join public.journal_lines l on l.entry_id=e.id and l.account_code='211.100' and l.credit>0
             where e.source_table='tbldQXuqNEp8G5pfs' and e.source_record_id=any(${invoiceIds}::text[])
               and e.rule_code in ('STK-04A','STK-04B','EXP-15') and e.status='posted' and e.reverses_entry_id is null
               and e.entry_date<=${date}::date and not exists (select from public.journal_entries rev
                 where rev.reverses_entry_id=e.id and rev.status in ('posted','pending'))
-              and not exists (
-                select from public.journal_entries bill join public.journal_lines move on move.entry_id=bill.id
-                where bill.source_table=e.source_table and bill.source_record_id=e.source_record_id
-                  and bill.rule_code='EXP-15' and bill.status='posted' and bill.reverses_entry_id is null
-                  and bill.entry_date<=${date}::date
-                  and move.account_code=any(${DISPLAY_PRODUCT_COST_ACCOUNTS}::text[])
-                  and not exists (select from public.journal_entries rev
-                    where rev.reverses_entry_id=bill.id and rev.status in ('posted','pending'))
-                having sum(move.debit-move.credit) <> 0
-              )) as payable`;
+              ) as payable`;
     });
-    return !row.legacy && (row.existing || row.payable === invoiceIds.length);
+    if (row.existing || row.legacy) return row.existing;
+    // A missing bill must not let the bank/card category post first and own this source.
+    if (row.payable !== invoiceIds.length) throw new Error("Waiting for every linked product bill to be posted before settlement.");
+    return row.products > 0;
   };
 }
 

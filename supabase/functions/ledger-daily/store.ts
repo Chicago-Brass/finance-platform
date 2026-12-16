@@ -1,3 +1,4 @@
+import { customerBillEvent } from "./inventory-bill.ts";
 import { SyncBusyError } from "./run-lock.ts";
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import { postAndSync } from "../ledger-payment/service.ts";
@@ -251,9 +252,11 @@ export class DatabaseLedgerStore implements LedgerStore {
   async post(event: LedgerPaymentEvent, sourceAmount?: number) {
     try {
       const inventory = await this.inventoryBill?.(event);
-      return inventory ?? await postAndSync(this.sql, event, this.token, this.fetcher, { allowAdditionalCategories: true,
+      if (inventory) return inventory;
+      const routed = this.inventoryBill ? customerBillEvent(event) : event;
+      return await postAndSync(this.sql, routed, this.token, this.fetcher, { allowAdditionalCategories: true,
         deadline: this.deadline, writeback: this.writeback, sourceCalculatedShipments: true, sourceAmount,
-        inventory: event.categories.length === 1 && event.categories[0].ruleCode === "STK-07" });
+        inventory: routed !== event || (event.categories.length === 1 && event.categories[0].ruleCode === "STK-07") });
     }
     catch (error) {
       const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";

@@ -32,6 +32,15 @@ psql -X -v ON_ERROR_STOP=1 --single-transaction \
   -f supabase/progress/verify.sql
 ```
 
+The command above restores the initial snapshot. Before enabling workers, review every
+later migration in timestamp order, skipping the four already listed. Apply the maintenance,
+period, inventory and rule catalog updates for the target. Keep production cron schedules
+and writeback credentials out of development. Check that the current catalog contains
+EXP-37, EXP-38 and PAY-33 and that STK-01 tracks shipment releases. The two December 16
+catalog migrations align rule descriptions and account mappings. The separate legacy
+`seed.sql` is exercised by the disposable test runner and should never be replayed on a
+hosted ledger.
+
 The migration checks that the ledger is empty. The catalog contains accounts, selectors,
 posting rules and account mappings. Financial entries, app users and progress history start
 empty. Add approved users, open the accounting periods needed for the target, and configure
@@ -41,7 +50,7 @@ the target's secrets before running a write workflow.
 
 Production and develop have pre-existing migration history with some environment-specific
 version numbers. Deploy schema changes as reviewed incremental SQL and verify the resulting
-objects and catalog. The fresh-project baseline represents the current production schema, with
+objects and catalog. The fresh-project baseline represents a dated production snapshot, with
 managed platform objects and environment-specific scheduling excluded. Keep the older migration
 files available for audit and upgrade work. A fresh project restored from this baseline starts
 with later migrations only.

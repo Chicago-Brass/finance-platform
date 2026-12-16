@@ -30,6 +30,9 @@ after(async () => { await sql`update public.ledger_rules set enabled=${shippingR
 const id = n => "rec" + String(n).padStart(14, "0");
 function event(n, fixture = sources[0], date = "2026-10-29") {
   const [tableId, field, eventType, ruleCode] = fixture;
+  if(ruleCode==='INV-14') return {shippingRecordId:id(n),source:{tableId,recordId:id(n)},eventType,entryDate:date,
+    categories:[{ruleCode,entryKey:JSON.stringify([id(15999),1234,'airtable-history']),transactionType:'Shipment',postings:[{
+      invoiceRecordId:id(15999),invoiceRecordIds:[id(15999)],debitAccount:{number:'221.100'},creditAccount:{number:'004.001'},amount:'12.34'}]}]};
   return { [field]: id(n), source: { tableId, recordId: id(n) }, eventType, entryDate: date,
     categories: [{ ruleCode, transactionType: "Cancellation test", postings: [
       { debitAccount: { number: "211.100" }, creditAccount: { number: "112.100" }, amount: "12.34" },
@@ -62,7 +65,7 @@ test("cancellation withdraws all source-owned pending postings and approval cann
     assert.equal(saved.review_reason, "Source cancelled in Airtable");
     await assert.rejects(reviewRequest(sql, manager, held.requestId, "approve", "Attempt cancelled approval"), /no longer awaiting review/);
     await assert.rejects(postPayment(sql, e), /cancelled or historically reversed/);
-    assert.equal((await journals(e)).length, 0);
+    assert.deepEqual((await journals(e)).map(row=>row.status), ["rejected"]);
   }
 });
 
