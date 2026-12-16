@@ -52,3 +52,25 @@ test("an unbilled receipt uses a single verified securing branch", async () => {
   branches = ["Milwaukee", "Chicago"];
   assert.equal(await readSecuringBranch(client, raw, [schedule]), undefined);
 });
+
+test("an unsplit PO keeps original customer units outside the stock movement cost", () => {
+  const base = { ordered: 100, available: 50, date: initial.date, version: 0 };
+  const booked = { quantity: 50, cents: 1001 };
+  const history = [];
+  function change(available) {
+    const move = stockDelta({ ...base, available, expectedVersion: base.version }, base, booked, history);
+    if (move.quantity) {
+      history.push(move);
+      base.available = available;
+      base.version++;
+    }
+    return move.cents;
+  }
+  assert.equal(change(50), 0);
+  assert.equal(change(30), 400);
+  assert.equal(change(30), 0);
+  assert.equal(change(0), 601);
+  assert.equal(change(30), 601);
+  assert.equal(change(50), 400);
+  assert.throws(() => change(60), /exceeds/);
+});

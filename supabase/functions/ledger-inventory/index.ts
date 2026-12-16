@@ -1,6 +1,7 @@
 import postgres, { type TransactionSql } from "npm:postgres@3.4.9";
 import { postPayment, type LedgerPaymentEvent, type PostingResult } from "../ledger-payment/ledger.ts";
 import { buildPlan, cents, FIN_INVOICE, IDs, lineEvent, OPS_LINE, prorate, validDate, type Bill, type AllocatedCommitment, type Commitment, type Line, type PostedInventory } from "./plan.ts";
+import { returnedMovement } from "./returned-movement.ts";
 import { checkObservation, stockDelta, type Observation, type Snapshot } from "./stock.ts";
 import { InventoryAttemptRun } from "./tracking.ts";
 import { AirtableClient } from "../ledger-daily/airtable.ts";
@@ -330,10 +331,8 @@ async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, d
   if (snapshot && line.customerQuantity !== undefined) {
     const observation = currentStock(raw, data.scheduleMtas ?? [], line, through, snapshot);
     if (observation.available !== snapshot.available) {
-      const code = observation.available < snapshot.available ? "STK-05" : "STK-06";
-      if (dryRun) return { status: "ready", rule: code, date: observation.date,
-        quantity: Math.abs(snapshot.available - observation.available) };
-      const result = await observe(run, observation);
+      const result = await observe(run, observation, dryRun);
+      if (dryRun) return result;
       changed = result.status === "posted";
     }
   } else if (line.received && !selected.group.bills.length && !(data.bills ?? []).some(row =>
@@ -350,16 +349,17 @@ async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, d
   return { status: changed ? "posted" : "unchanged", journalEntryIds: existing?.journalEntryIds ?? [] };
 }
 
-async function observe(run: InventoryAttemptRun, input: Observation) {
+async function observe(run: InventoryAttemptRun, input: Observation, dryRun = false) {
   checkObservation(input);
   return await db().begin(async tx => {
     const line = input.line.id;
-    await lock(tx, [line]);
+    if (dryRun) await tx`set local role service_role`;
+    else await lock(tx, [line]);
     const [snapshot] = await tx<Snapshot[]>`
       select ordered_tenths as ordered, available_tenths as available, version, observed_on::text as date
       from ledger_private.inventory_snapshots where line_record_id=${line}`;
     if (!snapshot) {
-      if (input.expectedVersion !== undefined) throw new Error("The stock snapshot has not been initialized.");
+      if (dryRun || input.expectedVersion !== undefined) throw new Error("The stock snapshot has not been initialized.");
       await tx`insert into ledger_private.inventory_snapshots values (${line}, ${input.ordered}, ${input.available}, ${input.date}, 0)`;
       return { status: "initialized", version: 0 };
     }
@@ -386,6 +386,8 @@ async function observe(run: InventoryAttemptRun, input: Observation) {
     if (!move.quantity) return { status: "unchanged", version: snapshot.version };
     const version = snapshot.version + 1;
     const issue = move.quantity > 0;
+    if (dryRun) return { status: "ready", rule: issue ? "STK-05" : "STK-06", date,
+      quantity: Math.abs(move.quantity), cents: move.cents };
     const entry = lineEvent({ ...input.line, quantity: ordered, poCost: 0, stock: true }, date, issue ? "STK-05" : "STK-06",
       issue ? "004.010" : "131.300", issue ? "131.300" : "004.010", move.cents, "stock-" + version);
     run.event(entry);
@@ -705,7 +707,30 @@ Deno.serve(async request => {
       });
       return Response.json(states);
     }
-    if (input.mode === "observe") return Response.json(await observe(run, input.observation));
+    if (input.mode === "returned-stock") {
+      const { line, date, expectedCents } = input;
+      const attempt = run;
+      return Response.json(await db().begin(async tx => {
+        await lock(tx, [line.id, ...line.returnIds]);
+        const plan = await returnedMovement(tx, line, date, expectedCents);
+        if (!plan) return { status: "unchanged" };
+        if (input.dryRun !== false) return { status: "ready", ...plan };
+        const { event, move, next } = plan;
+        attempt.event(event);
+        const result = await postPayment(db(), event, { transaction: tx, inventory: true, allowAdditionalCategories: true });
+        requirePosted(result);
+        if (result.postedCount !== 1) throw new Error("Expected one new stock movement.");
+        await tx`insert into ledger_private.inventory_snapshots values
+          (${line.id}, ${next.ordered}, ${next.available}, ${date}, ${next.version})
+          on conflict (line_record_id) do update set available_tenths=excluded.available_tenths,
+          observed_on=excluded.observed_on,version=excluded.version`;
+        await tx`insert into ledger_private.inventory_movements values
+          (${line.id}, ${next.version}, ${move.quantity}, ${move.cents}, ${result.journalEntryIds[0]}::uuid)`;
+        await attempt.save(tx, "succeeded");
+        return { status: "posted", move, journalEntryIds: result.journalEntryIds };
+      }));
+    }
+    if (input.mode === "observe") return Response.json(await observe(run, input.observation, input.dryRun === true));
     if (input.mode === "return") return Response.json(await returnDirect(run, input.cancellation));
     if (input.mode === "legacy-bill") {
       const event = input.event as LedgerPaymentEvent;

@@ -37,6 +37,8 @@ function units(value: number, places: number) {
 export function planStockCount(input: StockCountAdjustment) {
   if (!IDs.test(input.id) || !IDs.test(input.item) || !Object.hasOwn(stockCountRules, input.context) || !validDate(input.adjustedOn))
     throw new Error("A count adjustment requires an item, Adjustment Context and Inventory Adjusted date.");
+  if (input.name?.trim().toUpperCase() === "ALL.STRIKE.PLATE")
+    throw new Error("Placeholder items have no physical inventory cost.");
   const order = input.purchaseOrder;
   const dedicated = order ? IDs.test(order.id) && order.linksBack && order.type === "Standard PO" &&
     order.inventoryAdjustment === true && order.status === "Inventory Adjustment" && !order.returnOrder :

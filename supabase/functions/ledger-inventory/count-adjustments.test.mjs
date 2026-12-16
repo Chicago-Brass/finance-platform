@@ -76,3 +76,9 @@ test("the Airtable intake selects only adjustment contexts, preserves blank date
   assert.match(result.held[1].reason, /Reverse Ledger is checked/);
   assert.match(result.held[2].reason, /dedicated unassigned/);
 });
+
+test("placeholder items cannot acquire stock value from a catalog price", () => {
+  for (const context of ["Shortage", "Overage"]) {
+    assert.throws(() => planStockCount({ ...line, name: " all.strike.plate ", context }), /Placeholder/);
+  }
+});

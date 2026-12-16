@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { customerAllocation, repeatedMtaLinks } from '../../supabase/functions/ledger-inventory/customer-allocations.ts';
+import { activeStockAssignments } from '../../supabase/functions/ledger-inventory/stock-intake.ts';
+import { repeatedMtaLinks } from '../../supabase/functions/ledger-inventory/customer-allocations.ts';
 import { checkObservation } from '../../supabase/functions/ledger-inventory/stock.ts';
 
 const [root, mode = 'preview'] = process.argv.slice(2);
@@ -62,7 +63,7 @@ for (const { id, fields } of lines) {
     if (mode === 'preview' && !explicitStock && !plannedStock) continue;
     try {
       const ordered = Math.round(fields.fldMSFjEYFAPyvdFm * 10);
-      const { assigned } = customerAllocation({ id, fields }, scheduleById, undefined, repeated);
+      const { assigned } = activeStockAssignments({ id, fields }, scheduleById, repeated);
       const input = { line, date, ordered, available: ordered - assigned, assignmentQuantities: assigned ? [assigned] : [] };
       checkObservation(input);
       observations.push({ ...input, initialize: explicitStock || plannedStock });

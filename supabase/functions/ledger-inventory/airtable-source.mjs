@@ -22,7 +22,7 @@ const fields = {
   opsPo: ['fldHPzffArRiUOPQq','fldnOBGoogIDSpfOZ','fldVLpL547vSa9kLA','fldyZuyA1aVuppuhW','fldMxcusA9HqH3w1p','fldmcZJHN9rU6Hx5w','fldMn8dYlPzQrOX04','fldwQapzS10261spQ','fld2Hl3xfBE8uEvgj','fldEYG4BJwotG1Ph7','fldsjvKmBfaWuAny0','fldEZtfVQfKVR2u8j','fldcf6ZeUBCr08xxV','fldaAQ665uB9Ly26H','fldwOZ3IYWXUrUnU1','fldNRedEJfUHK6dOU'],
   line: ['fldUzdIRoms8NNaC3','fldRlZ44L2rxIIKVk','fldFqpyWo0yFpaaLV','fldLUAp5MOfd1Zh3q','fldPabsQCU720JJA8','fldRazqEU2g0dMr07','fldBs1gT2XyYW4DED','fldpESgdr8JuTzKPH','fld7nm9bfocUuT8td','fldMSFjEYFAPyvdFm','fldEMUpFMD4XupgTv','fldob6YNdYhSm7uUu','fldY9T0Qxah7Kx9iF','fldcoAGtDRAvHTtVp','fldyYtqfYSWG3k7Wn','fldS2UFUap28Lf5ho','fldLSM3z1FZcz2XJs','fldm3rV2NYqMkTa4P','fldO4j2lDldc7G7GJ','fldvzstom7nrfI7F7','fldOrNEXfUoKCrtMY','fldRxXa1h6rZ4QgYG','fldYT5FkehyvLTnqM','fldImnNYtKCGNNkY2'],
 };
-fields.scheduleMtas = [...Object.values(CUSTOMER_MTA), 'fldSRf9FdAFPc2rb1', 'fldVMtfm2uyHPPKp8', 'fldsP0Rc9OItYaNT6'];
+fields.scheduleMtas = [...Object.values(CUSTOMER_MTA), 'fldSRf9FdAFPc2rb1', 'fldVMtfm2uyHPPKp8', 'fld6y1aBBKgwSppfu', 'fldsP0Rc9OItYaNT6'];
 const returnAssignments = row => ['fldvzstom7nrfI7F7', 'fldod6OlQZzdAPJ0s', 'fldFqpyWo0yFpaaLV']
   .flatMap(field => Array.isArray(row.fields[field]) ? row.fields[field] : []);
 fields.line = [...new Set([...fields.line, ...CUSTOMER_MTA_SOURCE_FIELDS, 'fldpFMDdB2S7otkT3', 'fldl2P3sBpVOGyjGR', 'fldXO0mOsft92BcAA'])];

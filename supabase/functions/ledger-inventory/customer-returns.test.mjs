@@ -172,3 +172,18 @@ test("a complete vendor return ignores an unreceived placeholder without a PO", 
   source.lines[0].fields.fldMSFjEYFAPyvdFm = -1;
   assert.equal(prepareCustomerReturns(source, day, day).ready.length, 0);
 });
+
+test("an unlinked vendor return uses current cost only for matching fully received Return PO units", () => {
+  const row = input("Request Back to Vendor");
+  row.originals = [];
+  Object.assign(row.vendorDisposition, { po: rid(7), unitCostCents: 1200 });
+  const plan = planCustomerReturn(row);
+  assert.deepEqual(plan.allocations, []);
+  assert.equal(plan.event.categories[0].postings[0].amount, "18.00");
+  assert.equal(plan.event.categories[0].postings[0].debitAccount.number, "131.400");
+  row.vendorDisposition.quantity = 10;
+  assert.throws(() => planCustomerReturn(row), /quantity/);
+  row.vendorDisposition.quantity = 15;
+  row.vendorDisposition.unitCostCents = 0;
+  assert.throws(() => planCustomerReturn(row), /cost/);
+});

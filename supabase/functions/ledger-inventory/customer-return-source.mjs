@@ -107,6 +107,8 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
       } : undefined;
       const vendorDisposition = action === "Request Back to Vendor" ? {
         ...disposition,
+        ...(!originalItems.length && typeof f[mta.unitCost] === "number" &&
+          { unitCostCents: Math.round(f[mta.unitCost] * 100) }),
         quantity: distinct(destinations.map(dest => dest.line)).length === destinations.length &&
           dispositionLines.every(op => qty(op?.fields[line.quantity]) !== 0)
           ? dispositionLines.reduce((sum, op) => sum + Math.abs(qty(op.fields[line.quantity])), 0) : 0,

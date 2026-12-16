@@ -20,7 +20,7 @@ export function checkObservation(input: Observation) {
     throw new Error("Available quantity must agree with the raw customer assignments on the OPS line.");
 }
 
-export function stockDelta(input: Observation, baseline: Snapshot, booked: Movement, moves: Movement[]): Movement {
+export function stockDelta(input: Pick<Observation, "ordered" | "available" | "date" | "expectedVersion">, baseline: Snapshot, booked: Movement, moves: Movement[]): Movement {
   if (baseline.ordered !== input.ordered || input.date < baseline.date || baseline.version !== input.expectedVersion)
     throw new Error("Stock quantity, date or snapshot version changed. Refresh the source before retrying.");
   const quantity = baseline.available - input.available;

@@ -30,19 +30,7 @@ export function cancelledAssignment(raw: InventorySource, assignments: Inventory
 }
 
 export function currentStock(raw: InventorySource, mtas: InventorySource[], line: Line, through: string, snapshot?: Snapshot) {
-  const records = new Map(mtas.map(row => [row.id, row.fields]));
-  // Validate every assignment before omitting approved cancellations from available inventory.
-  customerAllocation(raw, records);
-  const active = new Map(records);
-  const changedOn: unknown[] = [raw.fields.fldpFMDdB2S7otkT3, raw.fields.fldl2P3sBpVOGyjGR];
-  for (const id of customerMtaIds(raw.fields)) {
-    const fields = active.get(id)!;
-    changedOn.push(fields.fldSRf9FdAFPc2rb1, fields.fldsP0Rc9OItYaNT6);
-    const cancel = fields.fldVMtfm2uyHPPKp8;
-    if (typeof cancel === "string" && cancel.startsWith("Approved"))
-      active.set(id, { ...fields, fldQs9wL3mtaXSDC6: "Return Transaction" });
-  }
-  const { assigned } = customerAllocation(raw, active);
+  const { assigned, changedOn } = activeStockAssignments(raw, new Map(mtas.map(row => [row.id, row.fields])));
   const available = line.quantity - assigned;
   const dates = changedOn.filter((value): value is string => typeof value === "string" && Boolean(value))
     .map(accountingDate).filter(date => validDate(date) && date <= through);
@@ -50,4 +38,22 @@ export function currentStock(raw: InventorySource, mtas: InventorySource[], line
   const date = latest && snapshot && latest > snapshot.date ? latest : through;
   return { line, date, ordered: line.quantity, available, expectedVersion: snapshot?.version,
     assignmentQuantities: assigned ? [assigned] : [] };
+}
+
+// OPS excludes an approved cancellation in either Cancel or Cancel Decision.
+export function activeStockAssignments(raw: InventorySource, records: ReadonlyMap<string, InventorySource["fields"]>, repeated?: ReadonlySet<string>) {
+  // A cancelled assignment can outlive its transaction. Only active rows consume stock.
+  const active: string[] = [];
+  const changedOn: unknown[] = [raw.fields.fldpFMDdB2S7otkT3, raw.fields.fldl2P3sBpVOGyjGR];
+  for (const id of customerMtaIds(raw.fields)) {
+    const fields = records.get(id);
+    if (!fields) throw new Error("A linked Schedule MTA could not be read.");
+    changedOn.push(fields.fldSRf9FdAFPc2rb1, fields.fldsP0Rc9OItYaNT6);
+    const decisions = [fields.fldVMtfm2uyHPPKp8, fields.fld6y1aBBKgwSppfu];
+    if (decisions.some(value => value === "Approved - Leave on Schedule" || value === "Approved - Delete off Schedule"))
+      continue;
+    active.push(id);
+  }
+  const { assigned } = customerAllocation({ id: raw.id, fields: { fldzO8j3mmHX4Nu8l: active } }, records, undefined, repeated);
+  return { assigned, changedOn };
 }

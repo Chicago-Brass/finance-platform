@@ -131,3 +131,43 @@ For historical cleanup, service-only sync-receipt-links accepts removedReceipts 
 OPS record ID with the exact deleted journal UUID as the value. Preview first. A write clears
 only a sole main STK-02 receipt when the journal is gone and no current posting remains.
 Other saved links are left intact and reported as pending.
+
+### Returned stock review before initializing snapshots
+
+Run `node airtable/tools/preview-return-stock.mjs < private-input.json` from the repository root.
+The local preview has no network or write path. Supply a JSON object with an ISO accounting
+date in `date` and a `rows` array. Each row contains `source` and `line` as defined by
+`ReturnStock` and `ReturnedLine` in `return-stock.ts`. Quantities use tenths and values use cents.
+Use the posted, unreversed STK-08 debit and matching COGS credit. Check all return destinations
+and exclude any with missing location, pending reversals or ambiguous customer links before
+preparing the input. Hold lines linked to vendor purchases until prior COGS is reconciled.
+Use `activeStockAssignments` for the current assignment quantity. For an existing snapshot include
+`baseline` and the ordered, posted movement `history`. Omit both only for verified first use.
+A movement is a proposal, not a posting date or permission to write. Check historical assignment
+timing before applying any proposal. A null movement means no change.
+
+### Develop stock reconciliation
+
+Keep mixed PO lines intact. Use ordered quantity less active Schedule assignments for available units.
+Only the posted stock portion funds later STK-05 issues. An approved cancellation in either Schedule
+decision field releases the allocation. Replaying an unchanged quantity produces no movement.
+An original customer allocation needs separate cancellation evidence before its cost can enter stock.
+
+The service-only develop mode `returned-stock` accepts a verified returned line, assignment date and
+`expectedCents` for the full STK-08 debit. Preview is the default. Explicit `dryRun: false` posts
+the movement and snapshot atomically. The caller must verify location, allocation links, disposal,
+and the absence of a purchase against OPS before submitting the line. The database verifies the
+unreversed journal, quantity, single destination, branch and movement history. Use the real return
+MTA and OPS line IDs. The original vendor PO is unnecessary. This mode has no Airtable writeback.
+
+### Disposal reconciliation
+
+- Count unique Schedule MTA IDs separately from absolute units. Filter on Return Transaction,
+  Return Fully Resolved, When Received Back = For Disposal and a confirmed OPS disposal.
+  Compare the return MTA extended cost to the original cost used by STK-10 as separate columns.
+- In OPS, separate disposed lines with return references or return handling from warehouse-only
+  disposals before summing values. Hold orphaned return dispositions for source review.
+  Exclude ALL.STRIKE.PLATE from physical stock and keep missing costs separate from zero totals.
+  A manual shortage or overage requires an explicit Adjustment Context.
+- For STK-09 with no original link, use the current MTA cost only after confirming the matching
+  quantity and fully received vendor Return PO. A missing destination stays unresolved.
