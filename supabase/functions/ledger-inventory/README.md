@@ -72,11 +72,12 @@ The source loader uses read-only Airtable calls. The stock checkpoint and all te
 The Schedule MTA is the source for STK-08 through STK-10. Require a linked Return Transaction,
 a physical return receipt, Return Fully Resolved and the selected When Received Back outcome.
 When Received Back determines the outcome. Only the vendor-return rule checks the parent PO type.
-Use Return's Original MTA for cost. Restock and disposal also verify the original item and shipment.
+Vendor returns and disposal use Return's Original MTA for cost. Disposal verifies the original item and shipment.
 Vendor returns use the current return MTA item and the matching quantity on the linked OPS Return PO lines.
 Multiple original costs require a complete quantity allocation. Retries preserve the recorded disposition and quantity.
 
 - STK-08 restores cost from COGS to On-Hand Stock after the linked OPS line confirms Add To Stock.
+  Use the item, returned quantity and unit cost on the return MTA. An original MTA link is optional.
 - STK-09 restores cost from COGS to Pending Return Processing after the linked Return PO reaches
   Fully Received. The vendor credit is a later AP event.
 - STK-10 debits Inventory Adjustments and credits COGS at original item cost. The linked OPS

@@ -21,6 +21,7 @@ export type CustomerReturn = {
   id: string; name?: string; transaction: string; transactionType: string; item: string;
   receivedDate: string; resolved: boolean; outcome: Outcome; quantity: number;
   originals: Original[]; destinations: Destination[];
+  stockDisposition?: { unitCostCents: number; branch?: string; vendorNames: string[]; po?: string };
   vendorDisposition?: { quantity: number; branch?: string; vendorNames: string[]; po?: string };
 };
 
@@ -44,16 +45,31 @@ export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<
   if (vendorReturn && disposition?.quantity !== input.quantity)
     throw new Error("The vendor Return PO line quantity must match the return MTA quantity.");
   const entryDate = [input.receivedDate, ...input.destinations.map(dest => dest.date)].sort().at(-1)!;
-  if (!input.originals.length || new Set(input.originals.map(row => row.id)).size !== input.originals.length ||
+  const stock = input.outcome === "Add To Stock" ? input.stockDisposition : undefined;
+  if (input.outcome === "Add To Stock" && (!stock || !positive(stock.unitCostCents) ||
+      (stock.po !== undefined && !IDs.test(stock.po))))
+    throw new Error("Verify the unit cost on the return MTA.");
+  if (stock && new Set(input.destinations.map(dest => dest.line)).size !== input.destinations.length)
+    throw new Error("The return MTA identifies the same stock disposition line more than once.");
+  if (!stock && (!input.originals.length || new Set(input.originals.map(row => row.id)).size !== input.originals.length ||
       input.originals.some(row => !IDs.test(row.id) || row.id === input.id ||
         (!vendorReturn && (row.item !== input.item || !validDate(row.shipmentDate) || row.shipmentDate > input.receivedDate)) ||
         !positive(row.quantity) || !positive(row.costCents) ||
-        (row.po !== undefined && !IDs.test(row.po)) || (row.line !== undefined && !IDs.test(row.line))))
+        (row.po !== undefined && !IDs.test(row.po)) || (row.line !== undefined && !IDs.test(row.line)))))
     throw new Error("Link the original shipped item and verify its quantity and cost.");
-  if (input.originals.length > 1 && input.originals.reduce((sum, row) => sum + row.quantity, 0) !== input.quantity)
+  if (!stock && input.originals.length > 1 && input.originals.reduce((sum, row) => sum + row.quantity, 0) !== input.quantity)
     throw new Error("The return quantity cannot be allocated across its original MTAs.");
   const postings: LedgerPosting[] = [];
-  const allocations = [...input.originals].sort((a, b) => a.id.localeCompare(b.id)).map(original => {
+  if (stock) {
+    const amount = prorate(stock.unitCostCents, input.quantity, 10);
+    if (!positive(amount)) throw new Error("The returned quantity has no positive cost at cent precision.");
+    postings.push({
+      amount: cents(amount), branch: stock.branch, poRecordId: stock.po,
+      sourceRecordIds: [...new Set([input.id, input.transaction, input.item, ...input.destinations.map(dest => dest.line)])],
+      debitAccount: { number: rule.debit }, creditAccount: { number: "004.010" },
+    });
+  }
+  const allocations = (stock ? [] : [...input.originals]).sort((a, b) => a.id.localeCompare(b.id)).map(original => {
     const quantity = input.originals.length === 1 ? input.quantity : original.quantity;
     const before = previous.get(original.id) ?? 0;
     if (!vendorReturn && (!Number.isSafeInteger(before) || before < 0 || before + quantity > original.quantity))
@@ -71,7 +87,7 @@ export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<
     postings.push({ ...refs, debitAccount: { number: rule.debit }, creditAccount: { number: "004.010" } });
     return { original: original.id, quantity, cents: amount };
   });
-  const vendorNames = [...new Set(vendorReturn ? disposition?.vendorNames ?? [] : input.originals.flatMap(row => row.vendorNames))].sort();
+  const vendorNames = [...new Set(stock?.vendorNames ?? (vendorReturn ? disposition?.vendorNames ?? [] : input.originals.flatMap(row => row.vendorNames)))].sort();
   const event: LedgerPaymentEvent = {
     inventoryReturnRecordId: input.id,
     source: { tableId: RETURN_MTA_TABLE, recordId: input.id, recordName: input.name },
