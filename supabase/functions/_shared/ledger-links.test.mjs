@@ -241,9 +241,9 @@ test('receipt cleanup clears only the exact removed receipt and verifies the sav
  const id = source.recordId, field = LINK_FIELDS[OPS_LINE].reference;
  const uuid = '11111111-2222-3333-4444-555555555555';
  const entry = {id:uuid,environment:'main',kind:'journal',rule:'STK-02',key:'receipt'};
- for (const mode of ['dry','unrelated','additional','exists','clear','retry']) {
+ for (const mode of ['dry','unrelated','additional','exists','clear','legacy','retry']) {
    let value = mode==='retry'?undefined:JSON.stringify({version:1,postedKeys:['main:STK-02'],
-     entries:mode==='additional'?[entry,entry]:[entry]});
+     entries:mode==='additional'?[entry,entry]:[{...entry,key:mode==='legacy'?'':entry.key}]});
    let writes=0;
    const sql={begin:async run=>run(async strings=>strings.join('').includes('select id from public.journal_entries')&&mode==='exists'?[{}]:[])};
    const fetcher=async(url,opts)=>{
@@ -256,8 +256,8 @@ test('receipt cleanup clears only the exact removed receipt and verifies the sav
    };
    const result=await syncInventorySourceLinks(sql,OPS_LINE,[id],'fixture',fetcher,Date.now()+20000,mode==='dry',
      {[id]:mode==='unrelated'?'other':uuid});
-   assert.equal(writes,mode==='clear'?1:0);
-   assert.equal(result.verified,['clear','retry'].includes(mode)?1:0);
-   assert.equal(result.changed,['clear','dry'].includes(mode)?1:0);
+   assert.equal(writes,['clear','legacy'].includes(mode)?1:0);
+   assert.equal(result.verified,['clear','legacy','retry'].includes(mode)?1:0);
+   assert.equal(result.changed,['clear','legacy','dry'].includes(mode)?1:0);
  }
 });

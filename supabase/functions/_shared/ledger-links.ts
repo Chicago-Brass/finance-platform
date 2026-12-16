@@ -170,7 +170,7 @@ export async function syncInventorySourceLinks(sql: Sql, tableId: typeof VENDOR_
             const entry = saved.entries?.[0];
             if (saved.version !== 1 || saved.entries.length !== 1 || entry?.id !== expected ||
                 entry.environment !== "main" || entry.rule !== "STK-02" || entry.kind !== "journal" ||
-                entry.key !== "receipt" || JSON.stringify(saved.postedKeys) !== '["main:STK-02"]' ||
+                !["receipt", ""].includes(entry.key) || JSON.stringify(saved.postedKeys) !== '["main:STK-02"]' ||
                 (await tx`select id from public.journal_entries where id=${expected}::uuid`).length) {
               result.pending.push(id);
               continue;
