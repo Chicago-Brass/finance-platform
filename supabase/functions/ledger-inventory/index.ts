@@ -86,7 +86,15 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
     await lock(tx, [input.id, ...input.originals.map(row => row.id)]);
     const [saved] = await tx<{ same: boolean; journal_id: string; status: string }[]>`
       select r.plan->'input'=${tx.json(input)}::jsonb or
-        (not (r.plan->'input' ? 'vendorDisposition') and r.plan->'input'=(${tx.json(input)}::jsonb-'vendorDisposition')) as same,
+        (not (r.plan->'input' ? 'vendorDisposition') and r.plan->'input'=(${tx.json(input)}::jsonb-'vendorDisposition')) or
+        (${input.outcome}='Add To Stock' and not (r.plan->'input' ? 'stockDisposition') and
+          (r.plan->'input'-'originals')=(${tx.json(input)}::jsonb-'originals'-'stockDisposition')) or
+        (${input.outcome}='Add To Stock' and r.plan ? 'manualCostEvidence' and
+          j.entry_date=${planned.event.entryDate}::date and
+          r.plan->'input' @> ${tx.json({
+            id: input.id, item: input.item, transaction: input.transaction, quantity: input.quantity, outcome: input.outcome,
+            destinations: input.destinations.map(({ line, handling }) => ({ line, handling })),
+          })}::jsonb) as same,
         r.journal_id::text, j.status
       from ledger_private.inventory_customer_returns r join public.journal_entries j on j.id=r.journal_id
       where return_mta_id=${input.id}`;

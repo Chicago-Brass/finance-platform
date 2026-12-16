@@ -8,6 +8,7 @@ const input = (outcome = "Add To Stock") => ({
   id: rid(1), transaction: rid(2), transactionType: "Return Transaction", item: rid(3),
   receivedDate: day, resolved: true, outcome, quantity: 15,
   ...(outcome === "Request Back to Vendor" && { vendorDisposition: { quantity: 15, branch: "Chicago", vendorNames: ["Test Vendor"] } }),
+  ...(outcome === "Add To Stock" && { stockDisposition: { unitCostCents: 101, branch: "Chicago", vendorNames: [] } }),
   originals: [{ id: rid(4), item: rid(3), shipmentDate: "2026-11-21", quantity: 30,
     costCents: 301, vendorNames: ["Test Vendor"], branch: "Chicago" }],
   destinations: [{ line: rid(5), handling: outcome, date: "2026-12-06",
@@ -22,7 +23,7 @@ test("restock and vendor routing restore cost under the return MTA, using the fi
   assert.equal(stock.entryDate, "2026-12-06");
   assert.equal(stock.categories[0].ruleCode, "STK-08");
   assert.equal(vendor.categories[0].ruleCode, "STK-09");
-  assert.deepEqual(pairs(stock), [["131.300", "004.010", "1.51"]]);
+  assert.deepEqual(pairs(stock), [["131.300", "004.010", "1.52"]]);
   assert.deepEqual(pairs(vendor), [["131.400", "004.010", "1.51"]]);
 });
 test("customer disposal debits inventory adjustments against original COGS", () => {
@@ -38,12 +39,12 @@ test("a parent Return PO does not override a confirmed restock or disposal", () 
   }
 });
 test("restoring the remainder recovers exactly the original cost and over-returns are rejected", () => {
-  const result = planCustomerReturn(input(), new Map([[rid(4), 15]]));
-  assert.deepEqual(pairs(result.event), [["131.300", "004.010", "1.50"]]);
-  assert.throws(() => planCustomerReturn(input(), new Map([[rid(4), 16]])), /exceed/);
+  const result = planCustomerReturn(input("For Disposal"), new Map([[rid(4), 15]]));
+  assert.deepEqual(pairs(result.event), [["009.102", "004.010", "1.50"]]);
+  assert.throws(() => planCustomerReturn(input("For Disposal"), new Map([[rid(4), 16]])), /exceed/);
 });
 test("multiple complete original MTAs preserve each branch and cost, while ambiguous partial leaves no journal", () => {
-  const record = input();
+  const record = input("For Disposal");
   record.originals.push({ ...record.originals[0], id: rid(6), branch: "Milwaukee", costCents: 400 });
   assert.throws(() => planCustomerReturn(record), /allocated/);
   record.quantity = 60;
@@ -54,7 +55,7 @@ test("multiple complete original MTAs preserve each branch and cost, while ambig
 test("creation alone, unresolved receipt, no original shipment, and assumed disposal all fail", () => {
   assert.throws(() => planCustomerReturn({ ...input(), resolved: false }), /received, resolved/);
   assert.throws(() => planCustomerReturn({ ...input(), receivedDate: "" }), /received, resolved/);
-  const beforeDelivery = input();
+  const beforeDelivery = input("For Disposal");
   beforeDelivery.originals[0].shipmentDate = "2026-12-07";
   assert.throws(() => planCustomerReturn(beforeDelivery), /original shipped item/);
   const pending = input("For Disposal");
@@ -127,4 +128,19 @@ test("vendor routing uses matching current quantities and original unit cost acr
   assert.deepEqual(result.event.categories[0].display.vendorNames, ["Return PO Vendor"]);
   item.vendorDisposition.quantity = 30;
   assert.throws(() => planCustomerReturn(item), /quantity must match/);
+});
+
+test("restock uses the current item, quantity, and cost with or without a conflicting original", () => {
+  const record = input();
+  record.quantity = 45;
+  record.originals[0].item = rid(8);
+  record.originals[0].shipmentDate = "";
+  const result = planCustomerReturn(record, new Map([[rid(4), 30]]));
+  assert.deepEqual(pairs(result.event), [["131.300", "004.010", "4.55"]]);
+  assert.deepEqual(result.allocations, []);
+  assert.deepEqual(result.event.categories[0].postings[0].sourceRecordIds, [rid(1), rid(2), rid(3), rid(5)]);
+  record.originals = [];
+  assert.deepEqual(planCustomerReturn(record), result);
+  record.stockDisposition.unitCostCents = 0;
+  assert.throws(() => planCustomerReturn(record), /unit cost on the return MTA/);
 });
