@@ -320,3 +320,15 @@ test('a small overpayment stays on invoice AR and is marked for manual adjustmen
  delete f.invoice.fields[I.date];
  await assert.rejects(()=>f.evaluate('INV-16'),/accounting date is missing/);
 });
+
+test('zero-dollar full invoices neither post nor take freight from a later billable invoice',async()=>{
+ const f=fixture();
+ Object.assign(f.invoice.fields,{[I.kind]:{name:'Full Invoice'},[I.amount]:0,[I.transactions]:links(id(7)),[I.freight]:41.1697,[I.date]:'2026-11-01'});
+ assert.equal(await f.evaluate('INV-15'),null);
+ const next=f.put(T.invoices,id(40),{...f.invoice.fields,[I.amount]:100,[I.date]:'2026-11-02'});
+ f.put(T.transactions,id(7),{[F.TRANSACTION_FIELDS.invoices]:links(f.invoice.id,next.id)});
+ const packet=await f.evaluate('INV-15',next);
+ assert.deepEqual(packet.categories[0].postings.map(p=>[p.creditAccount.number,p.amount]),[['004.003','41.17'],['004.001','58.83']]);
+ next.fields[I.amount]=25;
+ await assert.rejects(f.evaluate('INV-15',next),/fit on the first customer invoice/);
+});

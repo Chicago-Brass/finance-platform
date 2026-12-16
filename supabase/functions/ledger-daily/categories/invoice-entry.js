@@ -116,6 +116,8 @@ export function createCategories(client, customerBalance) {
         const invoice = data.invoice;
         const category = "Full or Balance Invoice Created";
         const gross = moneyUnits(invoice.value(I.amount), 2, "Invoice Amount");
+        // Transaction freight can be present even on an approved zero-dollar full invoice.
+        if (gross === 0) return;
         const context = invoiceContext(data, [invoice]);
         if (invoice.text(I.kind) !== "Full Invoice" || !invoice.value(I.freight)) {
             addResult(results, category, "121.100", "004.001", gross, context);
@@ -135,7 +137,8 @@ export function createCategories(client, customerBalance) {
         return (a.createdTime ?? "").localeCompare(b.createdTime ?? "") || a.id.localeCompare(b.id);
     }
     function firstCustomerInvoice(invoices) {
-        return invoices.filter(invoice => (isDeposit(invoice) || (isBalance(invoice) && invoice.text(I.kind) === "Full Invoice"))
+        return invoices.filter(invoice => (isDeposit(invoice) || (isBalance(invoice) && invoice.text(I.kind) === "Full Invoice"
+            && moneyUnits(invoice.value(I.amount), 2, "Invoice Amount") !== 0))
             && /^\d{4}-\d{2}-\d{2}/.test(invoice.text(I.date)))
             .sort((a, b) => a.text(I.date).localeCompare(b.text(I.date)) || recordOrder(a, b))[0];
     }
