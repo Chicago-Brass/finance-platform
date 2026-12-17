@@ -151,6 +151,9 @@ actions sit at the right. Statements have a
 text-only Filters menu beside Reset. Outside pointer/focus and Escape dismiss menus. Searchable
 lists remain inside their owning menu or modal. Table and analytics scrolling stay inside the
 viewport; narrow layouts wrap/stack and print expands tables into document flow.
+ReportScrollbars keeps horizontal thumbs visible while content overflows. Vertical thumbs
+fade after two idle seconds. Hovering or dragging pauses the timer. Desktop thumbs have an
+18px target around a 4px line. Touch scrolling stays native.
 The statement analytics sidebar collapses to a thin rail using its top left-border toggle. The
 table takes the freed width; expanding restores the selected Position or Movement tab.
 

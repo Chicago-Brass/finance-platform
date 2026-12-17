@@ -4,8 +4,7 @@
 .account-pill-missing{color:var(--ink-2,#5d6879)}
 .ledger-account-filters{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px 12px;margin-left:0}
 .ledger-page .ledger-table-panel{display:flex;flex:1;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
-.ledger-page .ledger-scroll{flex:1;min-height:0;margin:0;overflow:auto;overscroll-behavior:none;scrollbar-width:none}
-.ledger-page .ledger-scroll::-webkit-scrollbar{display:none;width:0;height:0}
+.ledger-page .ledger-scroll{flex:1;min-height:0;margin:0;overflow:auto;overscroll-behavior:none;}
 .ledger-account-select{width:clamp(150px,13vw,210px)}
 .ledger-account-select .searchable-select-field{flex:1;min-width:0}
 .ledger-account-select .searchable-select-field input{min-width:0}

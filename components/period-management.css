@@ -61,8 +61,6 @@
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: var(--control-radius);
-  scrollbar-width: thin;
-  scrollbar-color: var(--rule) transparent;
   padding: 4px;
   gap: 2px;
 }

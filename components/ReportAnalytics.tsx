@@ -1,7 +1,6 @@
 "use client";
 
 import { slidingSelection } from "./slidingSelection";
-import { SidebarScrollThumb } from "./SidebarScrollThumb";
 import { useId, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import type { ReportAnalytics as AnalyticsData } from "@/lib/reports/analytics";
@@ -141,7 +140,6 @@ export function ReportAnalytics({ analytics }: { analytics: AnalyticsData }) {
           {analytics.movement.trend?.length > 1 && <Trend title={analytics.movement.trendTitle} points={analytics.movement.trend} />}
         </section>
       </div>
-      <SidebarScrollThumb />
     </aside>
   );
 }

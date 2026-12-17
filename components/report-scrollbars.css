@@ -1,0 +1,42 @@
+/* Leave browser controls and native modal dialogs alone. */
+@media screen and (forced-colors: none) {
+  .reports-shell :where(*):not(dialog, dialog *, input, textarea, select),
+  body:has(.reports-shell) .searchable-select-list:not(dialog *) {
+    scrollbar-width: none;
+    scrollbar-gutter: auto;
+  }
+  .reports-shell :where(*):not(dialog, dialog *, input, textarea, select)::-webkit-scrollbar,
+  body:has(.reports-shell) .searchable-select-list:not(dialog *)::-webkit-scrollbar { display: none; }
+}
+
+.report-scrollbars { display: contents; }
+.report-scrollbars span {
+  position: fixed;
+  z-index: 12;
+  box-sizing: border-box;
+  pointer-events: none;
+  touch-action: none;
+  color: #345e7db8;
+}
+.report-scrollbars .on-dark { color: #ffffffab; }
+.report-scrollbars .in-drawer { z-index: 81; }
+.report-scrollbars .in-menu { z-index: 1001; }
+.report-scrollbars span::after {
+  content: "";
+  position: absolute;
+  border-radius: 8px;
+  background: currentColor;
+}
+.report-scrollbars .scroll-x { width: var(--length); height: 18px; }
+.report-scrollbars .scroll-x::after { inset: 7px 0; }
+.report-scrollbars .scroll-y { height: var(--length); width: 18px; opacity: 0; transition: opacity 180ms; }
+.report-scrollbars .scroll-y::after { inset: 0 7px; }
+.report-scrollbars .scroll-y[data-visible] { transition-duration: 0ms; opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .report-scrollbars .scroll-x { pointer-events: auto; cursor: ew-resize; }
+  .report-scrollbars .scroll-y[data-visible] { pointer-events: auto; cursor: ns-resize; }
+  .report-scrollbars span:hover { color: #234c6c; }
+  .report-scrollbars .on-dark:hover { color: white; }
+}
+@media (prefers-reduced-motion: reduce) { .report-scrollbars .scroll-y { transition: none; } }
+@media (forced-colors: active) { .report-scrollbars { display: none; } }

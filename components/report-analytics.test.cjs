@@ -16,7 +16,6 @@ function sidebar() {
     if (name === '@/lib/format') return { formatReportAmount: String };
     if (name === './ReportIcons') return { ReportIcon: () => null };
     if (name === './slidingSelection') return { slidingSelection: () => {} };
-    if (name === './SidebarScrollThumb') return { SidebarScrollThumb: () => null };
     if (name === './SidebarResizeHandle') return { SidebarResizeHandle: () => null };
     if (name === './useDrawerUrl') return {
       useDrawerUrl: () => ({ params, update: values => {

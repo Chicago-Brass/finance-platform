@@ -222,7 +222,6 @@
 /* Preserve native panning and pinch zoom. A resize gesture belongs to a mouse. */
 @media screen and (max-width: 760px), (pointer: coarse) {
   .reports-shell .column-grip, .reports-shell .sidebar-resize-handle { display: none; }
-  .reports-shell .sidebar-scroll-thumb[data-visible] { pointer-events: none; }
   :is(button, a, summary, [role=button]) { touch-action: manipulation; }
   .reports-shell .brand-logo { -webkit-user-drag: none; }
   .reports-shell .filter-control-bar input:not(:focus) { font-size: 12px; }

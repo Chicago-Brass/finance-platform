@@ -1,3 +1,4 @@
+import { ReportScrollbars } from "@/components/ReportScrollbars";
 import "@/components/mobile-reports.css";
 import { ledgerRead, reportUser } from "@/lib/reports/report-session";
 import { DismissibleMenu } from "@/components/DismissibleMenu";
@@ -52,6 +53,7 @@ export default async function ReportsLayout({ children }: { children: React.Reac
         </div>
       </header>
       <ReportContent><ReportApplication maintenance={maintenance} canViewMaintenance={canViewMaintenance}>{children}</ReportApplication></ReportContent>
+      <ReportScrollbars />
     </div></ReportNavigationProvider></ReportDataProvider>
   );
 }

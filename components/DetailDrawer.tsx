@@ -1,6 +1,5 @@
 "use client";
 
-import { SidebarScrollThumb } from "./SidebarScrollThumb";
 import { Button } from "./Button";
 import { useEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -36,7 +35,6 @@ export function DetailDrawer({ titleId, descriptionId, className = "", resize = 
     <aside ref={panel} id={`${titleId}-drawer`} className={`drill-drawer ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={keyDown}>
       {resize && <SidebarResizeHandle group={resize} controls={`${titleId}-drawer`} />}
       {children}
-      <SidebarScrollThumb />
     </aside>
   </div>;
 }

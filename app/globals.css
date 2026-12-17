@@ -285,8 +285,7 @@ label { font-weight: 600; font-size: 13px; }
 .period-months { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .filter-help { margin: 0; color: var(--ink-2); font-size: 11px; }
 .period-picker-panel .btn { min-height: 32px; font-size: var(--report-text-size); }
-.date-presets { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-.date-presets::-webkit-scrollbar { display: none; }
+.date-presets { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; }
 .period-picker-panel .date-presets { margin-bottom: 14px; }
 .date-presets .preset-link { flex: 1 0 auto; white-space: nowrap; }
 .period-picker-panel .date-fill-presets { flex-wrap: wrap; margin: 0; overflow: visible; }
@@ -307,7 +306,7 @@ label { font-weight: 600; font-size: 13px; }
 .report-alerts { margin-bottom: 14px; padding: 10px 13px; background: var(--bad-tint); border: 1px solid #ecc9c4; border-radius: 6px; }
 .report-alerts p { margin: 0; }
 .report-no-matches { padding: 15px !important; color: var(--ink-2); text-align: left; font-size: var(--report-text-size); }
-.report-page .table-wrap { flex: 1; min-height: 0; overflow: auto; margin-top: 0; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.report-page .table-wrap { flex: 1; min-height: 0; overflow: auto; margin-top: 0; overscroll-behavior: contain; }
 .report-page .fin-table thead { position: sticky; top: 0; z-index: 3; }
 .report-page .fin-table { table-layout: fixed; min-width: 640px; font-size: 13px; }
 .report-page .col-label { width: 390px; }
@@ -405,8 +404,7 @@ label { font-weight: 600; font-size: 13px; }
   .reports-shell :is(.report-page, .reconcile-history) .fin-table thead th { font-size: var(--report-text-size); }
   .reports-shell .fin-table thead th { font-weight: 600; }
 }
-.reports-shell :is(.table-wrap,.ledger-scroll,.analytics-panel,.drill-lines,.drill-drawer,.nav) { scrollbar-width: none; scrollbar-gutter: auto; overscroll-behavior: none; }
-.reports-shell :is(.table-wrap,.ledger-scroll,.analytics-panel,.drill-lines,.drill-drawer,.nav)::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.reports-shell :is(.table-wrap,.ledger-scroll,.analytics-panel,.drill-lines,.drill-drawer,.nav) { overscroll-behavior: none; }
 .reports-shell :is(.table-wrap,.ledger-scroll,.drill-lines):focus-visible { outline: 2px solid var(--steel); outline-offset: -2px; }
 @media print {
   .report-data-region,.report-data-content { display: block; overflow: visible; }
