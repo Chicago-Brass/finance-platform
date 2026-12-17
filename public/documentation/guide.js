@@ -58,8 +58,8 @@ const starts = [
     "Sync Ledger",
     "Dashboard button",
     "Look back to Jan 1, 2026",
-    "Post missing matches",
-    "A person starts a broader search through today. It skips existing postings. This button does not start the nightly amount-change pass.",
+    "Check changes and missing entries",
+    "A person starts a wider scan. It checks supported amount changes first, then looks for missing postings from January 1, 2026 through today.",
   ],
   [
     "file-input",
@@ -285,14 +285,17 @@ const book = (debit, credit, n) =>
   "</b><strong>" +
   money(n) +
   "</strong></div></div>";
-select("#refs", ["STK-04A · J1 " + icon("arrow-right"), "STK-04B · J2 " + icon("arrow-right")], (i) => {
+const linkedJournals = [
+  ...splitRows.map(([code, name, debit, , amount]) => [code, name, debit, "Accounts payable", amount]),
+  ["STK-03A", "Clear the earlier receipt", "Received, unbilled liability", "Received inventory", 80],
+];
+select("#refs", linkedJournals.map(([code], i) => code + " · J" + (i + 1)), (i) => {
+  const [, title, debit, credit, amount] = linkedJournals[i];
   $("#journal").innerHTML =
-    "<small>Supabase · Example journal J" +
-    (i + 1) +
-    "</small><h3>" +
-    splitRows[i][1] +
-    "</h3>" +
-    book(splitRows[i][2], "Accounts payable", i ? 20 : 80);
+    "<small>Supabase · Example journal J" + (i + 1) + "</small><h3>" + title + "</h3>" +
+    book(debit, credit, amount) +
+    "<p>" + (i === 2 ? "Clears the $80 recorded on arrival. This adds nothing to the bill."
+      : "Adds " + money(amount) + " to the amount owed to the vendor.") + "</p>";
 });
 let past = [100];
 function change() {
@@ -515,19 +518,32 @@ select(
   "#pages",
   tour.map((a) => a[0]),
   (i) => {
-    let [name, q, desc, file] = tour[i];
-    $("#screen").innerHTML =
-      '<div class="capture"><img src="/documentation/screens/' +
-      file +
-      '.jpg" alt="' +
-      name +
-      ' dashboard controls"></div><h3>' +
-      q +
-      "</h3><p>" +
-      desc +
-      "</p>";
+    const [name, q, desc, file] = tour[i];
+    $("#pageQuestion").textContent = q;
+    $("#pageDescription").textContent = desc;
+    $("#viewerTitle").textContent = name;
+    $("#preview").alt = name + " dashboard with sample data";
+    $("#preview").src = "/documentation/screens/" + file + ".jpg";
+    $(".capture").setAttribute("aria-label", "Enlarge " + name + " screenshot");
   },
 );
+const viewer = $("#viewer");
+function setZoom(zoomed) {
+  $("#zoom").setAttribute("aria-pressed", String(zoomed));
+  $("#zoom").textContent = zoomed ? "Fit page" : "Zoom in";
+  viewer.classList.toggle("zoomed", zoomed);
+  $(".pan").scrollTo(0, 0);
+}
+$("#enlarge").onclick = $(".capture").onclick = () => {
+  const image = $(".pan img");
+  image.alt = $("#preview").alt;
+  image.src = $("#preview").src;
+  viewer.showModal();
+  setZoom(false);
+};
+$("#zoom").onclick = () => setZoom(!viewer.classList.contains("zoomed"));
+$("#closeViewer").onclick = () => viewer.close();
+viewer.onclick = (e) => { if (e.target === viewer) viewer.close(); };
 const clues = [
   [
     "No attempt",
@@ -550,8 +566,8 @@ const clues = [
   [
     "Old amount",
     "Periods → Amount adjustments",
-    "Compare the current amount with the snapshot, then check the last nightly run.",
-    "If the linked amounts disagree, correct the source evidence before another amount check. A broad sync only looks for missing postings.",
+    "Compare the current amount with the snapshot, then check the latest sync.",
+    "If the linked amounts disagree, correct the source evidence before another amount check. Sync Ledger can recheck supported amount changes.",
   ],
   [
     "Posted but missing",
@@ -738,7 +754,7 @@ $("#finder").onclick = () => {
 };
 $("#close").onclick = () => dialog.close();
 document.onkeydown = (e) => {
-  if (e.key === "/" && !dialog.open && !e.target.matches("input,select,textarea")) {
+  if (e.key === "/" && !dialog.open && !viewer.open && !e.target.matches("input,select,textarea")) {
     e.preventDefault();
     $("#finder").click();
   }

@@ -2,7 +2,7 @@
 
 The app serves approved Chicago Brass users. All approved users can read the ledger; database
 RLS checks active membership. Administrators can enable rules. The separate `can_manage_periods`
-permission controls closing, reopening and approving period exceptions. Signout remains available
+permission controls closing and reopening. Approvals also require `can_approve_postings`. Signout remains available
 when membership is removed. Browser clients use public keys and user sessions, never server keys.
 
 Production and develop use the native seven-day Auth session limit described in

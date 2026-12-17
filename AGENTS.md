@@ -1,8 +1,22 @@
 # Chicago Brass Finance - agent instructions
 
-Start with [knowledge-base/README.md](knowledge-base/README.md). Read the relevant source, callers
-and detailed owner docs before changing behavior. The knowledge base contains repository
+Start with [Start Here](knowledge-base/start-here.md), then use the
+[knowledge base index](knowledge-base/README.md) for the area you are changing.
+Read the relevant source, callers and detailed owner docs before changing behavior. The knowledge base contains repository
 architecture, data contracts and operating guidance; do not add chat summaries or session paths.
+
+## First pass in a fresh session
+
+- Identify the task owner. Dashboard and reporting code, Supabase posting, database changes,
+  Airtable senders and the standalone guide have separate releases. Inspect the relevant
+  [T-Chart workbook](https://chicagobrass.sharepoint.com/:x:/r/Intranet/_layouts/15/doc2.aspx?sourcedoc=%7BF609079B-B392-421C-A170-878D5E60CD60%7D)
+  rows alongside the filters, calculator and deployed rule settings.
+- Use the [project links and record walkthrough](knowledge-base/start-here.md) to find FIN,
+  Schedule, OPS, Vercel, both Supabase projects and the correct dashboard. Confirm the target
+  independently of the Git branch. Start read-only.
+- For a discrepancy, follow the owning record through the rule, request, journal, lines,
+  Airtable references and report. Distinguish missing evidence, pending approval, an old
+  posting, a failed link and a calculation error before choosing a fix.
 
 ## Scope and Git
 
@@ -22,14 +36,17 @@ architecture, data contracts and operating guidance; do not add chat summaries o
 ## Architecture
 
 1. The official T-Chart defines category filters, amounts and account pairs.
-2. `supabase/functions/ledger-daily/` owns current Expense and Invoice Entry discovery,
+2. `supabase/functions/ledger-daily/` owns rule discovery for payments, expenses, invoices and manual entries,
    linked-record reads and category calculations. Named handlers supply final posting pairs.
 3. The shared `ledger-payment` writer authenticates, validates, resolves accounts and records
    supplied pairs atomically. It does not recategorize or infer amount splits. Shipping alone
    rechecks its linked deposit cap under the funding invoice lock before using that writer.
 4. Airtable owns source data and source-owned Reverse Ledger checkbox events. Native reversal
    scripts send only source/date to `ledger-reversal`; Supabase writes journal metadata back.
-5. The frontend reads posted data as the signed-in user through RLS. Never expose a server key
+5. `supabase/functions/ledger-inventory/` handles stock events. The daily worker also
+   coordinates bill and payment posting with the inventory rules. Check both paths before
+   changing cost, branch or receipt behavior.
+6. The frontend reads data as the signed-in user through RLS. Never expose a server key
    or database credential to browser code.
 
 The sync webhook uses a global run lock, resumable batches and the existing shared secret.

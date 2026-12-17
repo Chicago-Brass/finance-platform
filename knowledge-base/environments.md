@@ -93,7 +93,9 @@ still allow older accounting dates. This guard applies to the primary owner only
 invoice/payment/transaction records. Updating ledger metadata does not change its creation time.
 
 New dashboard runs started with **Sync Ledger** use January 1, 2026 through the current Chicago
-date. Dashboard runs started before this change resume with their original November 17 start date.
+date. The [dashboard route](../app/api/ledger-update/route.ts) creates a `scheduled:dashboard:`
+run key, so the [runner](../supabase/functions/ledger-daily/runner.ts) includes the supported
+amount checks. A targeted request has its own scope. Dashboard runs started before this change resume with their original November 17 start date.
 
 Each batch posts at most 50 sources and uses the existing runtime/request budgets. Resume preserves
 the mode, dates and category order; a failed source is reported while other sources continue.
@@ -105,7 +107,7 @@ Supabase manages pg_net queue ACLs; its queue is outside exposed Data API schema
 with an anonymous request returning 406). Headers temporarily contain the shared secret, so do
 not expose `net` or add arbitrary-SQL RPCs for app users. See
 [Supabase's managed pg_net permissions](https://supabase.com/kb/troubleshooting/revoking-access-to-pg_net-objects-has-no-effect-0bbc16). The dispatcher is invoker-only in
-`ledger_private`; browser and service roles cannot execute it. Migrations install definitions, never a job or credentials. Develop must have no scheduled job.
+`ledger_private`; browser and service roles cannot execute it. Migrations install definitions, never a job or credentials. Develop must have no active scheduled job.
 
 Inspect `cron.job`, `cron.job_run_details`, `net._http_response` and `ledger_daily_runs` when checking
 operation. A successful cron tick only confirms dispatch logic ran; after 11 PM also verify the

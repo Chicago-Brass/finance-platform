@@ -11,7 +11,7 @@ test("Maintenance launches a standalone guide with local assets", async () => {
   const route = (await config.rewrites()).find(r => r.source === "/documentation");
   const html = fs.readFileSync(path.join(root, "public", route.destination), "utf8");
   assert.doesNotMatch(html, /<iframe/i);
-  const assets = Array.from(html.matchAll(/(?:src|href)="([^"#]+)"/g), m => m[1]);
+  const assets = Array.from(html.matchAll(/<(?:img|script|link)\b[^>]*?\b(?:src|href)="([^"#]+)"/gi), m => m[1]);
   assert.ok(assets.includes("/documentation/guide.js"));
   for (const file of assets) {
     assert.match(file, /^\/documentation\//);

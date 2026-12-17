@@ -1,20 +1,13 @@
 # Chicago Brass Finance
 
-Internal financial reporting (income statement, balance sheet) on Next.js + Vercel, backed by Supabase.
+[Start Here](knowledge-base/start-here.md) covers the app, ledger, environment links,
+a worked example and release checks. Agents should read [AGENTS.md](AGENTS.md) first.
+Use the [knowledge base](knowledge-base/README.md) for detailed contracts.
 
-Agents: start with [AGENTS.md](AGENTS.md) and the [knowledge base](knowledge-base/README.md).
-The knowledge base covers architecture, data contracts, source ownership and verification.
-
-The current [dashboard PR](https://github.com/Chicago-Brass/finance-platform/pull/1) separates the
-immediate report shell from authenticated JSON data reads. See its [implementation spec](docs/dashboard-controls-spec.md)
-for the request/cache design, measurements and outstanding browser verification.
-
-**Status:** On `main`, Income Statement and Balance Sheet read posted Supabase ledger data.
-The local app uses the DUAL ENTRY project. Current testing verifies page queries, field mappings,
-account groupings and filters against the existing database records. The report redesign adds a
-full-viewport workspace, compact controls and a dark Position/Movement sidebar. These UI changes
-are consolidated on `main`; verification was local and does not establish a hosted frontend
-deployment. Branch reporting is deferred.
+Airtable records business events. Supabase evaluates the posting rules and stores the
+journals. The Next.js app on Vercel shows reports, branch detail, account activity,
+reconciliation, period reviews and monitoring. The website, Supabase functions,
+database and Airtable automations ship separately.
 
 ## How it works
 - Sign-in: `/` is the public landing page with the email/password form. Existing browser sessions
@@ -34,17 +27,18 @@ deployment. Branch reporting is deferred.
   See [report data and account mapping](docs/ledger-reporting.md).
 
 ## Develop locally
+
+Configure [hosted develop](knowledge-base/environments.md) first. Check for an existing server before starting another.
 ```
-npm install
-npm run dev
+npm ci
+npm run dev -- --port 3100
 ```
 
 The landing uses the approved full-screen architectural concept: a generated text-free background
 at `public/images/finance-landing-background.png`, live form/branding in `app/page.tsx`, and styles
 scoped in `app/landing.css`. Source Serif 4 and Manrope are self-hosted under `app/fonts/`, with
 their OFL licenses alongside them. No signup workflow or custom cooldown rules were added.
-Run `node --test app/landing.test.cjs` for routing, access and form checks. Visual checks use the
-signed-out `http://127.0.0.1:3010/` and signed-in `http://localhost:3010/` hosts independently.
+Run `node --test app/landing.test.cjs` for routing, access and form checks. Use [localhost](http://localhost:3100) for browser review.
 
 ## Change process
 Create feature branches from current `main`. Vercel produces previews for feature branches and

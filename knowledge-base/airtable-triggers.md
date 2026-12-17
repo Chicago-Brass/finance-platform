@@ -2,13 +2,10 @@
 
 ## Current posting path
 
-Expense and Invoice Entry posting now use the shared `ledger-daily` webhook. It supports an
-external 11 PM America/Chicago caller, a manual full call, or `source: {tableId, recordId}` for
-one owner. The last-30-days safety window remains, with explicit fromDate/toDate overrides.
-Production now schedules 11 PM Chicago with automatic batch continuation. The 46 complete
-T-Chart rules and MAN-01 manual journal rule are enabled; partial/blocked/deferred and unrelated
-Other rules are disabled. See
-[environments](environments.md). Three black and five obsolete definitions are excluded.
+The [daily worker](../supabase/functions/ledger-daily/runner.ts) handles scheduled, dashboard
+and targeted requests. See [environments](environments.md) for the different date windows.
+Check the enabled catalog and deployed handlers before relying on a historical rule count.
+[Start Here](start-here.md) maps the source systems and the separate inventory paths.
 
 The six superseded native posting automations are OFF: Expense Invoice Create Entry,
 Depreciation Created, Pre-pay Amortization Created, Invoice Full Paid, Invoice Entry Invoice
@@ -28,18 +25,15 @@ Expense and Invoice Entry categories for an external/manual caller. It has a glo
 a no-write test mode. It replaces their superseded native posting triggers. Airtable automation
 URLs remain production URLs; development must not write FIN posting metadata.
 
-Reversal uses the same `airtable/ledger-reversal.js` in seven ON checkbox automations:
-Payments, Invoices, Invoice Lines, Prepay Expenses Log, Depreciation Table, Shipping Records and Direct Journal Entries (Cancel Entry). It stamps a blank
-manual Reverse Date once, then sends only `{source: {tableId, recordId}, reversalDate}` to the
-separate `ledger-reversal` endpoint. It does not read or rewrite cached journal IDs. Unchecking
-does nothing; restoration remains deferred. See the [reversal guide](../docs/ledger-reversal.md)
-for field maps and the automation links.
+Use the [source map](../supabase/functions/_shared/ledger-links.ts) for current owning tables
+and [native sender](../airtable/ledger-reversal.js) for the reversal checkbox and date. Direct
+journals use Cancel Entry. A configured field alone does not prove its automation is active.
+Supabase finds eligible entries by owner and writes Ledger References. This combined field
+supersedes the separate Ledger Postings, Ledger Journal IDs and Reversal Journal IDs fields.
+The [field guide](https://finance-platform-iota-bice.vercel.app/documentation#airtable-fields)
+explains the controls and table differences.
 
-Posting/reversal receivers maintain `Ledger Postings` objects `{rule,key,datetime,id}` and both
-original/reversal ID arrays on the exact owning source record. They use server-only `AIRTABLE_PAT`,
-share the source lock and independently read back Airtable after metadata writes. Original
-posting markers remain after reversal. The daily worker uses this same writeback contract;
-production-only daily dispatch is enabled.
+### Historical verification
 
 On 12 November 2026, `ledger-payment` v20, `ledger-reversal` v8, `ledger-periods` v3
 (JWT verification enabled) and `ledger-daily` v12 were published; 42 downloaded runtime modules
@@ -48,8 +42,7 @@ and saved scripts matching local code. Current checks passed 11 native cases, 91
 checks, 56 focused checks, 17 report checks and TypeScript, plus all-five-source closed-period
 approval/retry proof. Authorized live verification covered 62 Expense sources across 15 rules,
 66 original journals and 66 native-checkbox reversals, verified writebacks and report
-reconciliation. See the [Expense review](../docs/expense-audit.md) for coverage gaps. The daily
-schedule remains disabled; restoration is deferred.
+reconciliation. See the [Expense review](../docs/expense-audit.md) for coverage gaps. Scheduling was disabled at that time. See [environments](environments.md) for the current setup.
 
 ## Ledger amount changes
 

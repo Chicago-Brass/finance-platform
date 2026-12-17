@@ -4,7 +4,7 @@ Monitoring replaces the Progress workspace at `/progress`. The Issues tab keeps 
 Documentation opens the standalone guide at `/documentation` in a new tab. The guide and its
 direct HTML path require the same Maintenance access as the tab. Sync the public Site distribution
 by copying its index.html and documentation/ assets into public/documentation/ (assets alongside
-index.html). Only use reviewed crops without business records. The guide runs locally in the
+index.html). Use full dashboard screenshots with synthetic data, excluding browser controls. Check every preview at normal size and enlarged. The guide runs locally in the
 browser and never calls the finance APIs.
 
 The workspace has compact daily activity and summary metrics followed by Sync requests, Failures

@@ -3,6 +3,8 @@
 Chicago Brass Finance is a Next.js reporting application and an Airtable-to-Supabase journal
 pipeline. These guides describe the repository, data contracts and operating procedures.
 
+**New to the project?** [Start Here](start-here.md) maps the systems, links, record lifecycle and deployment paths.
+
 ## Guides
 
 | Guide | Scope |

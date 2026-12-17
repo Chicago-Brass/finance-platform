@@ -12,7 +12,7 @@ External/manual call -> ledger-daily -> filtered FIN reads -> category pairs + r
 The T-Chart defines category behavior. The sync worker owns current Expense/Invoice Entry
 classification and calculations; the shared writer validates and records the final pairs. Airtable
 owns source data and native reversal requests. Production runs the private daily dispatcher;
-develop is unscheduled. See [environments](environments.md). The frontend reads
+develop keeps dispatch disabled. See [environments](environments.md). The frontend reads
 posted data and never repairs source records.
 
 ## Runtime and source map
@@ -48,7 +48,9 @@ The app uses Next.js App Router, React, TypeScript and Supabase SSR clients. Ver
 attempt/cooldown rules are not implemented. `/account` contains password changes.
 
 Protected report routes are `/income-statement`, `/balance-sheet`, `/trial-balance`,
-`/general-ledger` and `/t-chart`. Middleware validates the live user and `current_app_role` in
+`/general-ledger`, `/t-chart`, `/reconciliation` and `/periods`. Maintenance at `/progress`
+and its standalone `/documentation` page also require `can_view_maintenance`.
+Middleware validates the live user and `current_app_role` in
 parallel; both must succeed. Report reads also verify JWT claims and execute with the user's RLS
 context. No server/service secret is used by report clients.
 

@@ -132,7 +132,7 @@
         <section id="run" data-nav="Inside a run">
           <h2>How the automation works</h2>
           <p class="lead">
-            Each night, Supabase checks for changes first. It then looks for new work, one rule at a time.
+            Both the nightly run and Sync Ledger check for changes first. Then they look for new work, one rule at a time.
             Follow three example rules through the loop.
           </p>
           <figure class="engine">
@@ -183,8 +183,8 @@
         <section id="links" data-nav="How Airtable remembers" data-group="Follow a record">
           <h2>How Airtable remembers</h2>
           <p class="lead">
-            Back to bill #123. After the $100 posts, Supabase sends two journal references back to Airtable.
-            Choose a reference to see what the ledger saved.
+            Bill #123 has three links. Two rules split the $100 bill. A third clears the temporary entry
+            for $80 of goods that arrived before the bill. Choose a link to see what each journal did.
           </p>
           <figure class="trace">
             <div>
@@ -221,30 +221,32 @@
           </details>
         </section>
         <section id="match" data-nav="Duplicate prevention">
-          <h2>Why tomorrow’s run skips the bill</h2>
+          <h2>Why tomorrow’s run posts only the new rule</h2>
           <p class="lead">
-            The system remembers which rules have already posted for each bill. If nothing changed
-            overnight, the next scan has nothing to add.
+            Imagine a bill that qualifies for two rules today. Tomorrow a third rule applies for the first
+            time. The scan checks each rule separately, so it can skip two and still post one.
           </p>
           <figure class="repeat">
             <div class="today">
               <i data-lucide="calendar-check"></i>
               <h3>Today</h3>
-              <p>Bill #123 posts</p>
-              <div><b>STK-04A</b> J1 · $80</div>
-              <div><b>STK-04B</b> J2 · $20</div>
+              <p>Two rules match the bill</p>
+              <div><b>Rule A</b> Posts J1</div>
+              <div><b>Rule B</b> Posts J2</div>
+              <div class="waiting"><b>Rule C</b> No match yet</div>
               <strong>2 new journals</strong>
             </div>
             <i data-lucide="arrow-right"></i>
             <div class="tomorrow">
               <i data-lucide="shield-check"></i>
               <h3>Tomorrow</h3>
-              <p>Same bill, same amounts</p>
-              <div><b>STK-04A</b> Already posted</div>
-              <div><b>STK-04B</b> Already posted</div>
-              <strong>0 new journals</strong>
+              <p>One more rule matches</p>
+              <div><b>Rule A</b> Skip · J1 exists</div>
+              <div><b>Rule B</b> Skip · J2 exists</div>
+              <div class="added"><b>Rule C</b> Posts J3</div>
+              <strong>1 new journal</strong>
             </div>
-            <figcaption>Balance owed after both runs <b>$100</b></figcaption>
+            <figcaption>One bill after both runs <b>3 linked journals</b></figcaption>
           </figure>
           <div class="pair">
             <div>
@@ -273,10 +275,10 @@
           </details>
         </section>
         <section id="split" data-nav="Multiple rules">
-          <h2>Why one bill can have two journals</h2>
+          <h2>How the $100 bill splits across accounts</h2>
           <p class="lead">
-            Bill #123 covers ten handles at $10 each. Eight belong to a customer order. Two go on the shelf.
-            The purchase lines tell the system which is which.
+            Back to bill #123. Eight handles go to a customer order and two go on the shelf. These are the two
+            journals that add to the vendor balance. The third clears the earlier receipt.
           </p>
           <figure class="split">
             <div class="flex"><b>Ten handles · $10 each</b><small>Bill #123</small></div>
@@ -286,9 +288,9 @@
             <figcaption id="splitcap" aria-live="polite"></figcaption>
           </figure>
           <p>
-            Each rule is a question about the record. The inventory calculation can answer both questions in
-            one pass. The customer rule handles $80 and the stock rule handles $20. Neither takes the full
-            $100. If all ten handles went to one destination, only that rule would post.
+            The ledger saves the bill and any required receipt clearing together. The $80 clearing entry
+            removes the temporary amount recorded when the goods arrived. Adding it to the $100 bill
+            would count the same goods twice.
           </p>
           <details>
             <summary>Is splitting a journal the same as matching two rules?</summary>
@@ -517,12 +519,18 @@
         <section id="dashboard" data-nav="Dashboard tour">
           <h2>Which page answers my question?</h2>
           <p class="lead">
-            Pick a page to see its controls and the question it answers. These are cropped views of the
-            finance dashboard.
+            Choose a page to see the full dashboard with sample data. Select the screenshot to enlarge it.
           </p>
           <div class="tour">
-            <div id="pages"></div>
-            <div id="screen"></div>
+            <div id="pages" role="group" aria-label="Dashboard pages"></div>
+            <div id="screen" aria-live="polite">
+              <div class="flex">
+                <h3 id="pageQuestion"></h3>
+                <button id="enlarge" aria-haspopup="dialog"><i data-lucide="maximize-2"></i>Enlarge</button>
+              </div>
+              <p id="pageDescription"></p>
+              <button class="capture" aria-haspopup="dialog"><img id="preview" width="2160" height="1350" alt="" loading="lazy" /></button>
+            </div>
           </div>
           <details>
             <summary>Why can two views show different totals?</summary>
@@ -600,7 +608,7 @@
           <details open>
             <summary>Where to start reading</summary>
             <p>
-              Read AGENTS.md and knowledge-base/README.md first. Follow the guides for environments,
+              Read AGENTS.md and the <a class="guide-link" href="https://github.com/Chicago-Brass/finance-platform/blob/main/knowledge-base/start-here.md">Start Here guide</a> first. Follow the guides for environments,
               implementation, database, Airtable triggers, security and testing. Compare the T-Chart with
               the rule that actually runs.
             </p>
@@ -640,8 +648,7 @@
               <button class="quiet" id="copy"><i data-lucide="copy"></i>Copy brief</button>
             </div>
             <p id="prompt">
-              Open the finance-platform repo. Read AGENTS.md, the knowledge base and the relevant T-Chart
-              rows. Check the current branch, target database, active schedules and deployed functions.
+              Open https://github.com/Chicago-Brass/finance-platform. Read AGENTS.md, knowledge-base/start-here.md and the relevant T-Chart rows. Check the current branch, target database, active schedules and deployed functions.
               Trace one approved example from its Airtable owner through each rule to its journal lines,
               references, snapshot and report. Compare against the source by date, account, branch and
               amount. Start read-only. Use hosted develop for isolated tests. Report gaps and request
@@ -655,6 +662,14 @@
         </footer>
       </main>
     </div>
+    <dialog id="viewer" aria-labelledby="viewerTitle">
+      <div class="flex">
+        <strong id="viewerTitle"></strong>
+        <button id="zoom" aria-pressed="false">Zoom in</button>
+        <button id="closeViewer" aria-label="Close preview" autofocus><i data-lucide="x"></i></button>
+      </div>
+      <div class="pan" tabindex="0" aria-label="Dashboard screenshot"><img alt="" /></div>
+    </dialog>
     <dialog id="dialog">
       <div class="flex">
         <label class="search"
