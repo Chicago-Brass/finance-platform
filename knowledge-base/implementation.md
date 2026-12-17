@@ -120,10 +120,11 @@ official mark's alpha exactly; exports retain the original dark logo for white p
   revenue, COGS, gross profit, operating groups, net other income/expense, taxes and net income.
 - Balance Sheet uses cumulative snapshots and classified asset/liability blocks. Each column has
   its own prior-year earnings baseline. Annual columns are snapshots, never summed.
-  The consolidated balance sheet displays outstanding commitments below total inventory as
-  a dated memo. The authenticated `get_inventory_commitment_summary` read returns only the sum
+  The consolidated balance sheet displays outstanding commitments as 131.100 first under
+  Inventory, aligned with the other accounts and excluded from Total inventory. The authenticated `get_inventory_commitment_summary` read returns only the sum
   and the common snapshot date. Mixed refresh dates, branch filters and earlier report dates
-  omit the memo. It has no ledger drilldown and leaves assets and earnings unchanged.
+  omit the row. Its sidebar shows the snapshot date and contributing purchase orders, with
+  the same account navigation as posted balances. Assets and earnings stay unchanged.
 - Account search on Income Statement, Balance Sheet and Trial Balance shows matching account
   rows without section/subtotal/grand-total rows or full-report success summaries. Clearing the
   search restores them. Excel and direct PDF downloads use the same visible statement rows, branch, dates,

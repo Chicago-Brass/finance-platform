@@ -15,7 +15,7 @@ import "./commitment-drawer.css";
 const money = (cents: number) => formatReportAmount(cents / 100);
 const source = (id: string) => `https://airtable.com/appHRH3XsxSDnNc6u/tbluu8xLl2sH5K6Bl/${encodeURIComponent(id)}`;
 
-export function CommitmentDrawer({ memo, onClose }: { memo: CommitmentMemo; onClose: () => void }) {
+export function CommitmentDrawer({ memo, onClose, children }: { memo: CommitmentMemo; onClose: () => void; children?: React.ReactNode }) {
   const id = useId();
   const { data, pending, error, retry } = useReportQuery<CommitmentDetail>("/api/reports/commitments");
   const [query, search] = useState("");
@@ -40,14 +40,15 @@ export function CommitmentDrawer({ memo, onClose }: { memo: CommitmentMemo; onCl
     } catch { fail(true); }
   }
   return <DetailDrawer titleId={id} className="account-drawer" resize="account" onClose={onClose}>
-    <DrawerHeader titleId={id} title="131.100 Committed inventory" eyebrow={<p className="drill-eyebrow">Consolidated · {formatDate(memo.asOf)}</p>}
+    <DrawerHeader titleId={id} title="131.100 Inventory - Committed" eyebrow={<p className="drill-eyebrow">Consolidated · {formatDate(memo.asOf)}</p>}
       closeLabel="Close commitment details" onClose={onClose}>
       <DrawerExportButton disabled={!rows.length} onClick={exportRows} />
+      {children}
     </DrawerHeader>
     <div className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Purchase order commitments">
       {pending ? <p className="drill-state" role="status">Loading purchase orders...</p>
         : error ? <div className="drill-state" role="alert">Orders could not be loaded. <Button onClick={retry}>Try again</Button></div>
-        : !ready ? <p className="drill-state" role="alert">The orders no longer match this memo. Refresh the balance sheet to load the latest snapshot.</p>
+        : !ready ? <p className="drill-state" role="alert">The orders no longer match the displayed balance. Refresh the balance sheet to load the latest snapshot.</p>
         : <>
           <section className="drill-analytics" aria-label="All purchase orders">
             <div className="drill-tiles commitment-totals">
@@ -55,7 +56,7 @@ export function CommitmentDrawer({ memo, onClose }: { memo: CommitmentMemo; onCl
               <div className="drill-tile">Shipped<strong>{money(shipped)}</strong></div>
               <div className="drill-tile is-result">Outstanding<strong>{money(memo.cents)}</strong></div>
             </div>
-            <p className="commitment-note">Ordered less shipped across all orders. This memo is excluded from inventory assets.</p>
+            <p className="commitment-note">Ordered less shipped across all orders. Committed orders are excluded from Total inventory.</p>
           </section>
           <div className="commitment-controls">
             <SearchField label="Search orders" value={query} onChange={search} placeholder="OPS ID or YYYY-MM-DD" />

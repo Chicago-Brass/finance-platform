@@ -10,7 +10,7 @@ import { formatReportAmount, formatPercent } from "@/lib/format";
 import { downloadExcel } from "@/lib/reports/export-excel";
 import type { DrillRange } from "@/lib/reports/account-activity";
 import { CommitmentDrawer } from "./CommitmentDrawer";
-import { AccountDrawer } from "./AccountDrawer";
+import { AccountDrawer, AccountNavigation } from "./AccountDrawer";
 import type { DrillTarget } from "./AccountDrawer";
 import { ReportAnalytics } from "./ReportAnalytics";
 import { useDrawerUrl } from "./useDrawerUrl";
@@ -52,7 +52,7 @@ export function drillTargets(report: Report): DrillTarget[] {
   const targets: DrillTarget[] = [];
   for (const line of report.lines) {
     if (line.kind === "section") section = line.label;
-    else if (line.accountCode) targets.push({ code: line.accountCode, label: line.label, context: section ? `${report.title} · ${section}` : report.title });
+    else if (line.accountCode || line.commitment) targets.push({ code: line.accountCode ?? line.id, label: line.label, context: section ? `${report.title} · ${section}` : report.title });
   }
   return targets;
 }
@@ -208,8 +208,10 @@ export function ReportView({ report, analytics, drill, display }: {
           <ReportAnalytics analytics={analytics} />
         </>}
       </div>
-      {drill && memoOpen && <CommitmentDrawer key={memo.asOf + memo.cents} memo={memo} onClose={() => setDrillTarget(null)} />}
-      {drill && drillTarget && <AccountDrawer key={drillTarget.code} target={drillTarget} range={drill} accounts={targets} onSelect={setDrillTarget} onClose={() => setDrillTarget(null)} />}
+      {drill && memoOpen && <CommitmentDrawer key={memo.asOf + memo.cents} memo={memo} onClose={() => setDrillTarget(null)}>
+        <AccountNavigation accounts={targets} code="committed-memo" onSelect={setDrillTarget} />
+      </CommitmentDrawer>}
+      {drill && !memoOpen && drillTarget && <AccountDrawer key={drillTarget.code} target={drillTarget} range={drill} accounts={targets} onSelect={setDrillTarget} onClose={() => setDrillTarget(null)} />}
     </div>
   );
 }

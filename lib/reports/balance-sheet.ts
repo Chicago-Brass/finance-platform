@@ -43,8 +43,9 @@ export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapsho
   if (!options.branch && commitment && commitment.asOf <= options.asOf) {
     // This operational snapshot has no matching liability. Keep it outside all ledger totals.
     inventory.lines = inventory.lines.filter(line => line.id !== "131.100" || Object.values(line.values).some(Boolean));
-    inventory.lines.push({ ...amountLine("committed-memo", `131.100 Committed (memo only, ${formatDate(commitment.asOf)})`,
-      { [keys[keys.length - 1]]: commitment.cents }, "account", 2), commitment });
+    // The first row is the Inventory heading in detail and the single balance in summary.
+    inventory.lines.splice(1, 0, { ...amountLine("committed-memo", "131.100  Inventory - Committed",
+      { [keys[keys.length - 1]]: commitment.cents }, "account", inventory.lines[0].depth + 1), commitment });
   }
   const currentAssetGroups = [
     group("cash", "Cash and cash equivalents", assets.filter(row => assetGroup(row) === "bank"), false),

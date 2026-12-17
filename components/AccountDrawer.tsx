@@ -44,6 +44,19 @@ function AccountMetric({ label, value, help, result = false }: { label: string; 
   </div>;
 }
 
+export function AccountNavigation({ accounts, code, onSelect }: {
+  accounts: DrillTarget[]; code: string; onSelect: (target: DrillTarget) => void;
+}) {
+  if (accounts.length < 2) return null;
+  const index = accounts.findIndex(account => account.code === code);
+  const previousAccount = index > 0 ? accounts[index - 1] : null;
+  const nextAccount = index >= 0 && index < accounts.length - 1 ? accounts[index + 1] : null;
+  return <>
+    <button type="button" className="drill-icon-button" aria-label={previousAccount ? `Previous account: ${previousAccount.label}` : "No previous account"} disabled={!previousAccount} onClick={() => previousAccount && onSelect(previousAccount)}><Icon path="M18 15l-6-6-6 6" /></button>
+    <button type="button" className="drill-icon-button" aria-label={nextAccount ? `Next account: ${nextAccount.label}` : "No next account"} disabled={!nextAccount} onClick={() => nextAccount && onSelect(nextAccount)}><Icon path="M6 9l6 6 6-6" /></button>
+  </>;
+}
+
 /** Full account context stays independent of the filtered, infinitely loaded record list. */
 export function AccountDrawer({ target, range, accounts = [], onSelect, onClose }: {
   target: DrillTarget; range: DrillRange; accounts?: DrillTarget[];
@@ -65,9 +78,6 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
   const change = previous == null || previous === 0 ? null : (net - previous) / Math.abs(previous);
   const dates = `${formatDate(from)} to ${formatDate(to)}`;
   const direction = data?.account.normalBalance === "credit" ? "credits minus debits" : "debits minus credits";
-  const index = accounts.findIndex(account => account.code === target.code);
-  const previousAccount = index > 0 ? accounts[index - 1] : null;
-  const nextAccount = index >= 0 && index < accounts.length - 1 ? accounts[index + 1] : null;
   const title = data ? `${data.account.code} ${data.account.name}` : target.label;
   const exportRequest = useRef(false);
   const [exportState, setExportState] = useState<"idle" | "loading" | "error">("idle");
@@ -99,10 +109,7 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
     <DrawerHeader titleId={`${id}-title`} title={title} closeLabel="Close account details" onClose={onClose}
       eyebrow={target.context && <p className="drill-eyebrow">{target.context}</p>}>
       <DrawerExportButton disabled={list.pending || list.error || exportState === "loading"} exporting={exportState === "loading"} onClick={exportView} />
-      {accounts.length > 1 && <>
-        <button type="button" className="drill-icon-button" aria-label={previousAccount ? `Previous account: ${previousAccount.label}` : "No previous account"} disabled={!previousAccount} onClick={() => previousAccount && onSelect(previousAccount)}><Icon path="M18 15l-6-6-6 6" /></button>
-        <button type="button" className="drill-icon-button" aria-label={nextAccount ? `Next account: ${nextAccount.label}` : "No next account"} disabled={!nextAccount} onClick={() => nextAccount && onSelect(nextAccount)}><Icon path="M6 9l6 6 6-6" /></button>
-      </>}
+      <AccountNavigation accounts={accounts} code={target.code} onSelect={onSelect} />
     </DrawerHeader>
     {exportState === "error" && <p className="drill-export-error" role="alert">The export could not be downloaded. Try exporting again.</p>}
     <div ref={list.scrollRef} className="drill-activity-scroll" tabIndex={0} role="region" aria-label="Account activity">

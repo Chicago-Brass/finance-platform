@@ -399,10 +399,22 @@ test('PDF repeats account and date bands for wide reports and supports empty res
 });
 
 test('committed memo opens its own details alongside a real ledger account', () => {
-  const memo = { ...line('committed-memo','account',2,{a:10}), label:'131.100 Committed (memo only)', commitment:{asOf:'2026-12-16',cents:1000} };
+  const memo = { ...line('committed-memo','account',2,{a:10}), label:'131.100 Inventory - Committed', commitment:{asOf:'2026-12-16',cents:1000} };
   const report = {title:'Balance Sheet',columns:[{key:'a',label:'Dec 2026',kind:'amount'}],lines:[line('131.100','account',2,{a:5},'131.100'),memo],checks:[]};
   const markup = renderToStaticMarkup(React.createElement(view.ReportView, {report,display:display(),drill:{mode:'balance',from:'2026-01-01',to:'2026-12-17'}}));
   assert.match(markup,/View contributing purchase orders/);
   assert.match(markup,/Open 131.100 details/);
-  assert.deepEqual(view.drillTargets(report).map(target=>target.code),['131.100']);
+  assert.deepEqual(view.drillTargets(report).map(target=>target.code),['131.100','committed-memo']);
+});
+
+test('inventory sidebar navigation follows the statement through commitments and all posted accounts', () => {
+  const accounts = view.drillTargets({title:'Balance Sheet', lines:[
+    {...line('committed-memo','account',3), label:'131.100 Inventory - Committed', commitment:{asOf:'2026-12-16', cents:1000}},
+    ...['131.200', '131.300', '131.400'].map(code => line(code, 'account', 3, {}, code)),
+  ]});
+  const navigation = code => renderToStaticMarkup(React.createElement(drawer.AccountNavigation, { accounts, code, onSelect() {} }));
+  assert.match(navigation('committed-memo'), /Next account: 131.200/);
+  assert.match(navigation('131.200'), /Previous account: 131.100 Inventory - Committed/);
+  assert.match(navigation('131.200'), /Next account: 131.300/);
+  assert.match(navigation('131.300'), /Next account: 131.400/);
 });
