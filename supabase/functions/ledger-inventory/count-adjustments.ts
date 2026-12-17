@@ -67,7 +67,7 @@ export function planStockCount(input: StockCountAdjustment) {
       display: { vendorNames: input.vendorNames },
       postings: [{
         debitAccount: { number: rule.debit }, creditAccount: { number: rule.credit },
-        amount: cents(amountCents), sourceRecordIds: [input.id], poRecordId: order?.id,
+        amount: cents(amountCents), branch: "Overhead", sourceRecordIds: [input.id], poRecordId: order?.id,
       }],
     }],
   };

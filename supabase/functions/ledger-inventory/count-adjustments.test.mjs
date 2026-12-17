@@ -15,6 +15,8 @@ test("shortages and overages post opposite sides at the count difference cost", 
   const overage = planStockCount({ ...line, context: "Overage" });
   assert.deepEqual(posting(shortage), ["STK-12A", "009.102", "131.300", "17.82"]);
   assert.deepEqual(posting(overage), ["STK-12B", "131.300", "009.102", "17.82"]);
+  assert.equal(shortage.event.categories[0].postings[0].branch, "Overhead");
+  assert.equal(overage.event.categories[0].postings[0].branch, "Overhead");
   assert.equal(shortage.event.entryDate, line.adjustedOn);
   assert.equal(shortage.identity.quantityTenths, 20);
 });

@@ -121,7 +121,7 @@ Both STK-12A and STK-12B always enter For Review, including in open periods. The
 
 The read-only replay evaluates the Airtable trigger and can stage eligible adjustments for review in hosted develop. An optional final argument limits it to one OPS PO line. Develop posting does not write ledger IDs to Airtable.
 
-The PO line owns the count journal. Item No. is the source label. When the adjustment has an owning PO, the journal records that PO and its linked vendor name. Branch stays unassigned because the adjustment line has no branch field.
+The PO line owns the count journal. Item No. is the source label. When the adjustment has an owning PO, the journal records that PO and its linked vendor name. Both sides of shortage and overage journals use Overhead.
 
 The OPS count sender calls `stock-count-sync` with the line ID and Inventory Adjusted date. The worker rereads OPS and saves the verified journal in Ledger References. Reverse Ledger calls the standard reversal sender, using Reverse Date and the original journal's stored amounts. A PO line with a receipt or stock movement journal requires separate review. Only a standalone STK-12A/B journal is eligible. The field contains both original and posted reversal IDs. Reversals retain the standard period controls.
 
