@@ -117,11 +117,13 @@ and `customer-return-reverse` without writing to Airtable.
 
 Set the OPS PO line's Adjustment Context to Shortage or Overage and enter its Inventory Adjusted date. Use a dedicated inventory adjustment line with the count difference in Quantity and the verified unit cost in PO Line Cost. STK-12A debits Inventory Adjustments and credits On-Hand Stock. STK-12B posts the opposite entry. Missing data and ordinary purchasing lines go to review. The date comes from Inventory Adjusted and repeating a completed adjustment returns its original journal. Use a new line for a new count.
 
-The read-only replay evaluates the Airtable trigger and can post eligible adjustments to hosted develop. An optional final argument limits it to one OPS PO line. Develop posting does not write ledger IDs to Airtable.
+Both STK-12A and STK-12B always enter For Review, including in open periods. The worker saves a single pending journal and its count identity together. Reports exclude the amount until approval promotes that same journal. Reopening a period does not approve the count. A retry with identical count details returns the saved journal and cannot revive a rejected count. Review a changed count against the original request before submitting a new line.
+
+The read-only replay evaluates the Airtable trigger and can stage eligible adjustments for review in hosted develop. An optional final argument limits it to one OPS PO line. Develop posting does not write ledger IDs to Airtable.
 
 The PO line owns the count journal. Item No. is the source label. When the adjustment has an owning PO, the journal records that PO and its linked vendor name. Branch stays unassigned because the adjustment line has no branch field.
 
-The OPS count sender calls `stock-count-sync` with the line ID and Inventory Adjusted date. The worker rereads OPS and saves the verified journal in Ledger References. Reverse Ledger calls the standard reversal sender, using Reverse Date and the original journal's stored amounts. A PO line with a receipt or stock movement journal requires separate review. Only a standalone STK-12A/B journal is eligible. The field contains both original and posted reversal IDs. The approval flow handles closed periods.
+The OPS count sender calls `stock-count-sync` with the line ID and Inventory Adjusted date. The worker rereads OPS and saves the verified journal in Ledger References. Reverse Ledger calls the standard reversal sender, using Reverse Date and the original journal's stored amounts. A PO line with a receipt or stock movement journal requires separate review. Only a standalone STK-12A/B journal is eligible. The field contains both original and posted reversal IDs. Reversals retain the standard period controls.
 
 Develop uses its service-authenticated `stock-count-post` and `stock-count-reverse` operations to return the exact reference payload without writing to OPS. The live sender requires the production count rules, base access on the shared server token or an OPS override, and published Airtable automations. Metadata fields are excluded from the posting trigger.
 

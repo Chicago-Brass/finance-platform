@@ -400,3 +400,37 @@ test("only an approver can post into a closed or unconfigured month without open
     assert.equal(periods[0]?.status,n===9783?undefined:"closed");
   }
 });
+
+import { planStockCount } from "../functions/ledger-inventory/count-adjustments.ts";
+import { stageStockCount } from "../functions/ledger-inventory/count-review.ts";
+
+test("inventory shortages and overages always enter For Review on one stable journal", async () => {
+  await sql`update public.ledger_rules set enabled=true where rule_code in ('STK-12A','STK-12B')`;
+  await sql`update public.accounting_periods set status='closed' where period_month='2096-02-01'`;
+  let n = 896000;
+  for (const adjustedOn of ["2096-01-15", "2096-02-15"]) {
+    for (const context of ["Shortage", "Overage"]) {
+      const input = { id: id(++n), item: id(896100), adjustedOn, context, quantity: 2, unitCost: 5, lineSource: "Inventory Adjustment" };
+      const stage = (data = input) => sql.begin(async tx => {
+        await tx`set local role service_role`;
+        return stageStockCount(sql, tx, planStockCount(data));
+      });
+      const first = await stage();
+      assert.equal(first.status, "pending_review");
+      assert.equal(first.journalEntryIds.length, 1);
+      assert.deepEqual(await stage(), first);
+      await assert.rejects(stage({...input, quantity: 3}), /already has a journal/);
+      const check = async status => {
+        const rows = await sql`select id,status,rule_code from public.journal_entries where source_record_id=${input.id}`;
+        assert.deepEqual([...rows], [{ id: first.journalEntryIds[0], status, rule_code: context === "Shortage" ? "STK-12A" : "STK-12B" }]);
+      };
+      await check("pending");
+      const approve = adjustedOn === "2096-01-15";
+      await reviewRequest(sql, manager, first.requestId, approve ? "approve" : "reject", "Checked warehouse count");
+      await check(approve ? "posted" : "rejected");
+      const retry = await stage();
+      assert.equal(retry.status, approve ? "duplicate" : "rejected");
+      assert.deepEqual(retry.journalEntryIds, first.journalEntryIds);
+    }
+  }
+});

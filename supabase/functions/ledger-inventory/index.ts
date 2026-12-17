@@ -1,3 +1,4 @@
+import { stageStockCount } from "./count-review.ts";
 import { readReturnedStock } from "./returned-source.ts";
 import postgres, { type TransactionSql } from "npm:postgres@3.4.9";
 import { postPayment, type LedgerPaymentEvent, type PostingResult } from "../ledger-payment/ledger.ts";
@@ -60,24 +61,7 @@ async function postStockCount(run: InventoryAttemptRun, input: StockCountAdjustm
   run.event(event);
   return await db().begin(async tx => {
     await lock(tx, [input.id]);
-    const [saved] = await tx<{ same: boolean; journal_id: string; active: boolean }[]>`
-      select a.identity=${tx.json(identity)}::jsonb as same, a.journal_id::text,
-        (j.status='posted' and not exists (
-          select from public.journal_entries r where r.reverses_entry_id=j.id and r.status in ('posted','pending')
-        )) as active
-      from ledger_private.inventory_count_adjustments a join public.journal_entries j on j.id=a.journal_id
-      where a.line_record_id=${input.id}`;
-    if (saved) {
-      if (!saved.same || !saved.active) throw new Error("This count adjustment already has a journal. Review its original posting.");
-      return { status: "duplicate", journalEntryIds: [saved.journal_id], identity };
-    }
-    const result = await postPayment(db(), event, { transaction: tx, inventory: true });
-    requirePosted(result);
-    if (result.postedCount !== 1 || result.journalEntryIds.length !== 1)
-      throw new Error("The existing count journal is missing its adjustment record.");
-    await tx`insert into ledger_private.inventory_count_adjustments(line_record_id,identity,journal_id)
-      values (${input.id},${tx.json(identity)},${result.journalEntryIds[0]}::uuid)`;
-    return { status: "posted", journalEntryIds: result.journalEntryIds, identity };
+    return stageStockCount(db(), tx, { event, identity });
   });
 }
 
@@ -761,6 +745,10 @@ Deno.serve(async request => {
       if (held.length || !ready.length) throw new Error(held[0]?.reason ?? "The OPS line has no eligible count adjustment in this date range.");
       run = new InventoryAttemptRun(input.runKey);
       const result = await postStockCount(run, ready[0].input);
+      if (result.status === "rejected") {
+        await run.finish(db(), "succeeded");
+        return Response.json(result);
+      }
       const links = await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId: input.recordId }, token, fetch, deadline);
       await run.finish(db(), "succeeded");
       return Response.json({ ...result, ledgerPostings: links.postings });

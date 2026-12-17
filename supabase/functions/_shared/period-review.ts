@@ -142,7 +142,8 @@ export async function holdForReview(
     throw new PostingError("An overlapping set of rules is awaiting review. Resolve that request first.", "23505");
   const [period] =
     await tx`select ledger_private.period_accepts_posting(${input.date}::date) as open`;
-  if (period?.open && !affected.length) return null;
+  const countAdjustment = input.kind === "posting" && scope.some(rule => rule === "STK-12A" || rule === "STK-12B");
+  if (period?.open && !affected.length && !countAdjustment) return null;
   for (const prior of affected) {
     await tx`update public.ledger_posting_requests set status='superseded',updated_at=now() where id=${prior.id}`;
     await rejectPendingJournals(tx, prior.id);
@@ -163,7 +164,7 @@ export async function holdForReview(
     input.date,
     "request_received",
     null,
-    period?.status === "closed"
+    countAdjustment ? "Inventory count adjustments require approval in every period." : period?.status === "closed"
       ? "Period is closed."
       : "Period requires explicit review.",
     saved.id,
