@@ -168,3 +168,14 @@ After Finance verifies the complete opening trial balance, call
 credits and an open accounting period. It saves a single journal through the normal
 ledger guards. Retrying a successful request returns the original journal ID. Staged
 lines stay out of the ledger and reports until posting succeeds.
+
+## Committed inventory details
+
+The consolidated Balance Sheet opens 131.100 memo details separately from journal activity.
+The authenticated `get_inventory_commitment_details()` read returns one row per positive-quantity
+OPS order in the latest complete allocation snapshot. Values are cents and remaining quantities
+are tenths. The drawer checks the snapshot date, memo total and order arithmetic before display.
+Zero balances are available through Include zero balances. Neither the memo nor its drilldown
+posts a journal. The 131.300 opening equity shortcut filters existing journal lines by offset 313.900.
+
+Run `supabase/tests/inventory-commitment-details.sql` only on a disposable migrated database.

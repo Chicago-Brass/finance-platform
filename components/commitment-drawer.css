@@ -1,0 +1,9 @@
+.drill-tiles.commitment-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 12px; }
+.commitment-note, .commitment-count { font-size: 12px; color: var(--ink-2); margin: 8px 0; }
+.commitment-count { padding-inline: 16px; }
+.commitment-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 16px 4px; font-size: 13px; }
+.commitment-lines { overflow-x: auto; }
+.commitment-lines .sidebar-table { table-layout: auto; white-space: nowrap; }
+@container (max-width: 420px) {
+  .drill-tiles.commitment-totals { grid-template-columns: 1fr; }
+}

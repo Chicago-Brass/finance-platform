@@ -7,7 +7,7 @@ import { memo, useId, useRef, useState } from "react";
 import { formatJournalNumber, formatReportAmount } from "@/lib/format";
 import { dayBefore, lineTotals, naturalNet, rangeMonths } from "@/lib/reports/account-activity";
 import type { AccountActivityLine, AccountActivitySummary, DrillRange } from "@/lib/reports/account-activity";
-import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
+import { appendSidebarFilters, EMPTY_SIDEBAR_FILTERS } from "@/lib/reports/sidebar-records";
 import { branchLabel } from "@/lib/reports/branch";
 import { downloadTableExcel } from "@/lib/reports/export-excel";
 import { formatDate } from "@/lib/reports/report-utils";
@@ -130,6 +130,13 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
             </>}</div>
           </>}
       </section>
+      {mode === "balance" && target.code === "131.300" && list.options.offsets?.some(item => item.value === "313.900") &&
+        <div className="drill-analytics">
+          <small>Opening equity entries dated within this period are included in activity. </small>
+          <Button onClick={() => setFilters(filters.offset === "313.900" ? EMPTY_SIDEBAR_FILTERS : { ...EMPTY_SIDEBAR_FILTERS, offset: "313.900" })}>
+            {filters.offset === "313.900" ? "Show all stock entries" : "Show opening equity entries"}
+          </Button>
+        </div>}
       <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showOffset />
       {!list.pending && !list.error && <>
             <div className="drill-lines" tabIndex={0} role="region" aria-label="Account ledger lines">

@@ -9,6 +9,7 @@ import type { ReportAnalytics as AnalyticsData } from "@/lib/reports/analytics";
 import { formatReportAmount, formatPercent } from "@/lib/format";
 import { downloadExcel } from "@/lib/reports/export-excel";
 import type { DrillRange } from "@/lib/reports/account-activity";
+import { CommitmentDrawer } from "./CommitmentDrawer";
 import { AccountDrawer } from "./AccountDrawer";
 import type { DrillTarget } from "./AccountDrawer";
 import { ReportAnalytics } from "./ReportAnalytics";
@@ -135,6 +136,9 @@ export function ReportView({ report, analytics, drill, display }: {
     for (const target of targets) if (!byCode.has(target.code)) byCode.set(target.code, target);
     return byCode;
   }, [targets]);
+  // The commitment memo and an actual 131.100 GL row can coexist.
+  const memo = report.lines.find(line => line.commitment)?.commitment;
+  const memoOpen = !!memo && params.get("detailAccount") === "committed-memo";
   const drillTarget = targetsByCode.get(params.get("detailAccount") ?? "");
   const setDrillTarget = (target: DrillTarget | null) => {
     const period = target && drill ? drill.mode === "balance" ? { asof: drill.to }
@@ -166,8 +170,10 @@ export function ReportView({ report, analytics, drill, display }: {
                 {searching && matchingAccounts === 0 && <tr><td colSpan={report.columns.length + 1} className="report-no-matches">No accounts match your search.</td></tr>}
                 {rows.map(line => {
                   const isToggle = !summary && canCollapse.has(line.id), isCollapsed = collapsed.has(line.id);
-                  const target = drill && line.accountCode && !isToggle ? targetsByCode.get(line.accountCode) : undefined;
-                  const drilled = !!target && drillTarget?.code === target.code;
+                  const target = !drill || isToggle ? undefined : line.commitment
+                    ? { code: line.id, label: line.label }
+                    : line.accountCode ? targetsByCode.get(line.accountCode) : undefined;
+                  const drilled = line.commitment ? memoOpen : !!target && drillTarget?.code === target.code;
                   const summaryGroup = line.kind === "account" && line.id.startsWith("t-");
                   return <tr key={line.id} className={`row-${line.kind}${summaryGroup ? " row-summary-group" : ""}${line.spaceBefore ? " row-gap" : ""}${target ? " statement-account-row" : ""}${drilled ? " is-drilled" : ""}`} data-account={line.accountCode} onClick={target ? event => {
                     if (event.defaultPrevented || (event.target as Element).closest("button, a") || window.getSelection()?.toString()) return;
@@ -176,7 +182,7 @@ export function ReportView({ report, analytics, drill, display }: {
                   } : undefined}>
                     <th scope="row" className="label-cell statement-row-label" style={{ "--row-depth": searching ? 0 : line.depth } as CSSProperties}>
                       {isToggle ? <button type="button" className="row-toggle" aria-expanded={!isCollapsed} onClick={() => toggle(line.id)}><ReportIcon name={isCollapsed ? "chevronRight" : "chevronDown"} className="row-caret no-print" />{line.label}</button>
-                        : target ? <button type="button" className="drill-trigger" aria-haspopup="dialog" aria-expanded={drilled} title={`Open ${target.code} details`} onClick={() => setDrillTarget(target)}><span className="drill-trigger-label">{line.label}</span></button>
+                        : target ? <button type="button" className="drill-trigger" aria-haspopup="dialog" aria-expanded={drilled} title={line.commitment ? "View contributing purchase orders" : `Open ${target.code} details`} onClick={() => setDrillTarget(target)}><span className="drill-trigger-label">{line.label}</span></button>
                         : line.label}
                     </th>
                     {report.columns.map(column => {
@@ -202,6 +208,7 @@ export function ReportView({ report, analytics, drill, display }: {
           <ReportAnalytics analytics={analytics} />
         </>}
       </div>
+      {drill && memoOpen && <CommitmentDrawer key={memo.asOf + memo.cents} memo={memo} onClose={() => setDrillTarget(null)} />}
       {drill && drillTarget && <AccountDrawer key={drillTarget.code} target={drillTarget} range={drill} accounts={targets} onSelect={setDrillTarget} onClose={() => setDrillTarget(null)} />}
     </div>
   );
