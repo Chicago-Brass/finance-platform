@@ -78,7 +78,13 @@ export function getBalanceAnalytics(report: Report, asOf: string, previousAccoun
 export function getIncomeAnalytics(report: Report, previousReport: Report): ReportAnalytics {
   const revenue = reportAmount(report, "t-revenue"), operating = reportAmount(report, "total-operating"), net = reportAmount(report, "net-income");
   const multipleYears = new Set(report.columns.map(column => column.sublabel).filter(label => /^\d{4}$/.test(label ?? ""))).size > 1;
-  const groups = [{ id: "t-personnel", label: "Personnel" }, { id: "t-occupancy", label: "Occupancy" }, { id: "t-finance", label: "Finance and administrative" }, { id: "t-technology", label: "Technology" }, { id: "t-other-operating", label: "General operating" }];
+  const operatingRows = report.lines.slice(report.lines.findIndex(line => line.id === "operating") + 1,
+    report.lines.findIndex(line => line.id === "total-operating"));
+  const headings = new Map(operatingRows.filter(line => line.kind === "section").map(line => [line.id, line.label]));
+  const operatingItems = operatingRows.filter(line => line.id.startsWith("t-")).map(line => ({
+    label: headings.get("s-" + line.id.slice(2)) ?? line.label,
+    value: reportAmount(report, line.id),
+  }));
   return {
     kind: "income", asOf: report.periodLabel,
     headline: { label: "Revenue", value: revenue },
@@ -86,7 +92,7 @@ export function getIncomeAnalytics(report: Report, previousReport: Report): Repo
       { label: "Cost of goods sold", value: reportAmount(report, "t-cogs") },
       { label: "Gross profit", value: reportAmount(report, "gross-profit") },
     ],
-    composition: { title: "Operating expenses", items: groups.map(group => ({ label: group.label, value: reportAmount(report, group.id) })) },
+    composition: { title: "Operating expenses", items: operatingItems },
     secondary: { label: "Net income", value: net, share: revenue > 0 ? net / revenue : null },
     movement: {
       comparisonLabel: `Compared with ${previousReport.periodLabel}`,
