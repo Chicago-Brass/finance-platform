@@ -1692,10 +1692,7 @@ body:has(#viewer[open]) {overflow:hidden;}
 .pan {overflow:auto;overscroll-behavior:contain;min-height:0;}
 .pan img {display:block;width:100%;height:auto;}
 .zoomed .pan img {width:max(1440px,175%);max-width:none;}
-@media (max-aspect-ratio: 8/5) {
-  #viewer {width:96vw;}
-  #viewer.zoomed {height:94dvh;}
-}
+#viewer.zoomed {width:96vw;height:94dvh;}
 @media (max-width:740px) {
  #refs {grid-template-columns:repeat(3,minmax(0,1fr));}
  #refs button {text-align:center;}
