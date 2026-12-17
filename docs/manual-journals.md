@@ -36,6 +36,8 @@ from the later settlement invoices, since linking an invoice to a manual journal
 invoice and its payment from the automatic T-Charts. EXP-23 clears 241.300 against the actual
 payment account. It checks the linked payroll lines against the amount sent, including the payroll
 share of a mixed payout. The payout records no second 13th-month expense.
+If a historical payout was corrected directly to 005.103, a retry preserves its booked
+expense account. New automated payouts continue to settle 241.300.
 
 ## Preventing ordinary T-Chart duplication
 

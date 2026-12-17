@@ -415,7 +415,8 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
               existing.source_event_type !== "sent" || inventoryAccountTotals(prior, "payment") !== inventoryAccountTotals(lines, "payment"))
             throw new PostingError("The posted vendor payment date, amount, account, or invoice allocation changed.", "23505");
         } else {
-          assertReplay(existing, header, prior, adjusted ? netLines(lines) : lines, adjusted);
+          const expected = retainDirectPayrollExpense(ruleCode, actual, lines);
+          assertReplay(existing, header, prior, adjusted ? netLines(expected) : expected, adjusted);
         }
         result.results.push({ ...resultIdentity, status: "duplicate", journalEntryId: existing.id! });
         result.journalEntryIds.push(existing.id!);
@@ -485,6 +486,17 @@ function normalizeReclassifiedBill(lines: JournalLine[], adjustments: JournalHea
   return adjustments.some(entry => entry.rule_code === "EXP-33" && entry.source_entry_key.includes(":expense-reclass:"))
     ? lines.map(line => ({ ...line, offset_account_code: null }))
     : lines;
+}
+
+function retainDirectPayrollExpense(ruleCode: string, original: JournalLine[], lines: JournalLine[]): JournalLine[] {
+  // Some historical EXP-23 payments were booked directly to expense before monthly accruals began.
+  if (ruleCode !== "EXP-23" || !original.some(line => line.account_code === "005.103") ||
+      original.some(line => line.account_code === "241.300")) return lines;
+  return lines.map(line => ({
+    ...line,
+    account_code: line.account_code === "241.300" ? "005.103" : line.account_code,
+    offset_account_code: line.offset_account_code === "241.300" ? "005.103" : line.offset_account_code,
+  }));
 }
 
 function signedLineCents(line: JournalLine): bigint {
@@ -698,7 +710,7 @@ export async function adjustSourceAmount(
       const [ruleCode, entryKey] = JSON.parse(key);
       const base = postedGroups.get(key);
       const auditLink = base?.audit_link ?? `${FIN_URL}/${source.tableId}/${source.recordId}`;
-      const newLines = expandPostings(source, next?.category.postings ?? [], catalog, auditLink);
+      const sourceLines = expandPostings(source, next?.category.postings ?? [], catalog, auditLink);
       if (postedRules && !base && next) {
         if (fromZero) throw new PostingError("The original journal is required to restore an amount from zero.");
         const { event, category } = next;
@@ -706,10 +718,10 @@ export async function adjustSourceAmount(
         if (!anchor || (event.sourceDate ?? event.entryDate) !== event.entryDate ||
             originals.some(header => header.rule_code === ruleCode && Boolean(header.source_entry_key) !== Boolean(entryKey)))
           throw new PostingError("The amount changes which journal groups qualify. Review the source before adjusting it.");
-        if (!newLines.length) continue;
-        validateLines(newLines, catalog);
-        desiredLines.push(...newLines);
-        changes.push({ base: { ...postingHeader(source, event, category, auditLink), adjusts_entry_id: anchor.id }, lines: newLines, added: true });
+        if (!sourceLines.length) continue;
+        validateLines(sourceLines, catalog);
+        desiredLines.push(...sourceLines);
+        changes.push({ base: { ...postingHeader(source, event, category, auditLink), adjusts_entry_id: anchor.id }, lines: sourceLines, added: true });
         continue;
       }
       if (!base || (!postedRules && (!prior || originals.filter(header =>
@@ -725,7 +737,10 @@ export async function adjustSourceAmount(
       }
       const adjustments = headers.filter(header => adjustsJournal(header, base));
       const original = normalizeReclassifiedBill(postedRules ? postedLines.get(base.id!)! : await readLines(tx, base.id!), adjustments);
-      const oldLines = prior ? expandPostings(source, prior.category.postings, catalog, auditLink) : original;
+      const newLines = retainDirectPayrollExpense(ruleCode, original, sourceLines);
+      const oldLines = prior
+        ? retainDirectPayrollExpense(ruleCode, original, expandPostings(source, prior.category.postings, catalog, auditLink))
+        : original;
       let posted = netLines(original);
       let baselineVerified = !!postedRules || differenceLines(oldLines, posted).length === 0;
       const priorLines = [...original];

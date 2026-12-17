@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adjustSourceAmount } from "./ledger.ts";
+import { adjustSourceAmount, postPayment } from "./ledger.ts";
 
 const invoice = { tableId: "tbldQXuqNEp8G5pfs", recordId: "rec00000000000101" };
 const payment = { tableId: "tblR61NG9i0giid28", recordId: "rec00000000000102" };
@@ -103,5 +103,51 @@ test("a reclassified sales-tax bill changes only the new expense and regular AP 
   }), 1);
   assert.deepEqual(writes.map(({ account_code, debit, credit }) => [account_code, debit, credit]), [
     ["007.008", "0.00", "5.00"], ["211.100", "5.00", "0.00"],
+  ]);
+});
+
+test("a directly expensed historical payroll payment replays and keeps its expense account", async () => {
+  const event = {
+    source: payment, paymentRecordId: payment.recordId, entryDate: "2026-12-15", eventType: "sent",
+    categories: [{ ruleCode: "EXP-23", transactionType: "Offshore bonus payment", postings: [{
+      debitAccount: { number: "241.300" }, creditAccount: { number: "112.300" },
+      amount: "100.00", invoiceRecordId: invoice.recordId,
+    }] }],
+  };
+  const posted = {
+    ...original, id: "payroll", rule_code: "EXP-23", source_table: payment.tableId,
+    source_record_id: payment.recordId, source_event_type: event.eventType,
+    source_date: event.entryDate, entry_date: event.entryDate, transaction_type: event.categories[0].transactionType,
+    notes: null, external_ref: null,
+  };
+  const lines = [
+    { ...context, entry_id: posted.id, account_code: "005.103", debit: "100.00", credit: "0.00" },
+    { ...context, entry_id: posted.id, account_code: "112.300", debit: "0.00", credit: "100.00" },
+  ].map(line => ({ ...line, notes: null, audit_link: null }));
+  const writes = [];
+  const tx = (parts, ...values) => {
+    if (!("raw" in parts)) return parts;
+    const query = parts.join("?");
+    if (query.includes("current_airtable_journals") || query.includes("ledger_posting_requests r on")) return [posted];
+    if (query.includes("from public.ledger_rules")) return [{ rule_code: "EXP-23", enabled: true }];
+    if (query.includes("from public.accounts")) return ["005.103", "112.300", "241.300"].map(code => ({ code, is_postable: true, is_bank: code === "112.300" }));
+    if (query.includes("from public.journal_lines where entry_id") ||
+        query.includes("from public.journal_lines") && query.includes("where entry_id=any")) return lines;
+    if (query.includes("clock_timestamp()")) return [{ date: "2026-12-17" }];
+    if (query.includes("insert into public.journal_entries")) return [{ id: "difference" }];
+    if (query.includes("insert into public.journal_lines")) writes.push(...values[0]);
+    return [];
+  };
+  const db = { begin: action => action(tx) };
+  assert.equal((await postPayment(db, event)).duplicateCount, 1);
+  assert.equal(writes.length, 0);
+
+  const revised = structuredClone(event);
+  revised.categories[0].postings[0].amount = "95.00";
+  assert.equal(await adjustSourceAmount(db, payment, [], [revised], {
+    postedRules: ["EXP-23"], snapshotAmount: "100.00", writebackAmount: "95.00",
+  }), 1);
+  assert.deepEqual(writes.map(({ account_code, debit, credit }) => [account_code, debit, credit]), [
+    ["005.103", "0.00", "5.00"], ["112.300", "5.00", "0.00"],
   ]);
 });
