@@ -162,7 +162,7 @@ const LINE_COLUMNS = ["entry_id", "line_no", "account_code", "offset_account_cod
 // ==================== SERVICE ====================
 
 /** Airtable owns category decisions and final account pairs. This transaction stores its complete event. */
-export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: { allowAdditionalCategories?: boolean; transaction?: TransactionSql; approvalRequestId?: string; approvalEntryDate?: string; inventory?: boolean } = {}): Promise<PostingResult> {
+export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: { allowAdditionalCategories?: boolean; transaction?: TransactionSql; approvalRequestId?: string; approvalEntryDate?: string; inventory?: boolean; inventoryReleaseDate?: string } = {}): Promise<PostingResult> {
   if (event.repostId !== undefined && (typeof event.repostId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(event.repostId)
       || !Array.isArray(event.categories) || !event.categories.length || new Set(event.categories.map(c => c?.ruleCode)).size !== 1))
     throw new PostingError("A repost requires one rule and a UUID.");
@@ -384,8 +384,13 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
         continue;
       }
       currentRules.push(JSON.stringify([ruleCode, entryKey]));
+      // Only the inventory worker can supply a verified receipt date, never a webhook body.
+      const release = options.inventory && (ruleCode === "STK-03A" || ruleCode === "STK-03B");
+      const entryDate = release && options.inventoryReleaseDate ? options.inventoryReleaseDate : event.entryDate;
+      validateDate(entryDate);
+      if (entryDate < event.entryDate) throw new PostingError("A receipt release cannot precede its invoice.");
       const header = { ...postingHeader(source, event, category, auditLink),
-        entry_date: options.approvalEntryDate ?? event.entryDate, posting_request_id: options.approvalRequestId ?? null,
+        entry_date: options.approvalEntryDate ?? entryDate, posting_request_id: options.approvalRequestId ?? null,
         posting_cycle: event.repostId ?? existing?.posting_cycle ?? null };
       if (existing) {
         if (existing.status !== "posted" || headers.some((reversal) => reversal.reverses_entry_id === existing.id && reversal.status === "posted")) {

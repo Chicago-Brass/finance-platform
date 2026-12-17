@@ -12,8 +12,10 @@ The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Int
   verified Securing branch across linked Schedule transactions.
 - STK-03A/B clear all open receipts on each linked PO at the first vendor bill, even a partial
   bill. Debit 211.200 and credit 131.200 at the original receipt amount and branch. Subsequent
-  invoices do not clear those lines again. STK-04A/B record only the actual bill amount
-  including billed freight. Verified MTA units on the bill go to COGS at invoiced cost. The
+  invoices do not clear those lines again. If the bill predates an already posted receipt, clear
+  the receipt on its accounting date and keep the original bill date. Both post atomically.
+  Hold a release that would need more than one accounting date. STK-04A/B record only the actual bill amount
+  including billed freight. Freight keeps the linked PO IDs without allocating merchandise units. Verified MTA units on the bill go to COGS at invoiced cost. The
   remaining billed merchandise goes to On-Hand Stock. For a partial bill on a mixed line, provide
   reviewed customer quantities if the other allocations do not prove the split. A consistent
   Securing Branch from FIN Transactions takes precedence over the invoice branch fallback.
@@ -67,7 +69,7 @@ and the two customer MTA link fields. The worker posts eligible unbilled receipt
 stock movement against the billed stock and the original issue. Retries reuse the existing
 journals and refresh the owning PO line’s Ledger References.
 
-The source loader uses read-only Airtable calls. Test journals stay in develop. Each deployed environment owns its own stock checkpoints. The Airtable snapshot field is available for a separately authorized writeback.
+The source loader uses read-only Airtable calls. Test journals stay in develop. Each deployed environment owns its own stock checkpoints. With the quantity mirror deployed, production sync-ops-line and scheduled stock checks copy the committed available quantity to OPS [dev] Inventory Available Quantity Snapshot (fldBs1gT2XyYW4DED) after a posted or unchanged result. The stored quantity in tenths is divided by ten, including zero. Only existing Finance checkpoints with matching OPS ordered and available quantities qualify. Disposed and reversing rows are excluded. A failed writeback is retried on a later unchanged check. Never include this field in the OPS trigger or use it as a source for posting. A checkpoint alone does not establish a cost for a legacy opening.
 
 ## Customer-return disposition
 
@@ -76,6 +78,7 @@ a physical return receipt, Return Fully Resolved and the selected When Received 
 When Received Back determines the outcome. Only the vendor-return rule checks the parent PO type.
 Vendor returns and disposal use Return's Original MTA for cost. Disposal verifies the original item and shipment.
 Vendor returns use the current return MTA item and the matching quantity on the linked OPS Return PO lines.
+Live intake holds a new return for review when a single original has both a different item and a different positive unit cost. Verify component pricing against the Return PO and credit. A matching posted disposition still deduplicates before this check.
 Multiple original costs require a complete quantity allocation. Retries preserve the recorded disposition and quantity.
 
 - STK-08 restores cost from COGS to On-Hand Stock after the linked OPS line confirms Add To Stock.

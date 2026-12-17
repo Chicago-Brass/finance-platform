@@ -5,7 +5,7 @@
 | Use | Supabase branch | Project reference | Scheduling / Airtable |
 | --- | --- | --- | --- |
 | Production reporting and operational testing | main | `inzobaubbikyiekcfarj` | Daily 11 PM America/Chicago; all FIN automations target this project |
-| Local development and isolated tests | develop (persistent) | `vaaykmqshkuunewjrxuy` | No cron; no production FIN writeback credentials |
+| Local development and isolated tests | develop (persistent) | `vaaykmqshkuunewjrxuy` | Five inactive cron definitions and no production FIN writeback credentials |
 
 Production is in an approximately two-month testing period as of 17 November 2026. It is still
 separate from development. Do not reset production as part of ordinary development checks.
@@ -20,6 +20,11 @@ Supabase branches and Git branches are separate; a Git feature branch does not s
 Develop stages separate data, not a different implementation. Apply code, schema and rule-catalog
 changes to both Supabase branches and verify both; keep their journal data, Auth, credentials and
 production scheduling separate.
+
+Mirror the job names, schedules and private function calls from production in develop.
+Keep all five jobs inactive there, including period close. When adding a job, schedule it
+and set active to false in one transaction before commit. Check cron.job on both targets
+after a release. Never copy Vault values or enable live dispatch on develop.
 
 Both finance databases use Oregon (`us-west-2`). The daily, posting and reversal entrypoints
 forward authenticated requests from other regions to the same project's Oregon runtime before

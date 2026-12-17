@@ -190,6 +190,12 @@ const testFields = {
 for(const scenario of [
   {name:'a split stock bill verifies net FIN value against gross AP and discount',table:invoiceTable,
     lineRows:[invoiceLine('STK-04A',-8000,'211.100'),invoiceLine('STK-04B',-2000,'211.100')],amount:98,discount:-2,expected:98},
+  {name:'a signed return credit matches the reduction of AP',table:invoiceTable,
+    lineRows:[invoiceLine('STK-04A',5000,'211.100'),invoiceLine('STK-04A',-5000,'131.400')],amount:-50,discount:0,expected:-50},
+  {name:'a negative product bill cannot match a positive payable',table:invoiceTable,
+    lineRows:[invoiceLine('STK-04A',-5000,'211.100')],amount:-50,discount:0},
+  {name:'an unproven discount on a signed credit cannot establish a snapshot',table:invoiceTable,
+    lineRows:[invoiceLine('STK-04A',5000,'211.100')],amount:-50,discount:-1},
   {name:'a changed stock bill cannot establish a false snapshot',table:invoiceTable,
     lineRows:[invoiceLine('STK-04A',-10000,'211.100')],amount:99,discount:-2},
   {name:'a receipt clearing is separate from an undiscounted stock invoice',table:invoiceTable,

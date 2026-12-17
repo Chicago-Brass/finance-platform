@@ -784,3 +784,21 @@ test("the Edge flow never installs a stored posting or mapping function", async 
 let invoiceSwitches;
 before(async()=>{invoiceSwitches=await sql`select rule_code,enabled from public.ledger_rules where rule_code in ('INV-12','INV-15','INV-07')`;await sql`update public.ledger_rules set enabled=true where rule_code in ('INV-12','INV-15','INV-07')`;});
 after(async()=>{for(const row of invoiceSwitches??[])await sql`update public.ledger_rules set enabled=${row.enabled} where rule_code=${row.rule_code}`;await sql.end();});
+
+test("A backdated bill and its later receipt clearing post atomically with distinct accounting dates", async () => {
+  const invoiceRecordId = "rec00000030119007";
+  const bill = {
+    invoiceRecordId, eventType: "created", entryDate: "2026-10-10",
+    categories: [
+      { ruleCode: "STK-03A", transactionType: "Clear received goods", postings: [posting("211.200", "131.200")] },
+      { ruleCode: "STK-04A", transactionType: "Vendor bill", postings: [posting("004.010", "211.100")] },
+    ],
+  };
+  const options = { inventory: true, inventoryReleaseDate: "2026-10-12", allowAdditionalCategories: true };
+  await assert.rejects(() => postPayment(sql, bill, { ...options, inventoryReleaseDate: "2026-10-09" }), /cannot precede/);
+  assert.equal((await postPayment(sql, bill, options)).postedCount, 2);
+  assert.equal((await postPayment(sql, bill, options)).duplicateCount, 2);
+  const rows = await sql`select rule_code, entry_date::text as day from public.journal_entries
+    where source_record_id=${invoiceRecordId} and status='posted' order by rule_code`;
+  assert.deepEqual(rows.map(row => [row.rule_code, row.day]), [["STK-03A", "2026-10-12"], ["STK-04A", "2026-10-10"]]);
+});

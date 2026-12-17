@@ -112,6 +112,9 @@ export async function productBill(client: AirtableClient, invoice: AirtableRecor
   const gross = invoiceGross(invoice);
   if (!gross) return { cost: [], freight: 0, gross, net };
   const orders = await client.readRecords(T.purchaseOrders, links(invoice, I.purchaseOrders), Object.values(PO), false);
+  // The vendor return already releases the product cost. A second cost credit would double it.
+  if (gross < 0 && orders.some(order => order.text(PO.type) === "Return PO"))
+    throw new Error("Match the signed Return PO credit to its posted vendor returns in 131.400 before posting.");
   if (orders.some(order => order.text(PO.type) === "Display PO")) {
     const purchases = await readProductPurchases(client, [invoice]);
     if (purchases.kind(invoice) === "mixed") throw new Error("Invoice must use separate bills for Display and other purchase orders.");
@@ -243,7 +246,7 @@ async function earlierProductPayments(client: AirtableClient, payment: AirtableR
 export async function productBillForSettlement(client: AirtableClient, invoice: AirtableRecord, history: ProductHistoryRow[]): Promise<ProductBill> {
   const booked = history.filter(row => ["EXP-15", "STK-04A", "STK-04B"].includes(row.rule));
   if (!booked.length) return productBill(client, invoice);
-  const cost = groupAmounts(booked.filter(row => row.account === "004.010" || DISPLAY_PRODUCT_COST_ACCOUNTS.includes(row.account) || row.account === "131.300"));
+  const cost = groupAmounts(booked.filter(row => row.account === "004.010" || DISPLAY_PRODUCT_COST_ACCOUNTS.includes(row.account) || row.account === "131.300" || row.account === "131.400"));
   const freight = booked.filter(row => row.account === "922.000").reduce((sum, row) => sum + row.cents, 0);
   const gross = cost.reduce((sum, row) => sum + row.cents, freight);
   return { cost, freight, gross, net: gross + units(invoice.value(I.discountTotal) ?? 0), display: booked.some(row => row.cents !== 0 && DISPLAY_PRODUCT_COST_ACCOUNTS.includes(row.account)) };

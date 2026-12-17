@@ -67,6 +67,10 @@ export async function provenPostedAmount(tx: TransactionSql, table: string, jour
   if (table === INVOICES && lines.some(line => line.rule === "STK-04A" || line.rule === "STK-04B")) {
     // The invoice amount includes the discount. The AP accrual is gross before PAY-10.
     const payable = lines.filter(line => line.account === "211.100");
+    if (cents < 0 && discount === 0 && payable.length &&
+        payable.every(line => line.rule === "STK-04A" && Number(line.cents) > 0) &&
+        payable.reduce((total, line) => total - Number(line.cents), 0) === cents)
+      return cents / 100;
     if (!payable.length || payable.some(line =>
       !["STK-04A", "STK-04B"].includes(line.rule) || Number(line.cents) >= 0)) return;
     if (typeof discount !== "number" || !Number.isFinite(discount) || discount > 0 || cents <= 0) return;

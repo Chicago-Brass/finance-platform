@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPlan } from './plan.ts';
+import { buildPlan, releaseDate } from './plan.ts';
 import { checkObservation, stockDelta } from './stock.ts';
 
 const id = n => 'recSTKTEST' + String(n).padStart(7, '0');
@@ -176,4 +176,43 @@ test('a small invoice clears every received line of its PO once, without touchin
 
 test('a linked invoice outside AP posting scope blocks a new receipt', () => {
   assert.deepEqual(buildPlan([{ ...raw, linkedInvoice: true }], []).events, []);
+});
+
+test('Late entry of an earlier bill clears booked receipts on the receipt date only once', () => {
+  const lines = [raw, line(2), line(3), line(4)];
+  const invoice = bill(20, lines, 40000, '2026-10-01');
+  const posted = { receipts: new Map(lines.map(l => [l.id, { cents: l.poCost, date: l.received.date, branch: 'Chicago' }])), releases: new Map() };
+  const [event] = buildPlan(lines, [invoice], posted, invoice.date).events;
+  assert.equal(event.entryDate, invoice.date);
+  assert.equal(releaseDate(event, posted), '2026-10-02');
+  assert.deepEqual(event.categories.map(row => row.ruleCode), ['STK-03A', 'STK-04A']);
+  assert.deepEqual(event.categories[0].postings.map(row => [row.sourceRecordIds[0], row.amount, row.branch]),
+    lines.map(l => [l.id, '100.00', 'Chicago']));
+  posted.releases.set(invoice.id, lines.map(l => ({ line: l.id, cents: l.poCost, rule: 'STK-03A' })));
+  assert.deepEqual(buildPlan(lines, [invoice, bill(21, lines, 100)], posted).events.flatMap(e => e.categories.map(c => c.ruleCode)),
+    ['STK-04A', 'STK-04A']);
+  assert.throws(() => buildPlan([{ ...raw, received: undefined }, ...lines.slice(1)], [invoice], posted), /receipt date/);
+  posted.receipts.get(lines[0].id).date = '2026-10-03';
+  assert.throws(() => releaseDate(event, posted), /different accounting dates/);
+});
+
+test('Bill before delivery creates no release unless a real receipt was posted', () => {
+  const invoice = bill(20, [raw], 10000, '2026-10-01');
+  const plan = buildPlan([raw], [invoice], { receipts: new Map(), releases: new Map() });
+  assert.deepEqual(pairs(plan), [['STK-04A', '004.010', '211.100', '100.00']]);
+});
+
+test('Freight retains the unique PO references without claiming merchandise units', () => {
+  for (const stock of [false, true]) {
+    const lines = [line(1, { stock, finPo: id(40) }), line(2, { stock, finPo: id(40) })];
+    const invoice = bill(20, lines, 4154, '2026-10-01', { freight: 4154 });
+    const plan = buildPlan(lines, [invoice]);
+    const posting = plan.events.flatMap(e => e.categories.flatMap(c => c.postings))
+      .find(p => p.debitAccount.number === '922.000');
+    assert.deepEqual(posting.poRecordIds, [id(40)]);
+    assert.equal(posting.sourceRecordIds, undefined);
+    assert.equal(posting.branch, 'Overhead');
+    assert.equal(posting.amount, '41.54');
+    assert.equal(posting.creditAccount.number, '211.100');
+  }
 });

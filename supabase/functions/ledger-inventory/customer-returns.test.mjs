@@ -169,6 +169,12 @@ test("a complete vendor return ignores an unreceived placeholder without a PO", 
   assert.equal(prepared.held.length, 0);
   assert.deepEqual(prepared.ready[0].input.destinations.map(line => line.line), [rid(7)]);
   assert.deepEqual(pairs(prepared.ready[0].plan.event), [["131.400", "004.010", "20.00"]]);
+  source.returns[0].fields.fldx28wU5LKDuLskf = 4;
+  assert.equal(prepareCustomerReturns(source, day, day).ready[0].componentConflict, undefined);
+  source.originals[0].fields.fldlYs4e6iXippxXG = [rid(12)];
+  assert.equal(prepareCustomerReturns(source, day, day).ready[0].componentConflict, true);
+  source.returns[0].fields.fldx28wU5LKDuLskf = 10;
+  assert.equal(prepareCustomerReturns(source, day, day).ready[0].componentConflict, undefined);
   source.lines[0].fields.fldMSFjEYFAPyvdFm = -1;
   assert.equal(prepareCustomerReturns(source, day, day).ready.length, 0);
 });

@@ -1,7 +1,7 @@
 import { readReturnedStock } from "./returned-source.ts";
 import postgres, { type TransactionSql } from "npm:postgres@3.4.9";
 import { postPayment, type LedgerPaymentEvent, type PostingResult } from "../ledger-payment/ledger.ts";
-import { buildPlan, cents, FIN_INVOICE, IDs, lineEvent, OPS_LINE, prorate, validDate, type Bill, type AllocatedCommitment, type Commitment, type Line, type PostedInventory } from "./plan.ts";
+import { buildPlan, releaseDate, cents, FIN_INVOICE, IDs, lineEvent, OPS_LINE, prorate, validDate, type Bill, type AllocatedCommitment, type Commitment, type Line, type PostedInventory } from "./plan.ts";
 import { returnedMovement } from "./returned-movement.ts";
 import { checkObservation, stockDelta, type Observation, type Snapshot } from "./stock.ts";
 import { InventoryAttemptRun } from "./tracking.ts";
@@ -14,7 +14,7 @@ import { RETURN_MTA_TABLE } from "../_shared/schedule-mta.ts";
 import { ledgerWritebackToken } from "../_shared/ledger-writeback-token.ts";
 import { planCustomerReturn, type CustomerReturn } from "./customer-returns.ts";
 import { loadCountAdjustments, planStockCount, type StockCountAdjustment } from "./count-adjustments.ts";
-import { readDevelopLedgerReferences, syncInventorySourceLinks, syncLedgerLinks } from "../_shared/ledger-links.ts";
+import { mirrorStockSnapshot, readDevelopLedgerReferences, syncInventorySourceLinks, syncLedgerLinks } from "../_shared/ledger-links.ts";
 import { reverseJournals } from "../ledger-reversal/reversal.ts";
 import { accountingDate } from "../_shared/accounting-date.ts";
 import { readSecuringBranch, type InventorySource } from "./customer-allocations.ts";
@@ -81,7 +81,9 @@ async function postStockCount(run: InventoryAttemptRun, input: StockCountAdjustm
   });
 }
 
-async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerReturn) {
+const componentReview = "The return item and unit cost differ from the original assembly. Match the component to the vendor credit.";
+
+async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerReturn, componentConflict = false) {
   const planned = planCustomerReturn(input);
   run.event(planned.event);
   return await db().begin(async tx => {
@@ -110,6 +112,7 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
         throw new Error("The return MTA already has a different posted disposition. Review its journal.");
       return { status: "duplicate", journalEntryIds: [saved.journal_id] };
     }
+    if (componentConflict) throw new Error(componentReview);
     const originals = input.originals.map(row => row.id);
     const prior = await tx<{ original: string; quantity: number }[]>`
       select a.original, sum(a.quantity)::integer as quantity
@@ -127,36 +130,47 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
   });
 }
 
+async function readPosted(tx: TransactionSql, lines: Line[], bills: Bill[]): Promise<PostedInventory> {
+  const posted: PostedInventory = { receipts: new Map(), releases: new Map() };
+  const history = await tx<{ source: string; date: string; rule: string; refs: string[]; branch: string | null; cents: string }[]>`
+    select j.source_record_id as source, j.entry_date::text as date, j.rule_code as rule,
+      l.airtable_record_ids as refs, l.branch, (abs(l.credit-l.debit)*100)::bigint::text as cents
+    from public.journal_entries j join public.journal_lines l on l.entry_id=j.id
+    where j.status='posted' and j.reverses_entry_id is null and l.account_code='211.200'
+      and ((j.rule_code='STK-02' and j.source_table=${OPS_LINE} and j.source_record_id=any(${lines.map(line => line.id)}::text[]))
+        or (j.rule_code in ('STK-03A','STK-03B') and j.source_table=${FIN_INVOICE} and j.source_record_id=any(${bills.map(bill => bill.id)}::text[])))
+      and not exists (select 1 from public.journal_entries r where r.reverses_entry_id=j.id and r.status='posted')`;
+  for (const row of history) {
+    if (row.rule === "STK-02") {
+      if (posted.receipts.has(row.source)) throw new Error("The PO line has multiple active receipt accruals.");
+      posted.receipts.set(row.source, { cents: Number(row.cents), date: row.date, branch: row.branch ?? undefined });
+    } else {
+      if (row.refs.length !== 1) throw new Error("A posted GRNI release must identify its PO line.");
+      const releases = posted.releases.get(row.source) ?? [];
+      releases.push({ line: row.refs[0], cents: Number(row.cents), rule: row.rule });
+      posted.releases.set(row.source, releases);
+    }
+  }
+  return posted;
+}
+
 async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[], commitments: (Commitment | AllocatedCommitment)[],
     from?: string, onlySource?: string) {
   return await db().begin(async tx => {
     await lock(tx, lines.map(line => line.id));
-    const posted: PostedInventory = { receipts: new Map(), releases: new Map() };
-    const history = await tx<{ source: string; date: string; rule: string; refs: string[]; branch: string | null; cents: string }[]>`
-      select j.source_record_id as source, j.entry_date::text as date, j.rule_code as rule,
-        l.airtable_record_ids as refs, l.branch, (abs(l.credit-l.debit)*100)::bigint::text as cents
-      from public.journal_entries j join public.journal_lines l on l.entry_id=j.id
-      where j.status='posted' and j.reverses_entry_id is null and l.account_code='211.200'
-        and ((j.rule_code='STK-02' and j.source_table=${OPS_LINE} and j.source_record_id=any(${lines.map(line => line.id)}::text[]))
-          or (j.rule_code in ('STK-03A','STK-03B') and j.source_table=${FIN_INVOICE} and j.source_record_id=any(${bills.map(bill => bill.id)}::text[])))
-        and not exists (select 1 from public.journal_entries r where r.reverses_entry_id=j.id and r.status='posted')`;
-    for (const row of history) {
-      if (row.rule === "STK-02") {
-        if (posted.receipts.has(row.source)) throw new Error("The PO line has multiple active receipt accruals.");
-        posted.receipts.set(row.source, { cents: Number(row.cents), date: row.date, branch: row.branch ?? undefined });
-      } else {
-        if (row.refs.length !== 1) throw new Error("A posted GRNI release must identify its PO line.");
-        const releases = posted.releases.get(row.source) ?? [];
-        releases.push({ line: row.refs[0], cents: Number(row.cents), rule: row.rule });
-        posted.releases.set(row.source, releases);
-      }
-    }
+    const posted = await readPosted(tx, lines, bills);
     const plan = buildPlan(lines, bills, posted, from);
     const linesById = new Map(lines.map(line => [line.id, line]));
     const results: PostingResult[] = [];
     for (const event of plan.events) {
       if ((from && event.entryDate < from) || (onlySource && event.source?.recordId !== onlySource)) continue;
       run.event(event);
+      const clearingDate = releaseDate(event, posted);
+      if (clearingDate !== event.entryDate) {
+        const [open] = await tx`select 1 from public.accounting_periods
+          where period_month=date_trunc('month',${clearingDate}::date)::date and status='open' for share`;
+        if (!open) throw new Error("The receipt clearing period is not open.");
+      }
       // For a replay the shared writer checks exact journal identity. For a new release,
       // prove the original receipt exists in this database before clearing its GRNI.
       if (event.invoiceRecordId) {
@@ -171,12 +185,12 @@ async function applyPlan(run: InventoryAttemptRun, lines: Line[], bills: Bill[],
             select coalesce(sum((l.credit-l.debit)*100),0)::bigint::text as cents
             from public.journal_lines l join public.journal_entries j on j.id=l.entry_id
             where j.status='posted' and j.rule_code in ('STK-02','STK-03A','STK-03B')
-              and l.account_code='211.200' and j.entry_date<=${event.entryDate}
+              and l.account_code='211.200' and j.entry_date<=${clearingDate}
               and l.airtable_record_ids @> ${[line]}::text[]`;
           if (Number(balance.cents) < required) throw new Error("The matched receipt GRNI is not open in this ledger.");
         }
       }
-      const result = await postPayment(db(), event, { transaction: tx, inventory: true, allowAdditionalCategories: true });
+      const result = await postPayment(db(), event, { transaction: tx, inventory: true, inventoryReleaseDate: clearingDate, allowAdditionalCategories: true });
       requirePosted(result);
       results.push(result);
       for (const cost of plan.costs.filter(cost => cost.bill === event.invoiceRecordId)) {
@@ -226,13 +240,13 @@ async function syncVendorBill(input: { recordId: string; entryDate: string; gros
   const data: { opsLines?: InventorySource[] } = await loadAirtableInventory({ start: input.entryDate, through: input.entryDate, token, linkedToken,
     scheduleToken, deadline, invoiceIds: [input.recordId], lineIds: undefined });
   // Keep stock receipts identifiable after a bill is linked even without a customer transaction.
-  const unresolved = (data.opsLines ?? []).filter(line => line.fields.fldRazqEU2g0dMr07 === "ERROR").map(line => line.id);
+  const sourceLines = (data.opsLines ?? []).map(line => line.id);
   const postedReceipts = new Set<string>();
-  if (unresolved.length) {
+  if (sourceLines.length) {
     const records = await db().begin(async tx => {
       await tx`set local role service_role`;
       return await tx<{ source_record_id: string }[]>`select j.source_record_id from public.journal_entries j
-        where j.source_table=${OPS_LINE} and j.source_record_id=any(${unresolved}::text[]) and j.rule_code='STK-02'
+        where j.source_table=${OPS_LINE} and j.source_record_id=any(${sourceLines}::text[]) and j.rule_code='STK-02'
           and j.status='posted' and j.reverses_entry_id is null
           and not exists (select 1 from public.journal_entries r where r.reverses_entry_id=j.id and r.status='posted')`;
     });
@@ -263,7 +277,17 @@ async function syncVendorBill(input: { recordId: string; entryDate: string; gros
       return { status: "waiting", reason: "The linked PO and FIN vendor bill have different branch evidence." };
     bill.branch ??= input.branch;
   }
-  if (input.dryRun !== false) return { status: "ready", categories: draft.categories.map(row => row.ruleCode), cents: bill.gross };
+  if (input.dryRun !== false) {
+    const { lines, bills } = selected.group;
+    const posted = await db().begin(async tx => {
+      await tx`set local role service_role`;
+      return await readPosted(tx, lines, bills);
+    });
+    const preview = buildPlan(lines, bills, posted, bill.date).events.find(event => event.invoiceRecordId === bill.id);
+    if (!preview) return { status: "waiting", reason: "The bill could not be matched against the posted receipts." };
+    return { status: "ready", categories: preview.categories.map(row => row.ruleCode), cents: bill.gross,
+      releaseDate: releaseDate(preview, posted) };
+  }
   const run = new InventoryAttemptRun(input.runKey);
   try {
     const { results } = await applyPlan(run, selected.group.lines, selected.group.bills, [], bill.date, bill.id);
@@ -307,6 +331,21 @@ async function postReturnedMovement(attempt: InventoryAttemptRun, line: Paramete
 }
 
 async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, deadline = Date.now() + 80_000, deferReturnLinks = false) {
+  const result = await processOpsLine(recordId, dryRun, runKey, deadline, deferReturnLinks);
+  if (production && !dryRun && !deferReturnLinks && (result.status === "posted" || result.status === "unchanged")) {
+    // Re-read after commit under the same line lock. A failed mirror can retry on an unchanged pass.
+    await db().begin(async tx => {
+      await lock(tx, [recordId]);
+      const [row] = await tx<{ ordered: number; available: number }[]>`
+        select ordered_tenths as ordered, available_tenths as available
+        from ledger_private.inventory_snapshots where line_record_id=${recordId}`;
+      if (row) await mirrorStockSnapshot(recordId, row.ordered, row.available, ledgerWritebackToken(OPS_LINE, true), deadline);
+    });
+  }
+  return result;
+}
+
+async function processOpsLine(recordId: string, dryRun: boolean, runKey: string | undefined, deadline: number, deferReturnLinks: boolean) {
   if (typeof recordId !== "string" || !IDs.test(recordId)) throw new Error("Provide one OPS PO line ID.");
   const token = Deno.env.get("AIRTABLE_PAT");
   const linkedToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? token;
@@ -617,10 +656,11 @@ async function syncCustomerReturn(recordId: string, token: string, opsToken: str
   }
   const { ready, held } = prepareCustomerReturns(evidence, "0001-01-01", "9999-12-31");
   if (!ready.length) return { status: "waiting", reason: held[0]?.reason ?? "The owning return and OPS disposition are incomplete." };
+  if (dryRun && ready[0].componentConflict) return { status: "waiting", reason: componentReview };
   if (dryRun) return { status: "ready", rule: ready[0].plan.event.categories[0].ruleCode, date: ready[0].plan.event.entryDate };
   const run = new InventoryAttemptRun(runKey);
   try {
-    const result = await postCustomerReturn(run, ready[0].input);
+    const result = await postCustomerReturn(run, ready[0].input, ready[0].componentConflict);
     const links = await syncLedgerLinks(db(), { tableId: RETURN_MTA_TABLE, recordId }, token, fetch, deadline);
     await run.finish(db(), "succeeded");
     await returnRetry(recordId, true);

@@ -19,7 +19,7 @@ is also excluded. The FIN checkbox is a review aid and is never queried by the w
   remain in code but are disabled. MAN-01 is enabled separately for parent-owned manual journals;
   unrelated Other rules stay disabled.
 - Six superseded native Expense/Invoice posting automations are OFF. Reversal stays ON.
-- Production runs the 11 PM Chicago dispatcher; develop has no cron or production writer secrets.
+- Production runs the 11 PM Chicago dispatcher; develop keeps the same jobs disabled and has no production writer secrets.
   Full and single-record sync use the same webhook. See [environments](../knowledge-base/environments.md).
 
 Disabling rejects a new packet atomically, including a mixed packet with another enabled category.

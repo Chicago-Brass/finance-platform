@@ -22,6 +22,14 @@ Callers can avoid that extra hop with `x-region: us-west-2`, or
 lock and source transactions still execute once. A lost forwarding response is not automatically
 retried. Retry the same payload and run key, as with other uncertain webhook responses.
 
+## Signed vendor returns
+
+Negative product bills linked to a Return PO need a match to the corresponding vendor
+returns before posting. The worker holds unmatched bills to avoid crediting product cost
+twice. A posted STK-04A credit against 131.400 is included in bill history and keeps the
+booked branch for settlement. A signed credit without a discount must match the reduction
+of AP exactly before its FIN amount snapshot can be written.
+
 ## Current category controls
 
 Expense and Invoice Entry enable their fully implemented rules: 22 Expense and eight Invoice

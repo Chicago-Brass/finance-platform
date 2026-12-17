@@ -182,3 +182,15 @@ test("late discount and changed PO data cannot replace the posted splits of an e
   const [{shares}] = await productPayment(client, final, [invoice], [invoice], async () => history);
   assert.deepEqual(shares,[{branch:"Chicago",cents:1500},{branch:"Milwaukee",cents:500},{branch:"Overhead",cents:1000}]);
 });
+
+test("unmatched signed Return PO bills cannot credit product cost again", async () => {
+  const { INVOICE_FIELDS: I, PURCHASE_ORDER_FIELDS: PO } = expenseWorkerFields;
+  const invoice = { value: key => ({ [I.amount]: -50, [I.purchaseOrders]: [{ id: "po" }] })[key] };
+  const client = { readRecords: async () => [{ text: key => key === PO.type ? "Return PO" : "" }] };
+  await assert.rejects(productBill(client, invoice), /131\.400/);
+  const bill = await productBillForSettlement({}, invoice, [
+    { source: "bill", rule: "STK-04A", account: "131.400", branch: "Chicago", cents: -5000 },
+  ]);
+  assert.deepEqual(bill.cost, [{ branch: "Chicago", cents: -5000 }]);
+  assert.equal(bill.net, -5000);
+});

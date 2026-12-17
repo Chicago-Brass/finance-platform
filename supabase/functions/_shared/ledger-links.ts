@@ -386,3 +386,22 @@ async function request(url: string, options: RequestInit, fetcher: typeof fetch,
     await new Promise(resolve => setTimeout(resolve, delay));
   }
 }
+
+// Mirror the committed stock checkpoint. OPS formulas are a consistency check, never the posting baseline.
+export async function mirrorStockSnapshot(recordId: string, orderedTenths: number, availableTenths: number,
+  token: string, deadline: number, fetcher: typeof fetch = fetch) {
+  const source = { tableId: OPS_LINE, recordId };
+  validateLinkSource(source);
+  const snapshot = "fldBs1gT2XyYW4DED", available = "fld5soCSIpMIASRIx", ordered = "fldMSFjEYFAPyvdFm";
+  const disposed = "fldPabsQCU720JJA8", reverse = OPS_LINE_LEDGER.reverse;
+  if (!token || !Number.isSafeInteger(orderedTenths) || !Number.isSafeInteger(availableTenths) ||
+      orderedTenths <= 0 || availableTenths < 0 || availableTenths > orderedTenths) throw new Error("Invalid stock checkpoint.");
+  const fields = await readLinkFields(source, [snapshot, available, ordered, disposed, reverse], token, fetcher, deadline);
+  if (!fields) throw new Error("OPS stock line unavailable.");
+  const value = availableTenths / 10;
+  if (fields[disposed] || fields[reverse] || fields[ordered] !== orderedTenths / 10 || fields[available] !== value) return "skipped";
+  if (fields[snapshot] === value) return "unchanged";
+  const saved = await writeAndRead(source, { [snapshot]: value }, token, fetcher, deadline);
+  if (saved.fields[snapshot] !== value) throw new Error("OPS stock snapshot writeback unconfirmed.");
+  return "updated";
+}

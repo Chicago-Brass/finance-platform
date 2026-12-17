@@ -127,8 +127,14 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
         ...(disposalVendors.length && { disposalVendors }),
         ...(stockDisposition && { stockDisposition }), ...(vendorDisposition && { vendorDisposition }),
       };
+      // A knob or other returned component can point to the complete assembly.
+      // Preserve the normal saved input for duplicate checks and review conflicting costs before posting.
+      const original = originalItems.length === 1 ? originalItems[0] : undefined;
+      const componentConflict = action === "Request Back to Vendor" && original && original.item !== input.item &&
+        typeof f[mta.unitCost] === "number" && f[mta.unitCost] > 0 &&
+        Math.round(f[mta.unitCost] * 100) !== Math.round(original.costCents * 10 / original.quantity);
       const plan = planCustomerReturn(input);
-      if (plan.event.entryDate >= from && plan.event.entryDate <= through) ready.push({ input, plan });
+      if (plan.event.entryDate >= from && plan.event.entryDate <= through) ready.push({ input, plan, ...(componentConflict && { componentConflict: true }) });
     } catch (error) {
       const relevant = receivedDate ?? day(f[mta.selectedOn]);
       if (relevant >= from && relevant <= through) held.push({ id: row.id, outcome: action, reason: error.message });

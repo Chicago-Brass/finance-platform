@@ -82,6 +82,20 @@ function money(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
+// A whole release must have one effective date. Never offset GRNI before it exists.
+export function releaseDate(event: LedgerPaymentEvent, posted: PostedInventory): string {
+  const dates = new Set<string>();
+  for (const category of event.categories) {
+    if (!category.ruleCode.startsWith("STK-03")) continue;
+    for (const row of category.postings) {
+      const booked = posted.receipts.get(row.sourceRecordIds![0]);
+      dates.add(booked && booked.date > event.entryDate ? booked.date : event.entryDate);
+    }
+  }
+  if (dates.size > 1) throw new Error("Receipt releases span different accounting dates. Review the source receipts.");
+  return [...dates][0] ?? event.entryDate;
+}
+
 export function validDate(date: string): boolean {
   return typeof date === "string" && /^\d{4}-\d\d-\d\d$/.test(date) &&
     Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
@@ -250,7 +264,12 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
         (line.received && (!validDate(line.received.date) || !Number.isSafeInteger(line.received.quantity) ||
                            line.received.quantity <= 0 || line.received.quantity > line.quantity)))
       throw new Error("Invalid OPS PO line or receipt.");
-    states.set(line.id, { line, ordered: line.poCost, billed: 0, billedQuantity: 0, customerBilled: 0, accrued: 0, cleared: 0, uncertain: false, quantityKnown: true });
+    // An invoice entered late can predate a receipt already posted in this ledger.
+    // Only actual booked receipts qualify. Never create an accrual for a future receipt.
+    const booked = posted?.receipts.get(line.id);
+    if (booked && (booked.date !== line.received?.date || booked.cents > line.poCost))
+      throw new Error("The posted receipt date or source cost changed.");
+    states.set(line.id, { line, ordered: line.poCost, billed: 0, billedQuantity: 0, customerBilled: 0, accrued: booked?.cents ?? 0, cleared: 0, uncertain: false, quantityKnown: true });
   }
   if (new Set(bills.map(b => b.id)).size !== bills.length) throw new Error("A bill must be provided once.");
   const billGroups = new Map<string, { lines: string[]; bills: Bill[] }>();
@@ -285,13 +304,7 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
       const state = states.get(row.id)!;
       const line = row.line;
       const value = state.ordered;
-      const bookedReceipt = posted?.receipts.get(line.id);
-      if (bookedReceipt) {
-        if (bookedReceipt.date !== row.date || bookedReceipt.cents > value)
-          throw new Error("The posted receipt date or source cost changed.");
-        state.accrued = bookedReceipt.cents;
-        continue;
-      }
+      if (posted?.receipts.has(line.id)) continue;
       // Earlier source receipts explain the PO history. Only a booked receipt or a
       // receipt inside this run's window can create a balance for a bill to clear.
       if (accrualFrom && row.date < accrualFrom) continue;
@@ -363,8 +376,11 @@ export function buildPlan(lines: Line[], bills: Bill[], posted?: PostedInventory
       posting.poRecordIds = [...new Set(linked.map(s => s.line.finPo ?? s.line.po))];
       category(categories, stock ? "STK-04B" : "STK-04A", posting);
     }
-    if (bill.freight) category(categories, linked.every(s => s.line.stock) ? "STK-04B" : "STK-04A",
-      pair("922.000", AP, bill.freight, undefined, bill, "Overhead"));
+    if (bill.freight) {
+      const freight = pair("922.000", AP, bill.freight, undefined, bill, "Overhead");
+      freight.poRecordIds = [...new Set(linked.map(s => s.line.finPo ?? s.line.po))];
+      category(categories, linked.every(s => s.line.stock) ? "STK-04B" : "STK-04A", freight);
+    }
     const releases: Category[] = [];
     // The first bill closes the whole PO at original cost. Invoice allocation only affects AP.
     for (const po of new Set(linked.map(s => s.line.po))) {

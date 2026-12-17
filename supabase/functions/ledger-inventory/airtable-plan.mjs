@@ -83,7 +83,7 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
       const stock = customerQuantity === undefined ? !normalPurchases && Boolean(field.fldm3rV2NYqMkTa4P) : customerQuantity === 0;
       group.push({ id: lineId, po: id, finPo, quantity, poCost, poExtras, stock, customerQuantity,
         name: field.fldpESgdr8JuTzKPH, vendorNames: vendorNames(source.fldlByyUNYX9DKjfZ, opsVendors, 'fldr94k5LMJE2P8NH'),
-        ...(receivedDate && receivedDate <= through ? { received: { date: receivedDate, quantity } } : {}) });
+        ...(receivedDate && (receivedDate <= through || postedReceipts.has(lineId)) ? { received: { date: receivedDate, quantity } } : {}) });
     }
     if (!group.length || incompleteAllocation) continue;
     byPo.set(id, group);
