@@ -10,6 +10,9 @@ const securityHeaders = [
 
 const nextConfig = {
   poweredByHeader: false,
+  async rewrites() {
+    return [{ source: "/documentation", destination: "/documentation/index.html" }];
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

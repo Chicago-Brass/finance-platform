@@ -159,7 +159,7 @@ test("progress API requires sign-in and allowlist membership without returning H
 });
 
 test("Maintenance is restricted independently of the general report role", async () => {
-  for (const path of ["/progress", "/progress?tab=issues", "/api/maintenance", "/api/maintenance/issues", "/api/progress", "/api/reports/sidebar?kind=attempts"]) {
+  for (const path of ["/progress", "/progress?tab=issues", "/documentation", "/documentation/index.html", "/api/maintenance", "/api/maintenance/issues", "/api/progress", "/api/reports/sidebar?kind=attempts"]) {
     const denied = setup(path, false);
     denied.user.resolve({ data: { user: { id: "user" } } });
     denied.role.resolve({ data: "admin", error: null });

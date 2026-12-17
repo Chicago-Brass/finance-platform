@@ -1,5 +1,6 @@
 import { slidingSelection } from "./slidingSelection";
 import { ReportLink } from "./ReportNavigation";
+import { ReportIcon } from "./ReportIcons";
 import "./maintenance.css";
 
 // Monitoring and Issues mount separate page trees. Carry the previous
@@ -28,5 +29,8 @@ export function MaintenanceTabs({ active }: { active: "progress" | "issues" }) {
   return <nav ref={maintenanceSlider} className="maintenance-tabs" aria-label="Maintenance views">
     <ReportLink href="/progress" aria-current={active === "progress" ? "page" : undefined}>Monitoring</ReportLink>
     <ReportLink href="/progress?tab=issues" aria-current={active === "issues" ? "page" : undefined}>Issues</ReportLink>
+    <a href="/documentation" target="_blank" rel="noopener noreferrer" aria-label="Documentation (opens in a new tab)">
+      Documentation <ReportIcon name="externalLink" />
+    </a>
   </nav>;
 }

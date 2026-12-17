@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="/documentation/book.svg" />
+    <title>How the ledger works | Chicago Brass</title>
+    <meta
+      name="description"
+      content="Trace a bill from Airtable into the Chicago Brass ledger. Explore the rules, try an amount change and check the month-end calendar."
+    />
+    <link rel="stylesheet" href="/documentation/guide.css" />
+    <script src="/documentation/lib/lucide.min.js" defer></script>
+    <script src="/documentation/lib/d3.min.js" defer></script>
+    <script src="/documentation/lib/d3-sankey.min.js" defer></script>
+    <script src="/documentation/rules.js" defer></script>
+    <script src="/documentation/guide.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#map">Skip to the guide</a>
+    <header>
+      <div class="wrap bar">
+        <a href="#top" class="logo"
+          ><img src="/documentation/brand.png" alt="Chicago Brass" /><span>Ledger guide</span></a
+        >
+        <a class="quick" href="#directory"><i data-lucide="book-open"></i>T-Chart</a
+        ><button id="finder"><i data-lucide="search"></i><span>Search guide</span><kbd>/</kbd></button>
+      </div>
+      <div id="progress"></div>
+    </header>
+    <div id="top" class="hero">
+      <div class="wrap splash">
+        <div>
+          <h1>How the<br />ledger works</h1>
+          <p>
+            Follow one bill from Airtable to the financial statements. See how each dollar finds its account
+            and how to trace it back.
+          </p>
+          <a class="gold" href="#map">Explore the guide <i data-lucide="arrow-down"></i></a>
+        </div>
+        <img
+          src="/documentation/press.webp"
+          alt="A brass press turns a stack of bills into two ribbons of entries in a ledger."
+        />
+      </div>
+    </div>
+    <div class="wrap layout">
+      <aside>
+        <button id="menu" aria-expanded="false">Contents <i data-lucide="chevron-down"></i></button>
+        <nav aria-label="Chapters"></nav>
+      </aside>
+      <main>
+        <section id="map" data-nav="The big picture" data-group="The system">
+          <h2>From record to report</h2>
+          <p class="lead">
+            A $100 bill includes items for a customer and items for our shelves. Airtable holds the bill,
+            Supabase records both shares, and the dashboard shows $100 owed.
+          </p>
+          <figure class="map">
+            <div class="maprow">
+              <div>
+                <i data-lucide="table-2"></i><b>Airtable</b><small>Original record</small
+                ><strong>Bill #123</strong>
+              </div>
+              <i data-lucide="arrow-right"></i>
+              <div>
+                <i data-lucide="workflow"></i><b>Supabase</b><small>Posting rules</small
+                ><strong>Split $100</strong>
+              </div>
+              <i data-lucide="arrow-right"></i>
+              <div>
+                <i data-lucide="database"></i><b>Supabase</b><small>Ledger database</small
+                ><strong>2 journals</strong>
+              </div>
+              <i data-lucide="arrow-right"></i>
+              <div>
+                <i data-lucide="panels-top-left"></i><b>Vercel</b><small>Finance dashboard</small
+                ><strong>$100 owed</strong>
+              </div>
+            </div>
+            <div class="loop"><span>Journal references return to the bill</span></div>
+          </figure>
+          <div class="pair">
+            <div>
+              <h3>Where the facts live</h3>
+              <p>
+                Invoices, payments and shipping records live in Airtable. Operations supplies purchase
+                orders and stock counts. Schedule supplies customer returns.
+              </p>
+            </div>
+            <div>
+              <h3>Where the history lives</h3>
+              <p>
+                A journal is a record of one accounting result. Supabase stores it. Inside it, lines show
+                the accounts, amounts and branches. A report adds up the posted lines.
+              </p>
+            </div>
+          </div>
+          <details>
+            <summary>Which system does what?</summary>
+            <p>
+              Airtable holds the source documents and sends individual requests. The clocks and the posting
+              rules run in Supabase. Its database stores the entries, approvals and run history. Vercel
+              hosts the dashboard that signed-in staff use to read those results and request work.
+            </p>
+          </details>
+          <details>
+            <summary>What are debits and credits?</summary>
+            <p>
+              They are the two sides of an entry. A $100 utility bill can add $100 to costs on the debit
+              side and $100 to what we owe on the credit side. The two sides explain the same $100. Adding
+              them together would double it.
+            </p>
+          </details>
+        </section>
+        <section id="starts" data-nav="Ways to start">
+          <h2>What starts the work?</h2>
+          <p class="lead">
+            A clock, a person or an Airtable action can start a check. Choose one to see what it covers.
+          </p>
+          <div class="selector" id="startsUI"></div>
+          <details>
+            <summary>Why can a manual sync find an older bill?</summary>
+            <p>
+              New nightly runs look for ordinary postings dated November 17, 2026 onward, through the
+              current Chicago day. The source record must also have been created on or after that start
+              date. A new dashboard sync goes back to January 1, 2026, without that creation cutoff. Either
+              route still respects periods and prior postings.
+            </p>
+          </details>
+        </section>
+        <section id="run" data-nav="Inside a run">
+          <h2>How the automation works</h2>
+          <p class="lead">
+            Each night, Supabase checks for changes first. It then looks for new work, one rule at a time.
+            Follow three example rules through the loop.
+          </p>
+          <figure class="engine">
+            <div class="clockpath">
+              <div>
+                <i data-lucide="moon"></i><span><b>11 p.m.</b>Chicago time</span>
+              </div>
+              <i data-lucide="arrow-right"></i>
+              <div>
+                <i data-lucide="scan-line"></i><span><b>Recheck changes</b>Amounts and shipments</span>
+              </div>
+              <i data-lucide="arrow-right"></i>
+              <div>
+                <i data-lucide="list-filter"></i><span><b>Start the scan</b>Eligible records</span>
+              </div>
+            </div>
+            <div class="machine">
+              <div class="flex">
+                <div>
+                  <small id="step"></small>
+                  <h3 id="scanTitle"></h3>
+                </div>
+                <button id="nextRule">Next rule <i data-lucide="arrow-right"></i></button>
+              </div>
+              <div id="pathway" aria-live="polite"></div>
+              <div class="roundtrip">
+                <i data-lucide="corner-left-up"></i><span>Next record, then next rule</span>
+              </div>
+            </div>
+            <div class="outcome">
+              <i data-lucide="list-checks"></i
+              ><span><b>Finish in Monitoring</b>Review the results and open any failures.</span>
+            </div>
+          </figure>
+          <p>
+            The highlighted record matches this filter. The system checks its links, branch, accounts and
+            date before saving. For this example, all three records are new and their month is open.
+          </p>
+          <details>
+            <summary>What if a rule finds hundreds of records?</summary>
+            <p>
+              Supabase saves its place as it goes. A batch handles up to 50 records. The scheduler checks
+              every minute and resumes unfinished nightly work, even after midnight. A failure on one record
+              can be reported while other records continue.
+            </p>
+          </details>
+        </section>
+        <section id="links" data-nav="How Airtable remembers" data-group="Follow a record">
+          <h2>How Airtable remembers</h2>
+          <p class="lead">
+            Back to bill #123. After the $100 posts, Supabase sends two journal references back to Airtable.
+            Choose a reference to see what the ledger saved.
+          </p>
+          <figure class="trace">
+            <div>
+              <small>Airtable · Ledger References</small>
+              <h3>Bill #123 · $100</h3>
+              <div id="refs"></div>
+            </div>
+            <div id="journal" aria-live="polite"></div>
+          </figure>
+          <div class="pair">
+            <div>
+              <h3>From Airtable</h3>
+              <p>
+                Supabase writes the rule, entry reference and date back to the Airtable record that started
+                the posting. The ID stays with the entry. If the same bill comes up again, Supabase checks
+                what already exists.
+              </p>
+            </div>
+            <div>
+              <h3>From the dashboard</h3>
+              <p>
+                Open the journal to see its full set of lines. Follow the audit link to the source. A
+                payment linked to this bill has its own identity and posting history.
+              </p>
+            </div>
+          </div>
+          <details>
+            <summary>What if the link is missing?</summary>
+            <p>
+              Check the ledger by source and rule first. A saved entry can be waiting for its link to be
+              written back. Retry the link when offered. A missing reference alone does not mean the bill
+              needs another posting.
+            </p>
+          </details>
+        </section>
+        <section id="match" data-nav="Duplicate prevention">
+          <h2>Why tomorrow’s run skips the bill</h2>
+          <p class="lead">
+            The system remembers which rules have already posted for each bill. If nothing changed
+            overnight, the next scan has nothing to add.
+          </p>
+          <figure class="repeat">
+            <div class="today">
+              <i data-lucide="calendar-check"></i>
+              <h3>Today</h3>
+              <p>Bill #123 posts</p>
+              <div><b>STK-04A</b> J1 · $80</div>
+              <div><b>STK-04B</b> J2 · $20</div>
+              <strong>2 new journals</strong>
+            </div>
+            <i data-lucide="arrow-right"></i>
+            <div class="tomorrow">
+              <i data-lucide="shield-check"></i>
+              <h3>Tomorrow</h3>
+              <p>Same bill, same amounts</p>
+              <div><b>STK-04A</b> Already posted</div>
+              <div><b>STK-04B</b> Already posted</div>
+              <strong>0 new journals</strong>
+            </div>
+            <figcaption>Balance owed after both runs <b>$100</b></figcaption>
+          </figure>
+          <div class="pair">
+            <div>
+              <h3>Airtable filters the search</h3>
+              <p>
+                The normal scan uses the saved rule markers to leave completed work out of the results. A
+                different rule can still pick up its share of the same bill.
+              </p>
+            </div>
+            <div>
+              <h3>Supabase checks the ledger</h3>
+              <p>
+                Even if a link is missing or someone pushes the bill again, the system checks the source,
+                rule and part of the entry. An exact repeat reuses the journal. Conflicting details need
+                attention.
+              </p>
+            </div>
+          </div>
+          <details>
+            <summary>What if two bills have the same number?</summary>
+            <p>
+              The system uses the identity of the Airtable record. Two separately created copies can have
+              different identities even if their labels match. Check both sources before treating either one
+              as a duplicate.
+            </p>
+          </details>
+        </section>
+        <section id="split" data-nav="Multiple rules">
+          <h2>Why one bill can have two journals</h2>
+          <p class="lead">
+            Bill #123 covers ten handles at $10 each. Eight belong to a customer order. Two go on the shelf.
+            The purchase lines tell the system which is which.
+          </p>
+          <figure class="split">
+            <div class="flex"><b>Ten handles · $10 each</b><small>Bill #123</small></div>
+            <div id="handles" aria-label="Eight for the customer, two for stock"></div>
+            <div id="sankey"></div>
+            <div class="splitlines" id="splitlines"></div>
+            <figcaption id="splitcap" aria-live="polite"></figcaption>
+          </figure>
+          <p>
+            Each rule is a question about the record. The inventory calculation can answer both questions in
+            one pass. The customer rule handles $80 and the stock rule handles $20. Neither takes the full
+            $100. If all ten handles went to one destination, only that rule would post.
+          </p>
+          <details>
+            <summary>Is splitting a journal the same as matching two rules?</summary>
+            <p>
+              No. A single rule can make several lines, for example when costs belong to two branches. In
+              this bill, two different rules own different parts of the cost. Each has its own balanced
+              journal. Paying the vendor later is a separate event.
+            </p>
+          </details>
+        </section>
+        <section id="changes" data-nav="Amount changes">
+          <h2>How an amount change is caught</h2>
+          <p class="lead">
+            Now follow a different bill, $100 for utilities. Airtable compares the current amount with a
+            copy of the last confirmed amount. That copy is the <b>snapshot</b>.
+          </p>
+          <figure class="edit">
+            <div class="flex">
+              <label for="amt">Change the bill amount</label><output id="amtval" for="amt"></output>
+            </div>
+            <input type="range" min="0" max="200" step="5" value="125" id="amt" />
+            <div id="changeChart"></div>
+            <div id="effect" aria-live="polite"></div>
+            <div class="flex">
+              <button class="solid" id="apply">Simulate next scan</button
+              ><button class="quiet" id="reset">Reset</button>
+            </div>
+          </figure>
+          <ol class="steps">
+            <li>
+              <b>Notice the edit.</b> An Airtable formula flags a difference from the saved amount,
+              including a change to zero. A new note alone does nothing.
+            </li>
+            <li>
+              <b>Run the calculation again.</b> For supported changes, each rule compares its new result
+              with its own active journal lines, including earlier adjustments.
+            </li>
+            <li>
+              <b>Keep the history.</b> The difference gets a linked entry dated when it posts. The original
+              stays unchanged. After success, write back the references and refresh the snapshot.
+            </li>
+          </ol>
+          <details>
+            <summary>Which changes can need a person?</summary>
+            <p>
+              Coverage depends on the rule. The scan watches supported invoices, payments, invoice lines,
+              prepayments, depreciation and loans. A payment that disagrees with its required split, or a
+              change that would move money to another account, can need review. Check the source and the
+              Amount adjustments list in Periods. This is separate from approving a late journal.
+            </p>
+          </details>
+        </section>
+        <section id="reverse" data-nav="Reversals">
+          <h2>What if the whole bill was a mistake?</h2>
+          <p class="lead">
+            An amount edit keeps the bill. A reversal cancels its effect. Try reversing the utility bill
+            after one or more entries have been saved.
+          </p>
+          <figure class="undo">
+            <div class="flex">
+              <b>Utility bill · Linked journals</b>
+              <div id="howMany" aria-label="Number of linked journals"></div>
+            </div>
+            <div id="sides" aria-live="polite"></div>
+            <div class="flex">
+              <strong id="net"></strong><button id="flip" class="solid">Reverse bill</button>
+            </div>
+            <figcaption>
+              Example only. Each offset swaps the original debit and credit. The original entries stay
+              visible.
+            </figcaption>
+          </figure>
+          <div class="pair">
+            <div>
+              <h3>From an Airtable record</h3>
+              <p>
+                Reverse Ledger asks Supabase to find the eligible entries owned by that source. A direct
+                journal uses Cancel Entry. Keep originals and linked adjustments together. A separate
+                payment stays separate.
+              </p>
+            </div>
+            <div>
+              <h3>From a journal drawer</h3>
+              <p>
+                An authorized user can choose Reverse entry on an eligible original. This targets one
+                journal. An adjustment chain requires the source route. The inventory bill rules in the
+                earlier example, STK-04A and STK-04B, do not allow this reversal.
+              </p>
+            </div>
+          </div>
+          <details>
+            <summary>Which date and amounts are used?</summary>
+            <p>
+              Supabase uses the saved lines and branches, even if Airtable now shows a different amount. The
+              Airtable action uses the selected reverse date or fills in today in Chicago. The dashboard
+              uses today. Period checks still apply. Clearing the checkbox does not restore the entry.
+            </p>
+          </details>
+        </section>
+        <section id="periods" data-nav="Periods & approval" data-group="Finance controls">
+          <h2>When does a month close?</h2>
+          <p class="lead">
+            November ends on the 30th. Ordinary November entries still have five calendar days to arrive. At
+            midnight in Chicago on December 6, the normal window closes.
+          </p>
+          <figure class="calendar">
+            <h3>A November 30 bill arrives on...</h3>
+            <div id="days"></div>
+            <div id="periodChoice"></div>
+            <div id="verdict" aria-live="polite"></div>
+          </figure>
+          <div class="pair">
+            <div>
+              <h3>For Review</h3>
+              <p>
+                A pending journal is visible in Periods and the General Ledger. It stays out of financial
+                totals. An approver can review the lines, choose the posting date and record a reason for
+                approval or rejection.
+              </p>
+            </div>
+            <div>
+              <h3>Automatic close</h3>
+              <p>
+                An hourly job opens the new month and records the prior close in History. A manager can
+                close early or explicitly reopen. Reopening alone never approves the waiting entries.
+              </p>
+            </div>
+          </div>
+          <div class="annotation">
+            <i data-lucide="clipboard-check"></i>
+            <p>
+              <b>Physical count exception.</b> A confirmed shortage or overage always needs approval, even
+              during an open month. Ordinary inventory movements follow their own rules.
+            </p>
+          </div>
+        </section>
+        <section id="opening" data-nav="Opening & older records">
+          <h2>Where the year begins</h2>
+          <p class="lead">
+            An opening balance brings forward what we already owned or owed. It keeps last year’s activity
+            out of this year’s sales and expenses.
+          </p>
+          <figure class="opening">
+            <div id="openingChoice"></div>
+            <div id="openingBook"></div>
+          </figure>
+          <h3>What if an older record has a different format?</h3>
+          <ol class="steps">
+            <li>
+              <b>Find the event.</b> Read the original document, its date and any posted entries. Identify
+              the accounts and branch from evidence.
+            </li>
+            <li>
+              <b>Use the ordinary rule when it fits.</b> A targeted run can pick up an eligible older item.
+              A hand-entered exception needs an approved direct journal and a clear source reference.
+            </li>
+            <li>
+              <b>Count it once.</b> The direct journal owns its linked lines. Ordinary rules skip
+              manual-owned invoices and their associated payments. Check coverage before signing off.
+            </li>
+          </ol>
+        </section>
+        <section id="dashboard" data-nav="Dashboard tour">
+          <h2>Which page answers my question?</h2>
+          <p class="lead">
+            Pick a page to see its controls and the question it answers. These are cropped views of the
+            finance dashboard.
+          </p>
+          <div class="tour">
+            <div id="pages"></div>
+            <div id="screen"></div>
+          </div>
+          <details>
+            <summary>Why can two views show different totals?</summary>
+            <p>
+              Compare the date range, branch and status. A balance sheet is a snapshot on a date. An income
+              statement covers a stretch of time. Consolidated includes lines without a branch. A specific
+              branch only includes lines attributed to it.
+            </p>
+          </details>
+        </section>
+        <section id="missing" data-nav="Tracing a missing entry">
+          <h2>Can’t find a posting?</h2>
+          <p class="lead">
+            Search the General Ledger by reference first. Check the date range and switch the branch to
+            Consolidated. Then choose what you see.
+          </p>
+          <div class="selector">
+            <div id="clues"></div>
+            <div id="answer" aria-live="polite"></div>
+          </div>
+        </section>
+        <section id="directory" data-nav="T-Chart directory" data-group="Reference">
+          <h2>The rule directory</h2>
+          <p class="lead">
+            All 80 T-Chart rows, including 73 implemented rules and seven reference cases. Select a row to
+            see its source and reversal policy. Codes default to the dashboard.
+          </p>
+          <div class="tools">
+            <label class="search"
+              ><i data-lucide="search"></i
+              ><input
+                type="search"
+                aria-label="Find a rule"
+                id="needle"
+                placeholder="Search code, event or account"
+            /></label>
+            <select id="codes" aria-label="Code system">
+              <option value="code">Dashboard codes</option>
+              <option value="group">Grouped guide codes</option>
+            </select>
+          </div>
+          <div id="categories"></div>
+          <div id="found" aria-live="polite"></div>
+          <div id="table"></div>
+          <details>
+            <summary>Why are there two codes for some rules?</summary>
+            <p>
+              The dashboard T-Chart uses permanent posting codes. The grouped guide numbers related rules
+              together. For example, a deposit invoice is INV-12 in the dashboard and INV-01 in the grouped
+              guide. Switch the selector before searching by code. The underlying entry is the same.
+            </p>
+          </details>
+        </section>
+        <section id="team" data-nav="Developer handoff">
+          <h2>Joining the project</h2>
+          <p class="lead">
+            Start with Chicago-Brass/finance-platform on GitHub. The dashboard and the posting service have
+            separate releases. Selecting a Git branch does not switch the database.
+          </p>
+          <figure class="lanes">
+            <div>
+              <h3>Dashboard</h3>
+              <span>GitHub branch</span><i data-lucide="arrow-down"></i><span>Review on develop</span
+              ><i data-lucide="arrow-down"></i><span>Merge to main</span><i data-lucide="arrow-down"></i
+              ><strong>Verify Vercel production</strong>
+            </div>
+            <div>
+              <h3>Posting & data</h3>
+              <span>Supabase develop</span><i data-lucide="arrow-down"></i
+              ><span>Test with safe examples</span><i data-lucide="arrow-down"></i
+              ><span>Deploy approved changes</span><i data-lucide="arrow-down"></i
+              ><strong>Verify Supabase main</strong>
+            </div>
+          </figure>
+          <details open>
+            <summary>Where to start reading</summary>
+            <p>
+              Read AGENTS.md and knowledge-base/README.md first. Follow the guides for environments,
+              implementation, database, Airtable triggers, security and testing. Compare the T-Chart with
+              the rule that actually runs.
+            </p>
+            <p>
+              Look in app, components and lib/reports for the website. In supabase/functions, ledger-daily
+              finds and calculates, ledger-inventory handles stock, ledger-payment saves entries,
+              ledger-periods handles approvals and ledger-reversal records cancellations.
+            </p>
+          </details>
+          <details>
+            <summary>How to test and release</summary>
+            <p>
+              Use the hosted develop database and a local dashboard. Check the selected database separately
+              from your Git branch. Use disposable test data. Keep live schedules and production writeback
+              credentials off develop.
+            </p>
+            <p>
+              Run the dashboard locally with the hosted develop database. The website runs on Vercel from
+              main. Check the production build after a merge. A website release does not update the ledger
+              service. Deploy database changes, rule settings and Supabase functions separately to each
+              intended target. Confirm saved Airtable automations are published. Check one source through
+              the rule, journal, return link and report.
+            </p>
+          </details>
+          <details>
+            <summary>What access does an agent need?</summary>
+            <p>
+              Request authorized repository and Supabase access. For Airtable validation, ask the owner to
+              provide a personal access token through the approved secret store with read access limited to
+              the required bases. Keep it out of chat, the browser and Git. Get explicit approval before
+              changing records or publishing.
+            </p>
+          </details>
+          <div class="handoff">
+            <div class="flex">
+              <h3>Brief your agent</h3>
+              <button class="quiet" id="copy"><i data-lucide="copy"></i>Copy brief</button>
+            </div>
+            <p id="prompt">
+              Open the finance-platform repo. Read AGENTS.md, the knowledge base and the relevant T-Chart
+              rows. Check the current branch, target database, active schedules and deployed functions.
+              Trace one approved example from its Airtable owner through each rule to its journal lines,
+              references, snapshot and report. Compare against the source by date, account, branch and
+              amount. Start read-only. Use hosted develop for isolated tests. Report gaps and request
+              approval before any live write or release.
+            </p>
+          </div>
+        </section>
+        <footer>
+          Chicago Brass · December 2026 edition<br />Examples use sample amounts. The guide cannot post to
+          the ledger. <a href="#top">Back to top ↑</a>
+        </footer>
+      </main>
+    </div>
+    <dialog id="dialog">
+      <div class="flex">
+        <label class="search"
+          ><i data-lucide="search"></i
+          ><input
+            id="query"
+            type="search"
+            aria-label="Search guide"
+            placeholder="Find a chapter or dashboard rule" /></label
+        ><button id="close" aria-label="Close search"><i data-lucide="x"></i></button>
+      </div>
+      <div id="results"></div>
+    </dialog>
+  </body>
+</html>

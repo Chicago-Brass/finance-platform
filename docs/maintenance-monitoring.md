@@ -1,6 +1,12 @@
 # Maintenance monitoring
 
 Monitoring replaces the Progress workspace at `/progress`. The Issues tab keeps its existing URL.
+Documentation opens the standalone guide at `/documentation` in a new tab. The guide and its
+direct HTML path require the same Maintenance access as the tab. Sync the public Site distribution
+by copying its index.html and documentation/ assets into public/documentation/ (assets alongside
+index.html). Only use reviewed crops without business records. The guide runs locally in the
+browser and never calls the finance APIs.
+
 The workspace has compact daily activity and summary metrics followed by Sync requests, Failures
 and Rules tables. Entries drill into the shared right drawer. Chart buckets and date boundaries use
 America/Chicago. Requests count logical runs plus standalone calls. Retries with the same run key

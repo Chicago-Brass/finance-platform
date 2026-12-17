@@ -28,7 +28,7 @@ export async function middleware(request: NextRequest) {
   const isPublic = path === "/auth/signout" || PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
   const maintenanceApi = path === "/api/progress" || path === "/api/maintenance" || path.startsWith("/api/maintenance/")
     || (path === "/api/reports/sidebar" && ["rule", "attempts"].includes(request.nextUrl.searchParams.get("kind") ?? ""));
-  const needsMaintenance = path === "/progress" || maintenanceApi;
+  const needsMaintenance = path === "/progress" || path === "/documentation" || path === "/documentation/index.html" || maintenanceApi;
   const isReportApi = maintenanceApi || path.startsWith("/api/reports/") || path.startsWith("/api/periods") || path === "/api/ledger-update";
 
   // Protected routes require both live session validation and the current allowlist role.
@@ -64,5 +64,5 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   regions: ["pdx1"],
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|documentation/.*\\.(?:js|css|woff2|txt)$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };
