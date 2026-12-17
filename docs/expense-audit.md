@@ -91,15 +91,18 @@ See the [reversal guide](ledger-reversal.md) for editor links and the immutable-
   is sufficient for this workflow; no partial-payment allocation or final-payment selector is added.
 - Negative AP Product invoices still qualify; their eventual category classification remains unresolved.
 - The accountant accrues 13th-month pay via MAN-01 (debit 005.103, credit 241.300).
-  EXP-23 debits 241.300 and credits the linked payment account. Automatic EXP-22 stays deferred.
+  T-Chart EXP-28 is runtime EXP-23. A sent regular payment linked to a fully paid staff
+  invoice debits 241.300 and credits the linked payment account for its validated 13th-month
+  portion. Corrected historical payouts booked to 005.103 retain that account on replay and
+  amount verification. Automatic runtime EXP-22 stays deferred.
 - EXP-33 expenses gross sales-tax bills to the state expense account (Illinois 007.008, Wisconsin
   007.009, Minnesota 007.010) and credits regular Accounts Payable. EXP-34 settles that payable on
-  payment. The P&L reads the posted expense invoices and needs no separate tax payment report.
-- The [historical tax reclassification](../supabase/operations/reclassify-sales-tax-bills.sql)
-  moves the old state balances to those same expense accounts on the source dates, preserving
-  the original bills and payments.
+  payment. The linked legacy or expense account identifies the state. Use invoice branch first,
+  followed by the state branch mapping. PAY-10 (T-Chart EXP-07) uses the same branch rule for
+  sales-tax discounts. The P&L reads the expense invoices.
+- The historical account correction updated the original sales-tax journal lines. The original
+  journal IDs, source links, and booked invoice amount changes remain the audit trail.
 - Conditional overlap notes remain for old Payment rules; those rules are disabled.
-- Existing historical journals are not rewritten or moved to a new source owner.
 
 ## Earlier implementation verification
 

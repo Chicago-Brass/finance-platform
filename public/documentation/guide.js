@@ -594,6 +594,16 @@ const note = {
   "STK-12B": "A count overage always goes to review.",
   "INV-14": "Release is limited by the available deposit. Eligible freight is released first.",
   "EXP-06": "Payroll costs and employee deductions can produce several account lines.",
+  "EXP-23":
+    "Finance books the monthly accrual through MAN-01 as a debit to 005.103 and a credit to 241.300. The normal payment clears 241.300. Corrected historical payouts booked directly to 005.103 retain that account on replay.",
+  "EXP-33":
+    "Use the invoice date and gross amount before discounts. The linked legacy or expense account identifies the state. Use the invoice branch first, then Chicago for Illinois, Milwaukee for Wisconsin, or Minneapolis for Minnesota.",
+  "EXP-34":
+    "Use the payment date and the eligible share of the amount sent. Eligible early-payment discounts post separately under PAY-10.",
+  "PAY-10":
+    "For a state sales-tax invoice, use the invoice branch first, then the state indicated by the linked tax account.",
+  "MAN-01":
+    "For a monthly 13th-month payroll accrual, an approved direct journal debits 005.103 and credits 241.300.",
 };
 let category = "all",
   page = 0,

@@ -41,18 +41,18 @@ export const CHART = {
     "row": 34,
     "name": "AP Sales Tax Invoice",
     "status": "Fully",
-    "trigger": "Created AP sales-tax invoice with one supported state sales-tax account",
-    "mapping": "Debit the state expense account (007.008 Illinois, 007.009 Wisconsin, 007.010 Minnesota); credit Accounts Payable (211.100) for the gross invoice amount before discount (invoice amount minus the signed Discount Lines Total).",
-    "clarification": "Use the invoice branch first. For AP Sales Tax, fall back to the invoice state: Illinois to Chicago, Wisconsin to Milwaukee, Minnesota to Minneapolis. The linked state expense account or legacy state account identifies the state. Other populated invoice branches map to Overhead. Leave the branch blank when neither source gives a value."
+    "trigger": "Active AP - Expenses (Sales Tax) invoice linked to exactly one supported state account.",
+    "mapping": "Use Invoice Date and the gross invoice amount before discount (Invoice Amount minus signed Discount Lines Total). Debit Illinois (007.008), Wisconsin (007.009), or Minnesota (007.010) Sales Tax Expense and credit Accounts Payable (211.100).",
+    "clarification": "Use the invoice branch first and map other populated branches to Overhead. If blank, use Chicago for Illinois, Milwaukee for Wisconsin, or Minneapolis for Minnesota. Legacy accounts 212.100, 212.200, and 212.300 identify the state, as do the corresponding expense accounts."
   },
   "EXP-34": {
     "sheet": "Category - Expenses",
     "row": 35,
     "name": "AP Sales Tax Payment",
     "status": "Fully",
-    "trigger": "Sent Regular Payment linked to an eligible AP sales-tax invoice",
-    "mapping": "Debit Accounts Payable (211.100); credit the payment account for the eligible invoice share.",
-    "clarification": "Use the invoice branch first. For AP Sales Tax, fall back to the invoice state: Illinois to Chicago, Wisconsin to Milwaukee, Minnesota to Minneapolis. The linked state expense account or legacy state account identifies the state. Other populated invoice branches map to Overhead. Leave the branch blank when neither source gives a value."
+    "trigger": "Sent regular payment with Cancel Payment unchecked, linked to an active AP - Expenses (Sales Tax) invoice.",
+    "mapping": "Use Payment Date and the eligible invoice share of the actual payment. Debit Accounts Payable (211.100) and credit the linked payment account.",
+    "clarification": "Apply the EXP-33 state and branch rules. A payment covering different branches has no single branch assignment. Record eligible discounts separately through PAY-10 (T-Chart EXP-07)."
   },
   "EXP-35": {
     "sheet": "Category - Expenses",
@@ -254,21 +254,21 @@ export const CHART = {
   },
   "EXP-22": {
     "sheet": "Category - Expenses",
-    "row": 33,
+    "row": null,
     "name": "Payroll - offshore - Month-end accrual Bonus (Unpaid)",
     "status": "Not yet",
-    "trigger": "[Record]\nInvoice Lines\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)\n\n[Filters]\nInvoices.Invoice Type = \"AP\"\nInvoices.Vendor Type (AP) = \"AP - Staff\"\nInvoice Lines.Chart of Accounts includes \"005.103: 13th Month\"\nInvoice Lines.Line Amount Is Not Empty",
-    "mapping": "[Field Mapping]\nAmount = Sum of matching Invoice Lines.Line Amount per account\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch\nDebit = 005.103: 13th Month\nCredit = 241.300\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\n\n[Account Mapping]\n005.201: Bonus -> Supabase 005.201\n241.300: Accrued, unpaid bonus -> Supabase 241.300",
-    "clarification": "[Notes]\n- Deferred."
+    "trigger": "Deferred automatic accrual. Finance records the monthly accrual through an approved standalone MAN-01 journal.",
+    "mapping": "Debit 005.103 13th Month Pay and credit 241.300 Accrued Bonus & Commission using the approved journal date, branch and amount.",
+    "clarification": "See the MAN-01 workflow noted under T-Chart EXP-28. Runtime EXP-22 has no active workbook row."
   },
   "EXP-23": {
     "sheet": "Category - Expenses",
-    "row": 28,
+    "row": 29,
     "name": "13th-month bonus payment",
     "status": "Fully",
-    "trigger": "[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
-    "mapping": "[Field Mapping]\nAmount = Sum of matching Invoice Lines.Line Amount per invoice and account\nDate = Payments.Payment Date\nBranch = Invoices.Branch first; if blank, use Invoices.Branch Employee. Keep Chicago, Milwaukee, and Minneapolis. Map other populated branches to Overhead. Leave the branch blank if both sources are empty.\nDebit = 241.300: Accrued Bonus & Commission\nCredit = Payments.Account to Pay/Receive\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Payments.Payment\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Payments.Reference Number\n\n[Account Mapping]\n241.300: Accrued Bonus & Commission -> Supabase 241.300\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.101: AMEX Credit Card -> Supabase 231.101\n231.102: Chase Credit Card -> Supabase 231.102",
-    "clarification": "The accountant accrues the expense through MAN-01 by debiting 005.103 and crediting 241.300. This payout settles the accrual. Automatic accrual EXP-22 remains deferred."
+    "trigger": "Sent regular payment with Cancel Payment unchecked. The linked active AP - Staff invoice is Fully Paid and has a 005.103 line with a Line Amount and one owning invoice.",
+    "mapping": "Use Payment Date and the sum of qualifying 005.103 lines per invoice. Verify all qualifying payroll invoice lines against their share of the sent payment. Use invoice branch first, then employee branch. Keep Chicago, Milwaukee and Minneapolis, map other populated branches to Overhead, and leave missing or mixed attribution blank. Debit 241.300 Accrued Bonus & Commission and credit the linked payment account.",
+    "clarification": "T-Chart display code EXP-28. Finance accrues through MAN-01 (debit 005.103, credit 241.300). Corrected historical payouts booked directly to 005.103 retain that account on replay and amount verification."
   },
   "EXP-24": {
     "sheet": "Category - Expenses",
