@@ -25,6 +25,13 @@ verifiable. The [progress storage contract](../supabase/progress/README.md) appl
 | `ledger_period_history` | Append-only period/review actions and closing account-balance snapshots |
 | `ledger_rules`, `ledger_rule_lines` | Rule catalog and descriptive debit/credit mappings |
 
+The private inventory tables separate commitments, stock and review state.
+`ledger_private.inventory_commitments` feeds the balance sheet memo. `inventory_snapshots`
+and `inventory_movements` track processed quantities and stock movements. The OPS available
+quantity snapshot field mirrors the processed snapshot. `inventory_count_adjustments` links each
+dedicated count line and its verified identity to one journal. The journal status determines
+whether it contributes to reports. See [count review](../supabase/functions/ledger-inventory/count-review.ts).
+
 The deployed ledger sync webhook uses `ledger_daily_runs` for a global unfinished-run check,
 renewable run leases and JSON checkpoints. Its migration was applied and recorded on DUAL ENTRY
 on 10 November 2026. It adds no

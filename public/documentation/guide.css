@@ -639,40 +639,11 @@ output {
   align-items: center;
   margin-top: 22px;
 }
-#days {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
+#periodState {
+  display: flex;
+  flex-wrap: wrap;
   gap: 5px;
-  margin: 24px 0;
-}
-#days button {
-  flex-direction: column;
-  padding: 10px 0;
-  align-items: center;
-  gap: 5px;
-  background: #d0ebe4;
-  color: #175953;
-}
-#days button:first-child {
-  background: #dce7ee;
-  color: #26455c;
-}
-#days button:nth-child(n + 7) {
-  background: #f4e0be;
-  color: #6f410b;
-}
-#days button[aria-pressed="true"] {
-  outline: 2px solid var(--ink);
-  outline-offset: 1px;
-}
-#days b {
-  font-size: 1.5rem;
-}
-#days small {
-  color: inherit;
-}
-#days span {
-  font-size: 0.76rem;
+  margin: 24px 0 12px;
 }
 #periodChoice,
 #openingChoice,
@@ -1054,10 +1025,6 @@ dialog::backdrop {
   .tools .search,
   .tools select {
     flex-basis: 100%;
-  }
-  #days {
-    grid-template-columns: repeat(4, 1fr);
-    gap: 9px;
   }
   #changeChart > div {
     grid-template-columns: 108px 1fr 40px;

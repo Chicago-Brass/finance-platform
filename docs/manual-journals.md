@@ -28,6 +28,15 @@ Posted Entry=true in one PATCH and independently verifies them. Existing duplica
 bounded retry/compensation apply. A partially saved Posted Entry flag is unconfirmed; it never
 authorizes deleting the journal.
 
+## 13th-month payroll
+
+Record monthly 13th-month expense through a standalone Direct Journal Entry. Debit 005.103 and
+credit 241.300. Use the accounting date and branch supplied by Finance. Keep accruals separate
+from the later settlement invoices, since linking an invoice to a manual journal excludes that
+invoice and its payment from the automatic T-Charts. EXP-23 clears 241.300 against the actual
+payment account. It checks the linked payroll lines against the amount sent, including the payroll
+share of a mixed payout. The payout records no second 13th-month expense.
+
 ## Preventing ordinary T-Chart duplication
 
 Invoices.Direct Journal Entries must be empty for ordinary invoice T-Charts. A shared evaluator

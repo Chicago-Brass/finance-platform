@@ -244,32 +244,36 @@ test('Display rows and exported rows use the same account filters and collapse s
   assert.equal(collapsed.at(-1).values.a, -37.34);
 });
 
-test('Statement account rows open their drawer from amount cells and keep the account button', () => {
+test('Searched statement rows open their drawer unless the row text is selected', () => {
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname,'ReportView.tsx'),'utf8'), {
     compilerOptions: {module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
   }).outputText;
-  let selected = null, urlPatch;
+  let selected = null, urlPatch, selection = null;
   const hooks = {...React,useMemo:fn=>fn(),useState:value=>[value,()=>{}]};
   const drawerUrl = {useDrawerUrl:()=>({params:new URLSearchParams(selected ? {detailAccount:selected} : {}),update:value=>{urlPatch=value;selected=value.detailAccount??null;}})};
   const module = {exports:{}};
   new Function('require','module','exports','window',code)(
     name=>name==='react'?hooks:name==='./useDrawerUrl'?drawerUrl:name.startsWith('@/')?load(path.join(root,name.slice(2))):name.startsWith('.')?load(path.join(__dirname,name)):require(name),
-    module,module.exports,{getSelection:()=>null},
+    module,module.exports,{getSelection:()=>selection},
   );
   const visit=(node,match)=>Array.isArray(node)?node.flatMap(item=>visit(item,match)):React.isValidElement(node)?[...(match(node)?[node]:[]),...visit(node.props.children,match)]:[];
   for (const [title,mode,from] of [['Income Statement','period','2026-01-01'],['Income Statement','period','2025-01-01'],['Balance Sheet','balance','2026-01-01']]) {
     selected=null;
     const range={mode,from,to:'2026-11-19',branch:'Chicago'};
-    const render=()=>module.exports.ReportView({report:{title,lines,columns:[{key:'a',label:'2026'}],checks:[]},drill:range,display:display()});
+    const render=()=>module.exports.ReportView({report:{title,lines,columns:[{key:'a',label:'2026'}],checks:[]},drill:range,display:display({query:'004.006'})});
     const first=render();
     const [row]=visit(first,node=>node.type==='tr'&&node.props['data-account']==='004.006');
     const [total]=visit(first,node=>node.type==='tr'&&node.props.className==='row-grandTotal');
     const [button]=visit(row,node=>node.type==='button'&&node.props['aria-haspopup']==='dialog');
     let focused=false;
     const event={target:{closest:()=>null},currentTarget:{querySelector:()=>({focus(){focused=true;}})}};
-    assert.equal(total.props.onClick,undefined);
+    assert.equal(total,undefined);
     row.props.onClick({...event,target:{closest:()=>button}});
     assert.equal(selected,null);
+    selection = { toString: () => 'selected amount', containsNode: node => node === event.currentTarget };
+    row.props.onClick(event);
+    assert.equal(selected,null);
+    selection = { toString: () => 'selected text outside this row', containsNode: () => false };
     row.props.onClick(event);
     assert.equal(focused,true);
     if (mode === 'period') assert.equal(urlPatch.toYear, from.startsWith('2025') ? '2026' : null);

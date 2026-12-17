@@ -70,3 +70,38 @@ test("a future payment without a ledger journal allows only the bill difference"
     ]);
   }
 });
+
+test("a reclassified sales-tax bill changes only the new expense and regular AP when its amount changes", async () => {
+  const adjustment = {
+    ...original, id: "state-tax-reclass", adjusts_entry_id: original.id,
+    source_entry_key: "amount-adjustment:original:expense-reclass:original:212.100",
+  };
+  const request = { ...bill, categories: bill.categories.map(category => ({
+    ...category, postings: category.postings.map(posting => ({ ...posting, debitAccount: { number: "007.008" } })),
+  })) };
+  const item = (entry_id, account_code, offset_account_code, debit, credit) =>
+    ({ ...context, entry_id, account_code, offset_account_code, debit, credit });
+  const writes = [];
+  const tx = (parts, ...values) => {
+    if (!("raw" in parts)) return parts;
+    const query = parts.join("?");
+    if (query.includes("current_airtable_journals")) return [original, adjustment];
+    if (query.includes("from public.accounts")) return ["211.100", "212.100", "007.008"].map(code => ({ code, is_postable: true }));
+    if (query.includes("where entry_id=any")) return [
+      item(original.id, "212.100", "211.100", "100.00", "0.00"),
+      item(original.id, "211.100", "212.100", "0.00", "100.00"),
+      item(adjustment.id, "212.100", "007.008", "0.00", "100.00"),
+      item(adjustment.id, "007.008", "212.100", "100.00", "0.00"),
+    ];
+    if (query.includes("clock_timestamp()")) return [{ date: today }];
+    if (query.includes("insert into public.journal_entries")) return [{ id: "difference" }];
+    if (query.includes("insert into public.journal_lines")) writes.push(...values[0]);
+    return [];
+  };
+  assert.equal(await adjustSourceAmount({ begin: action => action(tx) }, invoice, [], [request], {
+    postedRules: ["EXP-33"], snapshotAmount: "100.00", writebackAmount: "95.00",
+  }), 1);
+  assert.deepEqual(writes.map(({ account_code, debit, credit }) => [account_code, debit, credit]), [
+    ["007.008", "0.00", "5.00"], ["211.100", "5.00", "0.00"],
+  ]);
+});

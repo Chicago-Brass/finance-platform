@@ -67,13 +67,28 @@ export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapsho
     group("deposits", "Deposits", assets.filter(row => assetGroup(row) === "deposit"), false),
     group("other-assets", "Other asset accounts", assets.filter(row => !["bank", "receivable", "other-receivable", "inventory", "prepaid", "fixed_asset", "depreciation", "deposit"].includes(assetGroup(row) ?? "")), false),
   ];
+  const salesTaxAccounts = new Set(["212.100", "212.200", "212.300"]);
+  const unusedPayrollAccounts = new Set(["241.100", "241.200", "241.400", "241.500", "241.600"]);
   const liabilityGroup = (row: AccountBalance) => {
     if (row.account_number.startsWith("232.")) return "long-term";
-    if (row.account_number.startsWith("242.") || row.account_subtype === "credit_card" || row.account_number === "231.200") return "other-current";
+    if (salesTaxAccounts.has(row.account_number) || row.account_number.startsWith("242.") || row.account_subtype === "credit_card" || row.account_number === "231.200") return "other-current";
     return row.account_subtype;
   };
   const currentLiabilityLabels = { payable: "Accounts payable", customer_funds: "Customer deposits and credits", tax_payable: "Sales tax payable", accrued_payroll: "Accrued payroll and benefits", "other-current": "Other current liabilities" };
-  const currentLiabilityGroups = Object.entries(currentLiabilityLabels).map(([subtype, label]) => group(subtype, label, liabilities.filter(row => liabilityGroup(row) === subtype), true, 3));
+  const currentLiabilityGroups = Object.entries(currentLiabilityLabels).flatMap(([subtype, label]) => {
+    const rows = liabilities.filter(row => liabilityGroup(row) === subtype);
+    if (subtype === "tax_payable" && rows.length === 0) return [];
+    const includesSalesTax = subtype === "other-current" && snapshots.some(({ accounts }) =>
+      accounts.some(row => salesTaxAccounts.has(row.account_number) && accountCents(row, true) !== 0));
+    const liability = group(subtype, label, rows, true, 3);
+    liability.lines = liability.lines.flatMap(line => {
+      if (salesTaxAccounts.has(line.id)) return [];
+      if (subtype === "accrued_payroll" && unusedPayrollAccounts.has(line.id) && Object.values(line.values).every(value => value === 0)) return [];
+      if (includesSalesTax && line.id === "t-other-current") return [{ ...line, label: line.label + " (includes sales tax payable)" }];
+      return [line];
+    });
+    return [liability];
+  });
   const longTermGroups = [group("long-term-debt", "Notes and loans payable", liabilities.filter(row => liabilityGroup(row) === "long-term"), true, 3)];
   const otherLiabilities = group("other-liabilities", "Other liabilities", liabilities.filter(row => liabilityGroup(row) !== "long-term" && !Object.hasOwn(currentLiabilityLabels, liabilityGroup(row) ?? "")), true, 2);
   const block = (id: string, label: string, totalLabel: string, groups: ReturnType<typeof group>[], depth = 1) => {

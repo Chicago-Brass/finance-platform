@@ -30,7 +30,6 @@ import "./period-management.css";
 type Period = PeriodOverview & {
   closed_at: string | null;
   closed_by: string | null;
-  auto_close_at?: string | null;
 };
 type Posting = {
   debitAccount: { number?: string; recordId?: string };
@@ -455,9 +454,7 @@ export function PeriodManagement() {
           <div className="period-detail-heading">
             <h2>{group.label}</h2>
             {overview && <p>
-              {monthly ? period?.auto_close_at
-                ? `Posting is open until ${stamp(period.auto_close_at)}.`
-                : period?.closed_at ? `Last closed ${stamp(period.closed_at)} by ${period.closed_by}` : "No close recorded."
+              {monthly ? period?.closed_at ? `Last closed ${stamp(period.closed_at)} by ${period.closed_by}` : "No close recorded."
                 : `${group.months.length} accounting months - open and close each month separately.`}
             </p>}
             {group.adjustments > 0 && (

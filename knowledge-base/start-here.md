@@ -62,11 +62,10 @@ flowchart TD
    checks the source, rule and posting identity in Supabase too. Exact retries reuse existing
    work. Each journal has an entry number and ID. Its lines hold the debit, credit, account,
    branch and references. A balanced journal can still have the wrong account or branch.
-5. **Check status.** A normally open month allows eligible entries through the first five
-   Chicago days after month end. The normal cutoff is midnight on the sixth. Explicit closure,
-   reopening and missing periods matter. Late postings and inventory count adjustments can
-   require approval. Pending entries can have IDs before they count in financial reports.
-   Check [period management](../docs/period-management.md) and the [automatic close migration](../supabase/migrations/20261214211639_auto_close_accounting_periods.sql).
+5. **Check status.** Period managers close or reopen months from the dashboard. An open month
+   accepts eligible entries until closed. Closed or missing months require review. Inventory count
+   adjustments require approval in every period. Pending entries can have IDs before they count in
+   financial reports. See [period management](../docs/period-management.md).
 6. **Follow the link back.** Supabase writes Ledger References on the owning record.
    On supported records a verified Ledger Amount Snapshot gives the comparison amount.
    If a writeback fails, inspect the saved journal and retry the link before attempting a new

@@ -2,18 +2,9 @@ import { branchLabel, branchParam } from "./branch";
 import { todayChicago } from "../dates";
 import type { Report, ReportCheck, ReportLine } from "./types";
 import { accountGroup, amountLine, formatDate, monthEnd, monthStart, one, periodHeading, section, subtractAmounts, sumAmounts } from "./report-utils";
-import type { Amounts, Period, Snapshot } from "./report-utils";
+import type { Period, Snapshot } from "./report-utils";
 
 export type IncomeStatementOptions = { branch?: string; year: number; from: number; to: number; toYear?: number; periodError?: string; grain: "month" | "quarter" | "year"; summary: boolean };
-
-// FIN States & Sales Tax Rates record IDs on the EXP-34 journal lines.
-export const SALES_TAX_STATES = [
-  { code: "212.100", name: "Illinois", stateRef: "recBmKx69AVyxG2zq" },
-  { code: "212.200", name: "Wisconsin", stateRef: "recXE4yWfx0BOo2r8" },
-  { code: "212.300", name: "Minnesota", stateRef: "recVTQDzEPNrhDfze" },
-] as const;
-
-export type SalesTaxPaid = { byState: Record<string, Amounts>; unassigned: number };
 
 /** One prior comparison shares the existing 100-period database read. */
 export function incomeStatementMonthCount(options: Pick<IncomeStatementOptions, "year" | "from" | "to" | "toYear">) {
@@ -63,7 +54,7 @@ export function incomeStatementPeriods(options: IncomeStatementOptions): Period[
   return result;
 }
 
-export function getIncomeStatement(options: IncomeStatementOptions, snapshots: Snapshot[], posted: number, salesTaxPaid?: SalesTaxPaid): Report {
+export function getIncomeStatement(options: IncomeStatementOptions, snapshots: Snapshot[], posted: number): Report {
   const accounts = snapshots[snapshots.length - 1].accounts;
   const includeTotal = snapshots.length > 1;
   const keys = snapshots.map(snapshot => snapshot.period.key).concat(includeTotal ? ["total"] : []);
@@ -73,10 +64,13 @@ export function getIncomeStatement(options: IncomeStatementOptions, snapshots: S
   const sales = group("revenue", "Revenue", revenue.filter(row => row.account_subtype !== "other_income"), true);
   const cogs = group("cogs", "Cost of goods sold", expense.filter(row => row.account_number !== "007.003" && ["cogs", "contra_cogs"].includes(row.account_subtype ?? "")), false);
   const operating = expense.filter(row => !["cogs", "contra_cogs", "income_tax", "other_expense"].includes(row.account_subtype ?? "") && row.account_number !== "007.003");
+  const salesTaxCodes = new Set(["007.008", "007.009", "007.010"]);
+  const salesTaxes = operating.filter(row => salesTaxCodes.has(row.account_number));
   const operatingGroups = [
     group("personnel", "Personnel", operating.filter(row => row.account_subtype === "payroll"), false, 1),
     group("occupancy", "Occupancy", operating.filter(row => row.account_subtype !== "payroll" && row.account_number.startsWith("006.")), false, 1),
-    group("finance", "Finance and administrative", operating.filter(row => row.account_subtype !== "payroll" && row.account_number.startsWith("007.")), false, 1),
+    group("finance", "Finance and administrative", operating.filter(row => row.account_subtype !== "payroll" && row.account_number.startsWith("007.") && !salesTaxCodes.has(row.account_number)), false, 1),
+    ...(salesTaxes.length ? [group("sales-tax-expense", "Sales tax expense", salesTaxes, false, 1)] : []),
     group("technology", "Technology", operating.filter(row => row.account_subtype !== "payroll" && row.account_number.startsWith("008.")), false, 1),
     group("other-operating", "General operating", operating.filter(row => row.account_subtype !== "payroll" && !["006.", "007.", "008."].some(prefix => row.account_number.startsWith(prefix))), false, 1),
   ];
@@ -91,16 +85,6 @@ export function getIncomeStatement(options: IncomeStatementOptions, snapshots: S
   const operatingIncome = subtractAmounts(keys, grossProfit, operatingExpenses);
   const pretax = sumAmounts(keys, operatingIncome, other.total);
   const netIncome = subtractAmounts(keys, pretax, taxes.total);
-  const salesTaxRows = salesTaxPaid && !options.summary ? SALES_TAX_STATES.map(({ code, name }) => {
-    const monthly = Object.entries(salesTaxPaid.byState[code] ?? {});
-    const values = Object.fromEntries(snapshots.map(({ period }) => [
-      period.key,
-      monthly.filter(([month]) => month >= period.from.slice(0, 7) && month <= period.to.slice(0, 7))
-        .reduce((total, [, amount]) => total + amount, 0),
-    ]));
-    if (includeTotal) values.total = Object.values(values).reduce((total, amount) => total + amount, 0);
-    return amountLine(`sales-tax-paid-${code}`, `${name} Sales Tax Expense`, values, "account", 1);
-  }) : [];
   const lines: ReportLine[] = [
     ...sales.lines, ...cogs.lines,
     amountLine("gross-profit", "Gross profit", grossProfit, "total", 0, true),
@@ -110,14 +94,9 @@ export function getIncomeStatement(options: IncomeStatementOptions, snapshots: S
     ...other.lines,
     amountLine("pretax", "Income (loss) before income taxes", pretax, "total", 0, true),
     ...taxes.lines,
-    ...(salesTaxRows.length ? [section("sales-tax-paid", "Sales tax paid by state"), ...salesTaxRows] : []),
     amountLine("net-income", "Net income (loss)", netIncome, "grandTotal", 0, true),
   ];
   const checks: ReportCheck[] = [{ label: "Posted entries", ok: true, detail: `${posted} in this range` }];
-  if (salesTaxPaid?.unassigned) {
-    const count = salesTaxPaid.unassigned;
-    checks.push({ label: "Sales tax paid", ok: false, detail: `State assignment needed for ${count} payment ${count === 1 ? "line" : "lines"}` });
-  }
   const totalKey = includeTotal ? "total" : keys[0];
   if (sales.total[totalKey]) checks.push({ label: "Gross margin", ok: true, detail: `${(grossProfit[totalKey] / sales.total[totalKey] * 100).toFixed(1)}% for the selected period` });
   return {

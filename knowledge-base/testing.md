@@ -8,6 +8,13 @@ snapshots lack invoice-line records; their incomplete cases are reported separat
 as live API or line-mapping proof. The synthetic fixtures cover current line grouping and signs.
 `sh supabase/tests/check-payment-posting.sh` uses a disposable local database only.
 
+## Inventory checks
+
+Run `node --test supabase/functions/ledger-inventory/*.test.mjs supabase/functions/_shared/ledger-links.test.mjs`
+for inventory planning, stock snapshots and source links. The disposable payment runner above
+also exercises count submissions in open and closed periods, same-ID retries, changed source
+protection, approval and rejection. Keep database-dependent tests in their disposable runner.
+
 ## Environment
 
 Use [Supabase develop](environments.md) for normal development and hosted test work.
@@ -120,6 +127,12 @@ Benchmark complete posting separately from no-op requests and report cold starts
    not production proof. Verify the production URL and relevant auth/error behavior.
 5. For Airtable/Edge publication, read back the saved/published code and configuration separately.
    A frontend deployment does not publish automation scripts or apply database migrations.
+6. For a paired release, compare the remote Git commit IDs and both Vercel deployments.
+   Verify the deployed source of every affected Edge bundle, including shared imports, against
+   that release on both projects. Compare JWT settings with [config.toml](../supabase/config.toml).
+   Check schema definitions and rule configuration independently of migration timestamps.
+   Compare cron commands and schedules with [environments](environments.md). Develop must
+   have zero active jobs. Keep journals, credentials and Auth users isolated.
 
 Production journal cleanup, financial repairs, schema/grant changes and live posting tests require
 explicit scope. No test or release command implies permission for adjacent financial mutations.

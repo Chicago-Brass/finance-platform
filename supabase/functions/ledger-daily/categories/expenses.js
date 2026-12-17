@@ -1,5 +1,6 @@
 // Current Expense chart. Each handler owns its filters; the shared writer records supplied account pairs.
-import { combinedInvoiceBranches, invoiceBranches, salesTaxBranch, SALES_TAX_ACCOUNT_BRANCHES } from "./invoice-branch.ts";
+import { combinedInvoiceBranches, invoiceBranches, salesTaxBranch } from "./invoice-branch.ts";
+import { salesTaxState } from "../../_shared/sales-tax-accounts.ts";
 import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields, paymentSentFields } from "../definitions.ts";
 import { DISPLAY_PRODUCT_COST_ACCOUNTS, DISPLAY_REPLENISHMENT_ACCOUNT, OFFSHORE_PAYROLL_ACCOUNTS, OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
@@ -144,9 +145,10 @@ export function createCategories(client, readProductHistory) {
 
     async function salesTaxAccount(invoice) {
         const account = singleAccount(await accountNumbers(ids(invoice, I.accounts)), "Sales-tax invoice account");
-        if (!SALES_TAX_ACCOUNT_BRANCHES.has(account))
-            throw new Error("Sales-tax invoice must link an Illinois, Wisconsin or Minnesota Sales Tax Payable account.");
-        return account;
+        const state = salesTaxState(account);
+        if (!state)
+            throw new Error("Sales-tax invoice must link an Illinois, Wisconsin or Minnesota sales tax account.");
+        return state;
     }
 
     async function vendorRebateCents(invoice) {
@@ -182,16 +184,16 @@ export function createCategories(client, readProductHistory) {
         const grossUnits = moneyUnits(invoice.value(I.amount), 4, "Invoice Amount")
             - moneyUnits(invoice.value(I.discountTotal) ?? 0, 4, "Discount Lines Total");
         const grossCents = moneyUnits(grossUnits / 10000, 2, "Gross Sales Tax Invoice Amount");
-        const account = await salesTaxAccount(invoice);
-        await addResult(results, data, "AP Sales Tax Invoice", account, "211.100", grossCents, [invoice],
-            { branch: [salesTaxBranch(invoice, account)] });
+        const state = await salesTaxAccount(invoice);
+        await addResult(results, data, "AP Sales Tax Invoice", state.expenseAccount, "211.100", grossCents, [invoice],
+            { branch: [salesTaxBranch(invoice, state.expenseAccount)] });
     }
 
     async function handleSalesTaxPayment(data, results) {
         if (!sent(data)) return;
         const invoices = data.invoices.filter(invoice => invoiceMatches(invoice, "AP - Expenses (Sales Tax)"));
-        const accounts = await Promise.all(invoices.map(salesTaxAccount));
-        const branches = [...new Set(invoices.map((invoice, i) => salesTaxBranch(invoice, accounts[i])))];
+        const states = await Promise.all(invoices.map(salesTaxAccount));
+        const branches = [...new Set(invoices.map((invoice, i) => salesTaxBranch(invoice, states[i].expenseAccount)))];
         await addPayment(results, data, "AP Sales Tax Payment", invoices, "211.100", undefined, { branch: branches });
     }
 
@@ -290,7 +292,7 @@ export function createCategories(client, readProductHistory) {
 
     async function handleThirteenthPayment(data, results) {
         if (!sent(data)) return;
-        await addLinePayments(results, data, "Payroll - offshore - Month-end accrual Bonus (Paid)", "AP - Staff", ["005.103"], "241.300");
+        await addLinePayments(results, data, "Payroll - offshore - Month-end accrual Bonus (Paid)", "AP - Staff", ["005.103"], "241.300", { verifyPayment: true });
     }
 
     async function handleDepreciation(data, results) {
@@ -421,11 +423,12 @@ export function createCategories(client, readProductHistory) {
         await addResult(results, data, name, debit, credit || await paymentAccount(data.payment),
             allocateInvoicePaymentCents(data.payment.value(P.amount), data.invoices, invoices, I.paymentProportion), invoices, options);
     }
-    async function addLinePayments(results, data, name, vendorType, accounts, debit, { withholdingAccount } = {}) {
+    async function addLinePayments(results, data, name, vendorType, accounts, debit, { withholdingAccount, verifyPayment = false } = {}) {
         // shortcut: these invoices receive one full payment; revisit selection if partial payments are introduced.
         const invoices = data.invoices.filter(invoice => invoiceMatches(invoice, vendorType) && invoice.text(I.status) === "Fully Paid");
         if (!invoices.length) return;
         let paymentTotal = 0, hasWithholding = false;
+        let linkedPayrollTotal = 0;
         for (const invoice of invoices) {
             const lines = await client.readRecords(T.lines, ids(invoice, I.lines), Object.values(L));
             const groups = new Map(), deductions = [];
@@ -434,7 +437,9 @@ export function createCategories(client, readProductHistory) {
                 const account = await lineAccount(line);
                 const rawAmount = line.value(L.amount);
                 const deduction = withholdingAccount === account && rawAmount < 0;
-                if (!(deduction || accounts.includes(account)) || rawAmount === null) continue;
+                if (rawAmount === null) continue;
+                if (verifyPayment) linkedPayrollTotal += moneyUnits(rawAmount, 2, "Line Amount");
+                if (!(deduction || accounts.includes(account))) continue;
                 const owners = ids(line, L.invoices);
                 if (owners.length !== 1 || owners[0] !== invoice.id) throw new Error(`Invoice Line ${line.id} must belong to one matching invoice.`);
                 const lineCents = moneyUnits(rawAmount, 2, "Line Amount");
@@ -465,6 +470,14 @@ export function createCategories(client, readProductHistory) {
                     await addResult(results, data, name, debit, credit, group.cents, [invoice], { entryKey: invoice.id + ":" + account, lines: group.lines });
                 }
             }
+        }
+        if (verifyPayment && paymentTotal) {
+            const sentAmount = data.payment.value(P.amount);
+            const payrollShare = invoices.length === data.invoices.length
+                ? moneyUnits(sentAmount, 2, "Payment Amount")
+                : allocateInvoicePaymentCents(sentAmount, data.invoices, invoices, I.paymentProportion);
+            if (linkedPayrollTotal !== payrollShare)
+                throw new Error("13th-month payroll lines do not match the sent payment amount allocated to payroll. Review the payout allocation.");
         }
         if (hasWithholding && paymentTotal !== moneyUnits(data.payment.value(P.amount), 2, "Payment Amount")) {
             throw new Error("Net payroll after insurance withholding does not match the sent payment amount.");

@@ -42,8 +42,8 @@ export const CHART = {
     "name": "AP Sales Tax Invoice",
     "status": "Fully",
     "trigger": "Created AP sales-tax invoice with one supported state sales-tax account",
-    "mapping": "Debit the linked state Sales Tax Payable account; credit Accounts Payable (211.100) for the gross invoice amount before discount (invoice amount minus the signed Discount Lines Total).",
-    "clarification": "Use the invoice branch first. For AP Sales Tax, fall back to the linked state payable account: 212.100 Chicago, 212.200 Milwaukee, or 212.300 Minneapolis. Other populated invoice branches map to Overhead. Leave the branch blank when neither source gives a value."
+    "mapping": "Debit the state expense account (007.008 Illinois, 007.009 Wisconsin, 007.010 Minnesota); credit Accounts Payable (211.100) for the gross invoice amount before discount (invoice amount minus the signed Discount Lines Total).",
+    "clarification": "Use the invoice branch first. For AP Sales Tax, fall back to the invoice state: Illinois to Chicago, Wisconsin to Milwaukee, Minnesota to Minneapolis. The linked state expense account or legacy state account identifies the state. Other populated invoice branches map to Overhead. Leave the branch blank when neither source gives a value."
   },
   "EXP-34": {
     "sheet": "Category - Expenses",
@@ -52,7 +52,7 @@ export const CHART = {
     "status": "Fully",
     "trigger": "Sent Regular Payment linked to an eligible AP sales-tax invoice",
     "mapping": "Debit Accounts Payable (211.100); credit the payment account for the eligible invoice share.",
-    "clarification": "Use the invoice branch first. For AP Sales Tax, fall back to the linked state payable account: 212.100 Chicago, 212.200 Milwaukee, or 212.300 Minneapolis. Other populated invoice branches map to Overhead. Leave the branch blank when neither source gives a value."
+    "clarification": "Use the invoice branch first. For AP Sales Tax, fall back to the invoice state: Illinois to Chicago, Wisconsin to Milwaukee, Minnesota to Minneapolis. The linked state expense account or legacy state account identifies the state. Other populated invoice branches map to Overhead. Leave the branch blank when neither source gives a value."
   },
   "EXP-35": {
     "sheet": "Category - Expenses",
@@ -264,11 +264,11 @@ export const CHART = {
   "EXP-23": {
     "sheet": "Category - Expenses",
     "row": 28,
-    "name": "Payroll - offshore - Month-end accrual Bonus (Paid)",
+    "name": "13th-month bonus payment",
     "status": "Fully",
     "trigger": "[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
-    "mapping": "[Field Mapping]\nAmount = Sum of matching Invoice Lines.Line Amount per invoice and account\nDate = Payments.Payment Date\nBranch = Invoices.Branch first; if blank, use Invoices.Branch Employee. Keep Chicago, Milwaukee, and Minneapolis. Map other populated branches to Overhead. Leave the branch blank if both sources are empty.\nDebit = 241.300\nCredit = Payments.Account to Pay/Receive\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Payments.Payment\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Payments.Reference Number\n\n[Account Mapping]\n241.300: Accrued Bonus & Commission -> Supabase 241.300\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.101: AMEX Credit Card -> Supabase 231.101\n231.102: Chase Credit Card -> Supabase 231.102",
-    "clarification": ""
+    "mapping": "[Field Mapping]\nAmount = Sum of matching Invoice Lines.Line Amount per invoice and account\nDate = Payments.Payment Date\nBranch = Invoices.Branch first; if blank, use Invoices.Branch Employee. Keep Chicago, Milwaukee, and Minneapolis. Map other populated branches to Overhead. Leave the branch blank if both sources are empty.\nDebit = 241.300: Accrued Bonus & Commission\nCredit = Payments.Account to Pay/Receive\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Payments.Payment\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Payments.Reference Number\n\n[Account Mapping]\n241.300: Accrued Bonus & Commission -> Supabase 241.300\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n231.101: AMEX Credit Card -> Supabase 231.101\n231.102: Chase Credit Card -> Supabase 231.102",
+    "clarification": "The accountant accrues the expense through MAN-01 by debiting 005.103 and crediting 241.300. This payout settles the accrual. Automatic accrual EXP-22 remains deferred."
   },
   "EXP-24": {
     "sheet": "Category - Expenses",
@@ -458,7 +458,7 @@ export const CHART = {
     "name": "Early-payment discount taken when paying a vendor",
     "status": "Fully",
     "trigger": "[Record]\nInvoice Lines\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
-    "mapping": "[Field Mapping]\nAmount = -Invoice Lines.Line Amount\nDate = Linked Payments.Payment Date\nBranch = Use the invoice branch first. For AP Sales Tax, fall back to the linked state payable account: 212.100 Chicago, 212.200 Milwaukee, or 212.300 Minneapolis. Other populated invoice branches map to Overhead. Leave the branch blank when neither source gives a value. For AP Product, allocate the Applied discount debit across billed Accounts Payable branches. Include freight only when the vendor terms permit it or the bill contains only freight. The discount credit posts to Overhead.\nDebit = 211.100\nCredit = 004.011\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoice Lines.Invoice Line ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n004.011: Purchased Discounts & Rebate -> Supabase 004.011",
+    "mapping": "[Field Mapping]\nAmount = -Invoice Lines.Line Amount\nDate = Linked Payments.Payment Date\nBranch = Use the invoice branch first. For AP Sales Tax, fall back to the invoice state: Illinois to Chicago, Wisconsin to Milwaukee, Minnesota to Minneapolis. The linked state expense account or legacy state account identifies the state. Other populated invoice branches map to Overhead. Leave the branch blank when neither source gives a value. For AP Product, allocate the Applied discount debit across billed Accounts Payable branches. Include freight only when the vendor terms permit it or the bill contains only freight. The discount credit posts to Overhead.\nDebit = 211.100\nCredit = 004.011\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoice Lines.Invoice Line ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n004.011: Purchased Discounts & Rebate -> Supabase 004.011",
     "clarification": "AP - Product and AP - Expenses (Sales Tax) invoices qualify for a separate early-payment discount journal."
   },
   "PAY-11": {

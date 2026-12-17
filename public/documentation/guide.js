@@ -88,10 +88,10 @@ const starts = [
   [
     "calendar-days",
     "Month close",
-    "Hourly check",
-    "Check Chicago date",
-    "Update period status",
-    "The hourly job opens the new month and records closure after the grace period. This changes which dates require approval.",
+    "Dashboard",
+    "Select accounting month",
+    "Close period",
+    "A period manager closes the month. Subsequent entries for that month go to For Review.",
   ],
 ];
 $("#startsUI").innerHTML = '<div id="choices"></div><div id="route" aria-live="polite"></div>';
@@ -113,7 +113,7 @@ select(
 );
 const scan = [
   ["Utility bill", "EXP-01", "Operating bill", "Utilities", "Payables", 100],
-  ["Sales tax bill", "EXP-33", "State sales tax", "Tax payable", "Payables", 60],
+  ["Sales tax bill", "EXP-33", "State sales tax", "Sales tax expense", "Payables", 60],
   ["Deposit invoice", "INV-12", "Customer deposit", "Receivables", "Deposits held", 200],
 ];
 let turn = 0;
@@ -404,43 +404,27 @@ $("#flip").onclick = () => {
   reversed = !reversed;
   flip();
 };
-let day = 5,
+let closed = false,
   count = false;
 function decision() {
-  const needs = count || day > 5;
+  const needs = count || closed;
   $("#verdict").innerHTML =
     icon(needs ? "clipboard-list" : "circle-check") +
     "<div><b>" +
     (needs ? "For Review" : "Eligible to post") +
     "</b><p>" +
     (count
-      ? "Count differences need approval on every date."
-      : day === 0
-        ? "November is still open."
-        : day <= 5
-          ? "Day " + day + " of five. The entry can keep its November date."
-          : "The grace period has ended. A reviewer must decide.") +
+      ? "Count differences always need approval."
+      : closed
+        ? "A manager closed November. A reviewer must decide."
+        : "November is open. The entry can keep its November date.") +
     "</p></div>";
   $("#verdict").className = needs ? "review" : "allowed";
 }
-select(
-  "#days",
-  ["Nov 30", "Dec 1", "Dec 2", "Dec 3", "Dec 4", "Dec 5", "Dec 6", "Dec 7"].map(
-    (v, i) =>
-      "<small>" +
-      v.split(" ")[0] +
-      "</small><b>" +
-      v.split(" ")[1] +
-      "</b><span>" +
-      (i === 0 ? "Open" : i < 6 ? "Grace" : "Closed") +
-      "</span>",
-  ),
-  (i) => {
-    day = i;
-    decision();
-  },
-  5,
-);
+select("#periodState", ["November is open", "November was closed"], (i) => {
+  closed = i === 1;
+  decision();
+});
 select("#periodChoice", ["Ordinary bill", "Inventory count difference"], (i) => {
   count = !!i;
   decision();

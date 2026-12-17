@@ -456,12 +456,12 @@
         <section id="periods" data-nav="Periods & approval" data-group="Finance controls">
           <h2>When does a month close?</h2>
           <p class="lead">
-            November ends on the 30th. Ordinary November entries still have five calendar days to arrive. At
-            midnight in Chicago on December 6, the normal window closes.
+            A month stays open until a period manager closes it from the dashboard. The calendar date
+            does not determine whether an entry requires review.
           </p>
           <figure class="calendar">
-            <h3>A November 30 bill arrives on...</h3>
-            <div id="days"></div>
+            <h3>A November bill arrives. What is the period status?</h3>
+            <div id="periodState"></div>
             <div id="periodChoice"></div>
             <div id="verdict" aria-live="polite"></div>
           </figure>
@@ -475,10 +475,10 @@
               </p>
             </div>
             <div>
-              <h3>Automatic close</h3>
+              <h3>Manual close</h3>
               <p>
-                An hourly job opens the new month and records the prior close in History. A manager can
-                close early or explicitly reopen. Reopening alone never approves the waiting entries.
+                A manager closes or reopens a month in Periods. History records the action.
+                Reopening alone never approves waiting entries.
               </p>
             </div>
           </div>

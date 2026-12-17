@@ -6,7 +6,9 @@ Airtable supplies category/account calculations. The shared Edge writer validate
 
 ## Behavior
 
-- Open periods accept new, valid requests. Missing periods require explicit opening/review.
+- Open periods accept new, valid requests. Missing periods require explicit opening or review.
+- A period manager closes a month from the Periods dashboard. The close takes effect immediately.
+- Stock count shortages and overages require review even during an open month.
 - Closed or missing periods save valid journals and lines as pending and write their IDs to Airtable. General Ledger and Periods show pending journals. Financial statements, trial balance, their drilldowns and exports count posted journals only.
 - Pending and rejected requests stay blocked on webhook/worker retries, including after reopening.
 - A changed packet supersedes the earlier request for the same rule scope and retains its old journal as rejected. Independent rules on the same source keep separate review decisions.
@@ -93,10 +95,9 @@ to stored lines. Missing periods were not opened to force samples; a category wi
 missing-period candidates remains a coverage gap. No real accounting period state was
 changed for the test. Historical checks are separate from this current deployment evidence.
 
-### Automatic month close
+### Manual month close
 
-Production keeps an ordinary accounting month open through the fifth calendar day of the
-following month in America/Chicago. At midnight on day six, ordinary postings dated in that
-month require For Review approval. The hourly production close job records the closure and
-snapshot in History, and opens each new accounting month. Pending requests remain available.
-A manager's explicit reopening after the deadline is honored until the month is closed again.
+An open month accepts eligible postings until a period manager closes it in Periods. The scheduled
+job can open the current Chicago month. It leaves existing period statuses in place. Previously
+closed months stay closed until a manager reopens them. Inventory count shortages and overages
+always enter Pending review, even when their accounting month is open.

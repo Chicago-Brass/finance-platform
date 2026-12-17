@@ -399,7 +399,8 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
         const actual = await readLines(tx, existing.id!);
         const adjustments = current.filter(entry => adjustsJournal(entry, existing));
         const adjusted = adjustments.length > 0;
-        const prior = adjusted ? netLines([...actual, ...(await Promise.all(adjustments.map(entry => readLines(tx, entry.id!)))).flat()]) : actual;
+        const comparisonLines = adjusted ? [...actual, ...(await Promise.all(adjustments.map(entry => readLines(tx, entry.id!)))).flat()] : actual;
+        const prior = adjusted ? netLines(normalizeReclassifiedBill(comparisonLines, adjustments)) : actual;
         if (inventoryAccrual) {
           // Later invoices can prove a more detailed merchandise split. Preserve the original
           // journal when the booked date and account totals of the vendor bill still agree.
@@ -476,6 +477,14 @@ function adjustsJournal(adjustment: JournalHeader, original: JournalHeader): boo
     (adjustment.source_entry_key.startsWith(`${AMOUNT_ADJUSTMENT_PREFIX}${original.id}:`) ||
       (!original.source_entry_key && adjustment.source_table === INVOICE_TABLE &&
         adjustment.source_entry_key.startsWith(LEGACY_AMOUNT_ADJUSTMENT_PREFIX)));
+}
+
+function normalizeReclassifiedBill(lines: JournalLine[], adjustments: JournalHeader[]): JournalLine[] {
+  // Reclassification offsets describe the transfer, while other offsets describe the bill.
+  // The account, amount and source allocations still have to match after netting the transfer.
+  return adjustments.some(entry => entry.rule_code === "EXP-33" && entry.source_entry_key.includes(":expense-reclass:"))
+    ? lines.map(line => ({ ...line, offset_account_code: null }))
+    : lines;
 }
 
 function signedLineCents(line: JournalLine): bigint {
@@ -714,7 +723,8 @@ export async function adjustSourceAmount(
             originalDate !== event.entryDate || base.transaction_type !== category.transactionType)
           throw new PostingError("The journal mapping or date changed. Review the record before adjusting it.");
       }
-      const original = postedRules ? postedLines.get(base.id!)! : await readLines(tx, base.id!);
+      const adjustments = headers.filter(header => adjustsJournal(header, base));
+      const original = normalizeReclassifiedBill(postedRules ? postedLines.get(base.id!)! : await readLines(tx, base.id!), adjustments);
       const oldLines = prior ? expandPostings(source, prior.category.postings, catalog, auditLink) : original;
       let posted = netLines(original);
       let baselineVerified = !!postedRules || differenceLines(oldLines, posted).length === 0;
@@ -725,10 +735,10 @@ export async function adjustSourceAmount(
           throw new PostingError("Posted accounts, branch, or source allocations changed.");
       }
       // A retry may see the committed adjustment before Airtable has saved its snapshot.
-      for (const adjustment of headers.filter(header => adjustsJournal(header, base))) {
+      for (const adjustment of adjustments) {
         if (adjustment.posting_cycle !== base.posting_cycle)
           throw new PostingError("The posting cycle changed during amount adjustment.");
-        const delta = postedRules ? postedLines.get(adjustment.id!)! : await readLines(tx, adjustment.id!);
+        const delta = normalizeReclassifiedBill(postedRules ? postedLines.get(adjustment.id!)! : await readLines(tx, adjustment.id!), adjustments);
         if (postedRules) priorLines.push(...delta);
         posted = netLines([...posted, ...delta]);
         baselineVerified ||= differenceLines(oldLines, posted).length === 0;

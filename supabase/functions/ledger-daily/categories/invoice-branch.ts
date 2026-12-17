@@ -1,3 +1,4 @@
+import { salesTaxState } from "../../_shared/sales-tax-accounts.ts";
 import type { AirtableRecord } from "../airtable.ts";
 import { INVOICE_BRANCH_FIELDS, invoiceWorkerFields } from "../definitions.ts";
 
@@ -9,15 +10,9 @@ export function operatingBranch(name: string): string {
     return OPERATING_BRANCHES.has(name) ? name : "Overhead";
 }
 
-export const SALES_TAX_ACCOUNT_BRANCHES = new Map([
-    ["212.100", "Chicago"],
-    ["212.200", "Milwaukee"],
-    ["212.300", "Minneapolis"],
-]);
-
 export function salesTaxBranch(invoice: AirtableRecord, account?: string): string | undefined {
     const direct = invoice.text(INVOICE_BRANCH_FIELDS.branch).trim();
-    return direct ? operatingBranch(direct) : SALES_TAX_ACCOUNT_BRANCHES.get(account ?? "");
+    return direct ? operatingBranch(direct) : salesTaxState(account)?.branch;
 }
 
 export function invoiceBranches(invoice: AirtableRecord): string[] {

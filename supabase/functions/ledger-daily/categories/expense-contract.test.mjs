@@ -195,15 +195,15 @@ test('sales tax payment posts only the matching allocation when Sent',async()=>{
  f.payment.fields[P.sent]=false;
  assert.deepEqual(postings(await f.evaluate('EXP-34',PAYMENT)),[]);
 });
-test('sales tax invoices debit the single linked state payable account',async()=>{
- for(const account of ['212.100','212.200','212.300']){
+test('sales tax invoices expense the bill and keep the linked state for routing',async()=>{
+ for(const [account,expense] of [['212.100','007.008'],['212.200','007.009'],['212.300','007.010'],['007.009','007.009']]){
   const f=fixture({vendor:'AP - Expenses (Sales Tax)',account});
   f.invoice.fields[I.amount]=60;
-  assert.deepEqual(postings(await f.evaluate('EXP-33',INVOICE)).map(pair),[[account,'211.100',60]]);
+  assert.deepEqual(postings(await f.evaluate('EXP-33',INVOICE)).map(pair),[[expense,'211.100',60]]);
   assert.deepEqual(postings(await f.evaluate('EXP-01',INVOICE)),[]);
   f.invoice.fields[I.branch]=null;
   f.invoice.fields[I.transactionBranch]=['Overhead'];
-  const expected={'212.100':'Chicago','212.200':'Milwaukee','212.300':'Minneapolis'}[account];
+  const expected={'212.100':'Chicago','212.200':'Milwaukee','212.300':'Minneapolis','007.009':'Milwaukee'}[account];
   for(const [code,source] of [['EXP-33',INVOICE],['EXP-34',PAYMENT]]){
    assert.deepEqual(postings(await f.evaluate(code,source))[0].branch,[expected],code);
   }
@@ -393,7 +393,7 @@ test('all AP Staff rules prefer the invoice branch and fall back to the normaliz
   ['EXP-09','EXP-21','005.201'],
   [null,'EXP-23','005.103'],
  ]){
-  const f=fixture({vendor:'AP - Staff'});
+  const f=fixture({vendor:'AP - Staff',amount:25});
   const line=f.line('staff-payroll-line',account,25);
   f.invoice.fields[I.transactionBranch]=['Chicago'];
   for(const [invoiceBranch,employeeBranch,expected] of [
@@ -515,7 +515,7 @@ const linePaymentCases=[
  ['EXP-26',['923100','923300'],'AP - Expenses (Non-Sales Tax)','211.100'],
 ];
 for(const[rule,codes,vendor,debit]of linePaymentCases)test('Fully Paid Expense payment groups only matching lines per invoice/account: '+rule,async()=>{
- const f=fixture({vendor,amount:0});
+ const f=fixture({vendor,amount:rule === 'EXP-23' ? 520.02 : 0});
  f.line('first',codes[0],10.005);f.line('second',codes[0],10.005);
  for(const code of codes.slice(1))f.line('line-'+code,code,-3.25);
  f.line('unrelated','241.600',500);
@@ -528,6 +528,20 @@ for(const[rule,codes,vendor,debit]of linePaymentCases)test('Fully Paid Expense p
  assert.equal(result.data.entryDate,'2026-06-03');
  f.invoice.fields[I.status]={name:'Partially Paid'};assert.equal(postings(await f.evaluate(rule,PAYMENT)).length,0);
  f.invoice.fields[I.status]={name:'Fully Paid'};f.payment.fields[P.sent]=false;assert.equal(postings(await f.evaluate(rule,PAYMENT)).length,0);
+});
+
+test('13th-month settlement clears the accrual and checks bonus-only cash against invoice lines', async () => {
+ const f=fixture({vendor:'AP - Staff',amount:200});
+ f.line('bonus','005.103',200);
+ assert.deepEqual(postings(await f.evaluate('EXP-23',PAYMENT)).map(pair), [['241.300','112.100',200]]);
+ f.payment.fields[P.amount]=199;
+ await assert.rejects(f.evaluate('EXP-23',PAYMENT),/do not match the sent payment amount/);
+ f.line('salary','005.101',300);
+ f.payment.fields[P.amount]=500;
+ assert.deepEqual(postings(await f.evaluate('EXP-23',PAYMENT)).map(pair), [['241.300','112.100',200]]);
+ assert.deepEqual(postings(await f.evaluate('EXP-20',PAYMENT)).map(pair), [['211.100','112.100',300]]);
+ f.payment.fields[P.amount]=501;
+ await assert.rejects(f.evaluate('EXP-23',PAYMENT),/do not match the sent payment amount/);
 });
 
 test('Expense settlement clears the actual AP cents from individually posted fractional lines',async()=>{
@@ -630,7 +644,7 @@ test('a sales-tax bill records gross tax, net cash, and one separate discount',a
   const invoice=postings(await f.evaluate('EXP-33',INVOICE))[0];
   const payment=postings(await f.evaluate('EXP-34',PAYMENT))[0];
   const adjustment=(await createCategoryEvaluator(f.client)(CATEGORIES.find(c=>c.code==='PAY-10'),line)).categories[0].postings[0];
-  assert.deepEqual(pair(invoice),['212.200','211.100',gross]);
+  assert.deepEqual(pair(invoice),['007.009','211.100',gross]);
   assert.deepEqual(pair(payment),['211.100','112.100',Math.round(net*100)/100]);
   assert.deepEqual(pair(adjustment),['211.100','004.011',discount]);
   for(const posting of [invoice,payment,adjustment])assert.deepEqual(posting.branch,['Milwaukee']);

@@ -176,8 +176,10 @@ export function ReportView({ report, analytics, drill, display }: {
                   const drilled = line.commitment ? memoOpen : !!target && drillTarget?.code === target.code;
                   const summaryGroup = line.kind === "account" && line.id.startsWith("t-");
                   return <tr key={line.id} className={`row-${line.kind}${summaryGroup ? " row-summary-group" : ""}${line.spaceBefore ? " row-gap" : ""}${target ? " statement-account-row" : ""}${drilled ? " is-drilled" : ""}`} data-account={line.accountCode} onClick={target ? event => {
-                    if (event.defaultPrevented || (event.target as Element).closest("button, a") || window.getSelection()?.toString()) return;
-                    event.currentTarget.querySelector("button")?.focus();
+                    if (event.defaultPrevented || (event.target as Element).closest("button, a")) return;
+                    const selection = window.getSelection();
+                    if (selection?.toString() && selection.containsNode(event.currentTarget, true)) return;
+                    event.currentTarget.querySelector("button")?.focus({ preventScroll: true });
                     setDrillTarget(target);
                   } : undefined}>
                     <th scope="row" className="label-cell statement-row-label" style={{ "--row-depth": searching ? 0 : line.depth } as CSSProperties}>
