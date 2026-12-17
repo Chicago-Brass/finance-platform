@@ -339,7 +339,8 @@ test('Account sidebar preserves whole-period context, fixed columns and full fil
     const exported = truncated ? [credit, outside] : [credit];
     Object.assign(list, { records: [credit], total: exported.length, summary: { debit: 0, credit: truncated ? 831 : 100 }, exportAll: async () => exported });
     const selected = render(), selectedMarkup = renderToStaticMarkup(selected);
-    assert.match(selectedMarkup, /Adjustment to 008679<\/strong> · Example source/);
+    assert.match(selectedMarkup, /title="Adjustment to 008679"[^>]*>008680<\/a>/);
+    assert.match(selectedMarkup, /<span class="drill-copy">Example source record with an unusually long display name<\/span>/);
     assert.doesNotMatch(selectedMarkup, /Matching record summary|Matching credits/);
     assert.match(selectedMarkup, /\$1\.00/);
     if (mode === 'balance') assert.match(selectedMarkup, /Current balance/);

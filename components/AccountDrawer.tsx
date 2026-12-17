@@ -187,11 +187,8 @@ const AccountActivityRow = memo(function AccountActivityRow({ line, selected }: 
   const clients = line.clientNames?.join(", ");
   const vendors = line.vendorNames?.join(", ");
   return <tr className={selected ? "is-target" : undefined}>
-    <td><ReportLink className="drill-entry-link" href={journalLedgerHref(line.entry, line.date)} aria-label={`Open journal entry ${formatJournalNumber(line.entry, line.isReversal)}`}>{formatJournalNumber(line.entry, line.isReversal)}</ReportLink></td>
-    <td><span className="drill-copy">
-      {line.entryRelation && <strong>{line.entryRelation}</strong>}
-      {line.entryRelation && line.sourceRecordName && " · "}{line.sourceRecordName}
-    </span></td>
+    <td><ReportLink className="drill-entry-link" href={journalLedgerHref(line.entry, line.date)} aria-label={`Open journal entry ${formatJournalNumber(line.entry, line.isReversal)}`} title={line.entryRelation ?? undefined}>{formatJournalNumber(line.entry, line.isReversal)}</ReportLink></td>
+    <td><span className="drill-copy">{line.sourceRecordName || line.entryRelation}</span></td>
     <td className="num">{line.debit ? money(line.debit) : <span className="drill-muted">-</span>}</td>
     <td className="num">{line.credit ? money(line.credit) : <span className="drill-muted">-</span>}</td>
     <td>{clients && <span className="drill-copy">{clients}</span>}</td>
