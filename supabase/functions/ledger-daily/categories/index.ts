@@ -11,6 +11,7 @@ import type { LedgerPaymentEvent } from "../../ledger-payment/ledger.ts";
 import type { readCustomerBalance } from "../../_shared/customer-credit.ts";
 import type { readLoanOpening } from "../../_shared/loan-record.ts";
 import type { ReadProductHistory, UsesInventoryPayment } from "./product-history.ts";
+import type { ReadCardStatementHistory } from "./card-statement-history.ts";
 import { prefetchProductContext } from "./product-branches.ts";
 import { expectedPaymentRecordType } from "../rules/common.ts";
 import { accountingDate } from "../../_shared/accounting-date.ts";
@@ -18,8 +19,8 @@ export { accountingDate } from "../../_shared/accounting-date.ts";
 
 const PAYMENT_VENDOR_TYPE = "fldJlmVZzUf5tuz0m";
 
-export function createCategoryEvaluator(client: AirtableClient, customerBalance?: ReturnType<typeof readCustomerBalance>, loanOpening?: ReturnType<typeof readLoanOpening>, readProductHistory?: ReadProductHistory, inventoryOwner?: UsesInventoryPayment) {
-  const modules = { payments: paymentCategories(client, customerBalance, loanOpening, readProductHistory), "invoice-entry": invoiceCategories(client, customerBalance),
+export function createCategoryEvaluator(client: AirtableClient, customerBalance?: ReturnType<typeof readCustomerBalance>, loanOpening?: ReturnType<typeof readLoanOpening>, readProductHistory?: ReadProductHistory, inventoryOwner?: UsesInventoryPayment, readCardStatementHistory?: ReadCardStatementHistory) {
+  const modules = { payments: paymentCategories(client, customerBalance, loanOpening, readProductHistory, readCardStatementHistory), "invoice-entry": invoiceCategories(client, customerBalance),
     expenses: currentExpenseCategories(client, readProductHistory), manual: manualCategories(client) };
   return async (category: CategoryDefinition, source: AirtableRecord, repost = false): Promise<LedgerPaymentEvent | null> => {
     if (category.module !== "manual" && await hasManualInvoice(client, category, source)) return null;

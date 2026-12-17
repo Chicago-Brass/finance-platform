@@ -6,7 +6,7 @@ import { inSyncDateRange } from "../scope.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
 import { productBillForSettlement, productDiscounts, productPayment } from "./product-branches.ts";
 
-export function createCategories(client, customerBalance, loanOpening, readProductHistory) {
+export function createCategories(client, customerBalance, loanOpening, readProductHistory, readCardStatementHistory) {
     const { TABLES: T, INVOICE_FIELDS: I, PAYMENT_FIELDS: P, LINE_FIELDS: L, ACCOUNT_FIELDS: A, PROJECT_FIELDS: J } = fields;
 
     async function verifiedCredit(credit, method) {
@@ -82,7 +82,7 @@ export function createCategories(client, customerBalance, loanOpening, readProdu
     async function handleCardStatementPayment(data,results) {
         if (!sent(data,"CC Batch Payment")) return;
         const miniIds=[...new Set(ids(data.payment,P.miniPayments))];
-        const minis=await client.readRecords(T.payments,miniIds,[P.invoices,P.accounts]);
+        const minis=await client.readRecords(T.payments,miniIds,[P.invoices,P.accounts,P.amount]);
         if (!minis.length || minis.length!==miniIds.length) throw new Error("Card statement must have all linked mini-payments available.");
         await client.readRecords(T.accounts,[...new Set(minis.flatMap(mini=>ids(mini,P.accounts)))],[A.number]);
         const cards=[...new Set(await Promise.all(minis.map(mini=>selectedAccount(mini,P.accounts,"Statement mini-payment"))))];
@@ -91,8 +91,41 @@ export function createCategories(client, customerBalance, loanOpening, readProdu
         const bank=await selectedAccount(data.payment,P.accounts,"Payment");
         if (CARD_LIABILITY_ACCOUNTS.includes(bank) || bank==="231.100") throw new Error("Card statement must use a separate bank account.");
         const invoices=await client.readRecords(T.invoices,[...new Set(minis.flatMap(mini=>ids(mini,P.invoices)))],Object.values(I));
-        addResult(results,"Pay the Credit-card Statement",cards[0],bank,
-            money(data.payment.value(P.amount),"Payment Amount"),context(data,invoices));
+        const total = money(data.payment.value(P.amount), "Payment Amount");
+        const amounts = minis.map(mini => money(mini.value(P.amount), "Statement mini-payment amount"));
+        if (amounts.reduce((sum, cents) => sum + cents, 0) !== total)
+            throw new Error("Linked mini-payment amounts do not add up to the card statement payment.");
+        if (!total) return;
+
+        const history = await readCardStatementHistory?.(miniIds, cards[0]) ?? [];
+        const byPayment = new Map();
+        for (const row of history) {
+            if (!byPayment.has(row.paymentId)) byPayment.set(row.paymentId, []);
+            byPayment.get(row.paymentId).push(row);
+        }
+        const byBranch = new Map();
+        for (const [index, mini] of minis.entries()) {
+            const miniInvoiceIds = ids(mini, P.invoices);
+            const miniInvoices = invoices.filter(invoice => miniInvoiceIds.includes(invoice.id));
+            const branches = miniInvoices.length === miniInvoiceIds.length ? combinedInvoiceBranches(miniInvoices) : [];
+            const saved = byPayment.get(mini.id);
+            const cents = amounts[index];
+            const shares = saved?.reduce((sum, row) => sum + row.cents, 0) === cents
+                ? saved
+                : [{ branch: !saved && branches.length === 1 ? branches[0] : null, cents }];
+            for (const share of shares) {
+                const branch = share.branch ?? "";
+                byBranch.set(branch, (byBranch.get(branch) ?? 0) + share.cents);
+            }
+        }
+
+        const category = "Pay the Credit-card Statement";
+        const refs = context(data, invoices);
+        const splits = [];
+        for (const [branch, cents] of [...byBranch].sort(([a], [b]) => a.localeCompare(b))) {
+            addResult(splits, category, cards[0], bank, cents, {...refs, branch: branch ? [branch] : []});
+        }
+        if (splits.length) results.push({category, postings: splits.flatMap(split => split.postings)});
     }
     async function handleEarlyPaymentDiscount(data,results) {
         if (data.record.text(L.type)!=="Discount" || data.record.text(L.discountStatus)==="Expired") return;

@@ -65,13 +65,62 @@ test('insurance payout posts once through its payment and excludes both generic 
 test('statement payment debits the single linked card and credits the funding bank',async()=>{
  const f=fixture();f.payment.fields[P.recordType]={name:'CC Batch Payment'};f.payment.fields[P.invoices]=[];
  await assert.rejects(()=>f.evaluate('PAY-09'),/linked mini-payments/);
- const mini=f.put(T.payments,'mini',{[P.invoices]:links('invoice'),[P.accounts]:links(f.account('231.102'))});
+ const mini=f.put(T.payments,'mini',{[P.invoices]:links('invoice'),[P.accounts]:links(f.account('231.102')),[P.amount]:-12.30});
  f.payment.fields[P.miniPayments]=links('mini');
  const p=pair(await f.evaluate('PAY-09'),'231.102','0747','-12.30');
  assert.deepEqual(p.branch,['Chicago']);assert.deepEqual(p.vendorRecordIds,['vendor']);
  f.put(T.payments,'amex-mini',{[P.accounts]:links(f.account('231.101'))});
  f.payment.fields[P.miniPayments]=links(mini.id,'amex-mini');
  await assert.rejects(()=>f.evaluate('PAY-09'),/one Amex or Chase/);
+});
+test('statement preserves one journal, posted splits, and unsupported shares', async () => {
+ const f = fixture();
+ f.payment.fields[P.recordType] = {name:'CC Batch Payment'};
+ f.payment.fields[P.amount] = 30236.79;
+ const card = f.account('231.101');
+ for (const [id, amount, invoiceIds] of [
+   ['posted', 22688.96, ['invoice']],
+   ['fallback', 7547.83, ['invoice']],
+ ]) f.put(T.payments, id, {[P.invoices]:links(...invoiceIds),[P.accounts]:links(card),[P.amount]:amount});
+ f.invoice.fields[I.branch] = {name:'Overhead'};
+ f.payment.fields[P.miniPayments] = links('posted','fallback');
+ const rows = [
+   {paymentId:'posted',branch:'Chicago',cents:1454212},
+   {paymentId:'posted',branch:'Milwaukee',cents:760022},
+   {paymentId:'posted',branch:'Minneapolis',cents:54662},
+ ];
+ const evaluate = createCategoryEvaluator(f.client, f.customerBalance, undefined, undefined, undefined, async (ids, account) => {
+   assert.deepEqual(ids, ['posted','fallback']);
+   assert.equal(account, '231.101');
+   return rows;
+ });
+ const rule = PAYMENT_CATEGORIES.find(c => c.code === 'PAY-09');
+ const packet = await evaluate(rule, f.payment);
+ assert.equal(packet.categories.length, 1);
+ assert.equal(packet.source.recordId, 'payment');
+ assert.deepEqual(packet.categories[0].postings.map(p => [p.branch[0],p.amount]), [
+   ['Chicago','14542.12'],['Milwaukee','7600.22'],['Minneapolis','546.62'],['Overhead','7547.83'],
+ ]);
+ for (const posting of packet.categories[0].postings) {
+   assert.equal(posting.debitAccount.number, '231.101');
+   assert.equal(posting.creditAccount.number, '0747');
+ }
+ rows[0].cents--;
+ const uncertain = (await evaluate(rule, f.payment)).categories[0].postings;
+ assert.deepEqual(uncertain.map(p => [p.branch,p.amount]), [[[],'22688.96'],[['Overhead'],'7547.83']]);
+ f.payment.fields[P.amount] = 30236.80;
+ await assert.rejects(() => evaluate(rule, f.payment), /do not add up/);
+});
+test('a net-zero card statement does not create a journal', async () => {
+ const f = fixture();
+ const account = f.account('231.101');
+ f.payment.fields[P.recordType] = {name:'CC Batch Payment'};
+ f.payment.fields[P.amount] = 0;
+ f.payment.fields[P.miniPayments] = links('charge','refund');
+ for (const [id, amount] of [['charge', 25], ['refund', -25]]) {
+   f.put(T.payments, id, {[P.invoices]:links('invoice'),[P.accounts]:links(account),[P.amount]:amount});
+ }
+ assert.equal(await f.evaluate('PAY-09'), null);
 });
 test('return uses the payment bank and date, and resolves the linked invoice branch',async()=>{
  const f=fixture();f.payment.fields[P.recordType]={name:'Return Payment'};

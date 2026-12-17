@@ -3,6 +3,7 @@ import { readLoanOpening } from "../_shared/loan-record.ts";
 // Scheduler-neutral webhook. Airtable or Make owns when to invoke it.
 import { createCategoryEvaluator } from "./categories/index.ts";
 import { inventoryPaymentOwner, readProductHistory } from "./categories/product-history.ts";
+import { readCardStatementHistory } from "./categories/card-statement-history.ts";
 import { addJournalDisplay } from "./categories/journal-display.ts";
 import postgres from "npm:postgres@3.4.9";
 import { handleDailyRequest } from "./handler.ts";
@@ -48,7 +49,7 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, async re
     };
     const enabled = await enabledRuleCodes(sql!);
     const evaluate = createCategoryEvaluator(client, readCustomerBalance(sql!), readLoanOpening(sql!), readProductHistory(sql!),
-      enabled.has("STK-07") ? inventoryPaymentOwner(sql!) : undefined);
+      enabled.has("STK-07") ? inventoryPaymentOwner(sql!) : undefined, readCardStatementHistory(sql!));
     const inventory = !ignorePostingMarkers && enabled.has("STK-04A") && enabled.has("STK-04B")
       ? postInventoryBill(region.projectUrl, environment.webhookSecret, deadline) : undefined;
     const result = await runLedgerSync(runKey, state, {
@@ -72,7 +73,7 @@ Deno.serve(request => inDatabaseRegion(request, "ledger-daily", region, async re
     const db = database();
     const enabled = await enabledRuleCodes(db);
     return testLedgerSync(client, options, createCategoryEvaluator(client, readCustomerBalance(db), readLoanOpening(db), readProductHistory(db),
-      enabled.has("STK-07") ? inventoryPaymentOwner(db) : undefined),
+      enabled.has("STK-07") ? inventoryPaymentOwner(db) : undefined, readCardStatementHistory(db)),
       new DatabaseLedgerStore(db, environment.airtableToken, fetch, client.deadline, false));
   }, codes => resolveDisplayRules(database(),codes), source => enqueueSourceReposts(database(), source));
   if (authorized) {
