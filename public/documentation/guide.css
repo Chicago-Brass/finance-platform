@@ -1626,3 +1626,45 @@ dialog::backdrop {
     width: 100%;
   }
 }
+
+/* Ledger field reference */
+.field-guide {
+  width: 100%;
+  border-spacing: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  text-align: left;
+  background: white;
+}
+.field-guide th, .field-guide td {
+  padding: 15px 20px;
+  vertical-align: top;
+  font-size: 1rem;
+}
+.field-guide thead th {
+  background: var(--ink);
+  color: white;
+  font-size: .9rem;
+}
+.field-guide th:first-child {width: 35%}
+.field-guide tbody th {font-weight: 650}
+.field-guide tbody tr + tr > *, .field-guide tbody + tbody tr:first-child > * {
+  border-top: 1px solid var(--edge);
+}
+.field-guide tbody + tbody {background: #f1f8f6}
+.field-guide th span {display:flex; gap: 12px; align-items:flex-start}
+.field-guide svg.lucide {margin-top: .19em; color: var(--sea)}
+.field-guide td, .field-notes {color: #3f586a}
+.field-notes {margin: 12px 0 0 25px; padding-left: 18px; display:grid; gap: 10px}
+.field-notes li::marker {color: var(--sea)}
+@media (max-width: 740px) {
+  .field-guide, .field-guide tbody, .field-guide tr, .field-guide th, .field-guide td {
+    display:block;
+    width:100%;
+  }
+  .field-guide thead {position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden}
+  .field-guide th:first-child {width:100%; padding:15px 14px 0}
+  .field-guide td {padding: 5px 14px 15px 45px; border:0!important}
+  .field-notes {margin-left: 0}
+}

@@ -388,6 +388,69 @@
             </p>
           </details>
         </section>
+        <section id="airtable-fields" data-nav="Airtable fields">
+          <h2>Which Airtable field does what?</h2>
+          <p class="lead">
+            Invoices and payments share these six fields. You control the first three.
+            The ledger and Airtable keep the last three up to date.
+          </p>
+          <table class="field-guide" aria-label="Ledger fields on invoices and payments">
+            <thead>
+              <tr><th scope="col">Airtable field</th><th scope="col">What it does</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><span><i data-lucide="send"></i>Manual Post</span></th>
+                <td>Check this box to run the usual posting rules for this record now. The ledger skips entries it already has.</td>
+              </tr>
+              <tr>
+                <th scope="row"><span><i data-lucide="undo-2"></i>Reverse Ledger</span></th>
+                <td>Check this box to reverse all eligible journals created by this record. Reversing a bill leaves its separate payment alone.</td>
+              </tr>
+              <tr>
+                <th scope="row"><span><i data-lucide="calendar-days"></i>Reverse Date</span></th>
+                <td>Sets the accounting date for the reversal. Leave it blank to use today’s date in Chicago.</td>
+              </tr>
+            </tbody>
+            <tbody>
+              <tr>
+                <th scope="row"><span><i data-lucide="link-2"></i>Ledger References</span></th>
+                <td>Links the record to its journals, including adjustments and reversals. It also tells the next scan which rules already posted.</td>
+              </tr>
+              <tr>
+                <th scope="row"><span><i data-lucide="camera"></i>Ledger Amount Snapshot</span></th>
+                <td>Stores the last amount the ledger verified for this record. A blank means there’s no amount to compare yet.</td>
+              </tr>
+              <tr>
+                <th scope="row"><span><i data-lucide="calculator"></i>Needs Ledger Amount Adjustment</span></th>
+                <td>This formula flags a difference between the current amount and the snapshot, including a change to zero. The next amount check decides what to post.</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="annotation">
+            <i data-lucide="lightbulb"></i>
+            <p><b>Example</b> · If the utility bill changes from $100 to $125, the snapshot stays at $100
+              until the ledger confirms the $25 increase. Then the snapshot becomes $125 and the flag clears.</p>
+          </div>
+          <details>
+            <summary>Which fields vary by table?</summary>
+            <ul class="field-notes">
+              <li><b>Request Repost</b> appears on invoices and loans. Where reposting is enabled, it requests a fresh posting after the original entries have been reversed. Clearing Reverse Ledger won’t do this.</li>
+              <li><b>Cancel Entry</b> is the reversal control on Direct Journal Entries. <b>Posted Entry</b> indicates that the journal has been recorded. The amount checks are on the individual Journal Lines.</li>
+              <li><b>Shipping Records</b> have Manual Post, Ledger References and the reversal fields. They use a separate shipment check instead of the two amount fields.</li>
+              <li><b>Inventory</b> · Purchase order lines in OPS and item assignments in Schedule have Ledger References, Reverse Ledger and Reverse Date. Only eligible inventory entries can be reversed.</li>
+            </ul>
+          </details>
+          <details>
+            <summary>What are the older journal fields?</summary>
+            <p>Some tables still show three older fields. Use <b>Ledger References</b> for current links.</p>
+            <ul class="field-notes">
+              <li><b>Ledger Postings</b> listed the posting rule, time and linked journal.</li>
+              <li><b>Ledger Journal IDs</b> identified the original journals.</li>
+              <li><b>Reversal Journal IDs</b> identified the entries that offset them.</li>
+            </ul>
+          </details>
+        </section>
         <section id="periods" data-nav="Periods & approval" data-group="Finance controls">
           <h2>When does a month close?</h2>
           <p class="lead">
