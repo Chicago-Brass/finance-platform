@@ -74,7 +74,7 @@ for source in TABLES:
                 records[row["id"]].update(row["fields"])
     data[source] = records
 
-accounts = {r["id"]: str(r["fields"].get("Account Number")) for r in load("coa")}
+accounts = {r["id"]: r["fields"] for r in load("coa")}
 new_mta_keys = {}
 for record_id, fields in data["new-mta"].items():
     source_id = first(fields, "Record ID - MTA on Schedule Base")
@@ -83,7 +83,7 @@ for record_id, fields in data["new-mta"].items():
 mta_exact_ids = set(new_mta_keys.values()) & data["old-mta"].keys()
 
 def matches_account(fields, key, *codes):
-    return any(accounts.get(record_id) in codes for record_id in values(fields, key))
+    return any(accounts.get(record_id, {}).get("Account Number") in codes for record_id in values(fields, key))
 
 def old_ap_key(record_id, fields):
     return first(fields, "link to new Invoices migrated") or (
@@ -123,6 +123,16 @@ def legacy_payroll_key(record_id, fields):
 def new_line_key(record_id, fields):
     return (first(fields, "Linked Invoice") or record_id, tuple(sorted(values(fields, "Chart of Accounts"))))
 
+def record_label(record_id, fields, title, source):
+    label = str(first(fields, title) or record_id).strip()
+    if source == "old-payroll":
+        label = re.sub(r" *- *\d{4}-\d{2}-\d{2}T[\d:.]+Z$", "", label).strip(" -")
+    if source == "new-lines":
+        account = accounts.get(first(fields, "Chart of Accounts"), {}).get("Account Name")
+        if account:
+            label += f" · {account.strip()}"
+    return label
+
 def input_rows(source, date_field, amount_field, condition, key=None):
     table, kind, title = TABLES[source]
     result = []
@@ -131,9 +141,10 @@ def input_rows(source, date_field, amount_field, condition, key=None):
         if not amount or not condition(fields):
             continue
         result.append({
-            "id": record_id, "label": str(first(fields, title) or record_id).strip(),
-            "date": chart_date(fields, date_field), "applied_date": chart_date(fields, "Applied Date"), "kind": kind, "table": table,
+            "id": record_id, "label": record_label(record_id, fields, title, source),
+            "date": chart_date(fields, date_field), "kind": kind, "table": table,
             "amount": amount, "key": key(record_id, fields) if key else record_id,
+            "account": accounts.get(first(fields, "Chart of Accounts"), {}).get("Account Number"),
             "return": fields.get("MTA Return or Not?") in ("Return", "Return Item", "Return MTA") or
                 is_any(fields, "Transaction Type", "Return Transaction") or (
                     source == "old-mta" and number(fields, "Extended Cost") < 0
@@ -208,7 +219,7 @@ add("payroll", "Payroll and Other Expenses",
 add("workers-comp", "Workers Compensation",
     records("old-payroll", invoice_date, "Amount", lambda f: matches_account(f, account_old, "525300"), legacy_payroll_key),
     records("new-lines", invoice_date, "Line Amount ", lambda f: has(f, invoice_date) and matches_account(f, account_old, "525300"), new_line_key),
-    "OLD uses Invoice Date. The linked NEW view is already scoped to the current invoicing year. Its YTD card also requires an Applied Date in that year.")
+    "Both charts use Invoice Date. The NEW view is filtered to the current year, including on its All Time card.")
 add("occupancy", "Occupancy Expenses",
     records("old-ap", invoice_date, "Total Invoiced Amount", lambda f: old_vendor_expense(f) and is_any(f, "Category (from Chart of Accounts)", "Occupancy (006)"), old_ap_key),
     records("new-ap", invoice_date, "Invoice Amount", lambda f: new_vendor_expense(f) and is_any(f, "Category (from Linked Chart of Accounts)", "Occupancy (006)"), identity),
@@ -254,8 +265,13 @@ REASONS = {
     "date-or-value": ("Amount or date changed on linked records", "The matched records contributed different totals within the selected period."),
     "old-only": ("Included only in OLD", "The legacy view includes these amounts. No qualifying NEW counterpart was matched in this period."),
     "new-only": ("Included only in NEW", "The new view includes these amounts. No qualifying OLD counterpart was matched in this period."),
+    "legacy-negative-coordination": ("Legacy negative coordination fee", "OLD records the negative fee. The NEW chart includes only positive coordination fees."),
+    "freight-zero-in-new": ("Linked NEW invoices show zero freight", "The legacy invoice has a freight charge. Its linked FIN invoice has zero in the Freight field used by the NEW chart."),
+    "freight-po-filter": ("Purchase order status excluded from NEW", "A linked FIN invoice has freight, but its purchase order is neither Confirmed nor Fully Received."),
+    "legacy-insurance-lines": ("Legacy insurance lines missing from NEW payroll", "The legacy payroll lines carry health or related insurance costs. No equal, qualifying NEW payroll line was matched."),
+    "legacy-tech-allowance": ("Tech allowance recorded in OLD", "The legacy chart includes these allowance lines. A qualifying NEW line was not matched."),
+    "outside-new-year": ("Prior-year lines outside the NEW view", "The NEW view is filtered to the current invoice year. These legacy lines are included in the OLD All Time card."),
     "discount-sign": ("Opposite signs on matched discounts", "OLD adds the discount on the invoice. NEW subtracts the linked discount lines. The difference includes any change in the discount amount."),
-    "missing-application-date": ("Invoice lines missing an Applied Date", "The OLD card counts the invoice date. The NEW YTD card only counts a line with an Applied Date in the year."),
     "source-total": ("Records behind this chart", "These source records make up the single chart’s record total."),
 }
 
@@ -292,12 +308,26 @@ def breakdown(section_id, all_old, all_new, old, new, paired):
             reason = "source-total"
         elif old_members and new_members:
             reason = "discount-sign" if section_id == "discounts" and old_sum > 0 > new_sum else "date-or-value"
-        elif old_members and section_id == "cogs" and all(row["return"] for row in old_members):
+        elif old_members and section_id == "cogs" and all(row["return"] and row["amount"] < 0 for row in old_members):
             reason = "legacy-returns"
-        elif old_members and section_id == "workers-comp" and key in all_new_keys and key not in new_groups and any(
-            row["key"] == key and not row["applied_date"] for row in all_new
+        elif old_members and section_id == "coordination" and all(row["amount"] < 0 for row in old_members):
+            reason = "legacy-negative-coordination"
+        elif old_members and section_id == "freight-in" and key in data["new-ap"]:
+            counterpart = data["new-ap"][key]
+            if number(counterpart, "Freight") == 0:
+                reason = "freight-zero-in-new"
+            elif not is_any(counterpart, "PO Status", "Confirmed", "Fully Received"):
+                reason = "freight-po-filter"
+            else:
+                reason = "date-scope" if key in all_new_keys else "old-only"
+        elif old_members and section_id == "payroll" and all(row["account"] == "005.004" for row in old_members):
+            reason = "legacy-insurance-lines"
+        elif old_members and section_id == "payroll" and all(row["account"] == "005.102" for row in old_members):
+            reason = "legacy-tech-allowance"
+        elif old_members and section_id == "workers-comp" and all(
+            row["date"] and not row["date"].startswith(year) for row in old_members
         ):
-            reason = "missing-application-date"
+            reason = "outside-new-year"
         elif (old_members and key in all_new_keys) or (new_members and key in all_old_keys):
             reason = "date-scope"
         else:
@@ -315,10 +345,7 @@ for period, card_index in (("all", 0), ("ytd", 1)):
     summary = []
     for section_id, title, all_old, all_new, cards, note, limited_year in sections:
         old = scoped(all_old or [], period, limited_year)
-        new_basis = all_new or []
-        if section_id == "workers-comp" and period == "ytd":
-            new_basis = [{**row, "date": row["applied_date"]} for row in new_basis]
-        new = scoped(new_basis, period, limited_year or section_id == "workers-comp")
+        new = scoped(all_new or [], period, limited_year or section_id == "workers-comp")
         captured_old, captured_new = cards[card_index] if cards is not None else (None, None)
         paired = captured_old is not None and captured_new is not None
         reasons, old_total, new_total = breakdown(section_id, all_old or [], all_new or [], old, new, paired)
