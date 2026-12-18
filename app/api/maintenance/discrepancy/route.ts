@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   const ledgerPagesPerObject = 5;
   const ledgerDetail = report === "ledger" && isDetail;
   const file = ledgerDetail ? Math.ceil(Number(page) / ledgerPagesPerObject) : page;
-  const path = isDetail ? `${version}/${period}/${section}/${reason}/${file}.json` : report === "ledger" ? "ledger-summary.json" : "summary.json";
+  const path = isDetail ? `${version}/${period}/${section}/${reason}/${file}.json` : report === "ledger" ? "new-ledger-summary.json" : "summary.json";
   try {
     const { data, error } = await ledgerRead(client => client.storage.from("converted-discrepancy").download(path));
     if (error || !data) {

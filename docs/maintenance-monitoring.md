@@ -32,7 +32,7 @@ Release order: apply the monitoring migration, deploy the daily worker, then rel
 
 ## Discrepancy Report
 
-Maintenance compares the OLD and NEW cards in Airtable’s Converted (FOR AUDIT)
+The standalone `/discrepancy-reports` page opens from Maintenance and compares the OLD and NEW cards in Airtable’s Converted (FOR AUDIT)
 income statement. The date in the app identifies the snapshot. All Time follows
 the scope of the source cards, including cards whose view is already limited
 to the current year. The source record list for each reason adds to its signed
@@ -52,7 +52,7 @@ migration. Supply the audit’s FIN invoice IDs, invoice line IDs, manual discou
 amount and NEW chart magnitude. The report classifies the item only when the line
 IDs and amount still agree with the snapshot.
 
-The Ledger Discrepancy Report compares the OLD chart totals with posted
+The Ledger Discrepancy Report compares the NEW chart totals with posted
 Income Statement activity. Converted sales uses the same active sales
 milestones as the Income Statement. Journal amounts use the mapped accounts
 and reporting dates. The section note describes mixed-account mappings and

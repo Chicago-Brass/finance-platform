@@ -41,7 +41,7 @@ function setup(pathname = "/income-statement?year=2026", canViewMaintenance = tr
     },
     "next/server": {
       NextResponse: {
-        next: ({ request }) => ({ type: "next", request, cookies: new Map() }),
+        next: ({ request }) => ({ type: "next", request, cookies: Object.assign(new Map(), { getAll() { return []; } }) }),
         redirect: (url) => ({ type: "redirect", url }),
         json: (body, { status }) => ({ type: "json", body, status }),
       },
@@ -179,4 +179,20 @@ test("session refresh cookies still reach the forwarded request and response", a
   assert.equal(result.cookies.get("session"), "refreshed");
   assert.equal(result.request.headers.get("x-finance-request"), "/income-statement?year=2026");
   assert.equal(result.request.headers.get("cookie"), "existing=retained; session=refreshed");
+});
+
+
+test("legacy Maintenance links retain deep links and the standalone report requires Maintenance access", async () => {
+  for (const [path, destination, allowed] of [
+    ["/progress?tab=discrepancy&period=all#discrepancy-sales", "/discrepancy-reports?period=all#discrepancy-sales", true],
+    ["/progress?tab=ledger-discrepancy&section=cogs", "/discrepancy-reports?tab=ledger&section=cogs", true],
+    ["/discrepancy-reports?tab=ledger", "/not-authorized", false],
+  ]) {
+    const run = setup(path, allowed);
+    run.user.resolve({ data: { user: { id: "user" } } });
+    run.role.resolve({ data: "admin" });
+    const result = await run.result;
+    assert.equal(result.type, "redirect");
+    assert.equal(result.url.pathname + result.url.search + result.url.hash, destination);
+  }
 });

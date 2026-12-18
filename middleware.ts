@@ -28,7 +28,7 @@ export async function middleware(request: NextRequest) {
   const isPublic = path === "/auth/signout" || PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
   const maintenanceApi = path === "/api/progress" || path === "/api/maintenance" || path.startsWith("/api/maintenance/")
     || (path === "/api/reports/sidebar" && ["rule", "attempts"].includes(request.nextUrl.searchParams.get("kind") ?? ""));
-  const needsMaintenance = path === "/progress" || path === "/documentation" || path === "/documentation/index.html" || maintenanceApi;
+  const needsMaintenance = path === "/progress" || path === "/discrepancy-reports" || path === "/documentation" || path === "/documentation/index.html" || maintenanceApi;
   const isReportApi = maintenanceApi || path.startsWith("/api/reports/") || path.startsWith("/api/periods") || path === "/api/ledger-update";
 
   // Protected routes require both live session validation and the current allowlist role.
@@ -57,6 +57,17 @@ export async function middleware(request: NextRequest) {
     denied.pathname = "/not-authorized";
     denied.search = "";
     return NextResponse.redirect(denied);
+  }
+
+  const tab = path === "/progress" ? request.nextUrl.searchParams.get("tab") : null;
+  if (tab === "discrepancy" || tab === "ledger-discrepancy") {
+    const destination = request.nextUrl.clone();
+    destination.pathname = "/discrepancy-reports";
+    if (tab === "ledger-discrepancy") destination.searchParams.set("tab", "ledger");
+    else destination.searchParams.delete("tab");
+    const redirect = NextResponse.redirect(destination);
+    response.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
+    return redirect;
   }
 
   return response;

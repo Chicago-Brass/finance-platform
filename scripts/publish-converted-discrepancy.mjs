@@ -18,7 +18,7 @@ const bucket = "converted-discrepancy";
 const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 const safeSlug = /^[a-z0-9-]{1,64}$/;
 const airtableId = /^(?:rec|tbl)[A-Za-z0-9]{14}$/;
-const manifest = report === "ledger" ? "ledger-summary.json" : "summary.json";
+const manifest = report === "ledger" ? "new-ledger-summary.json" : "summary.json";
 const summary = JSON.parse(await readFile(join(directory, manifest), "utf8"));
 if (!safeSlug.test(summary.version)) throw new Error("Invalid snapshot version.");
 

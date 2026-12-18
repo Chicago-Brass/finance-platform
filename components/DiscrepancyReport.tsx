@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
 import { AIRTABLE_CONVERTED, DISCREPANCY_PAGE_SIZE } from "@/lib/maintenance/discrepancy";
@@ -9,10 +9,8 @@ import type { DiscrepancyPeriod, DiscrepancyReason, DiscrepancyRecord, Discrepan
 import { Button } from "./Button";
 import { DetailDrawer, DrawerHeader } from "./DetailDrawer";
 import { SegmentedControl } from "./FilterControls";
-import { MaintenanceTabs } from "./MaintenanceTabs";
 import { useReportQuery } from "./ReportData";
 import { ReportIcon } from "./ReportIcons";
-import { ReportPageHeader } from "./ReportPageHeader";
 import { SidebarTable } from "./SidebarTable";
 import { journalLedgerHref, safeAuditLink } from "./ledger-table-utils";
 import { useDrawerUrl } from "./useDrawerUrl";
@@ -24,13 +22,13 @@ const number = (count: number) => count.toLocaleString("en-US");
 const periods = [{ value: "ytd", label: "Year to date" }, { value: "all", label: "All time" }] as const;
 const airtableRecord = (table: string, id: string) => `https://airtable.com/app0Q1UMEdUeWl538/${table}/${id}`;
 
-export function DiscrepancyReport({ ledger = false }: { ledger?: boolean }) {
+export function DiscrepancyReport() {
   const { params, update } = useDrawerUrl();
-  const router = useRouter();
+  const ledger = params.get("tab") === "ledger";
   const parents = useRef(new Map<string, string>());
   const period: DiscrepancyPeriod = params.get("period") === "all" ? "all" : "ytd";
   const title = ledger ? "Ledger Discrepancy Report" : "Airtable Discrepancy Report";
-  const leftLabel = ledger ? "Airtable OLD" : "Old";
+  const leftLabel = ledger ? "Airtable NEW" : "Old";
   const rightLabel = ledger ? "Ledger" : "New";
   const snapshot = useReportQuery<DiscrepancySnapshot>(ledger ? `${api}?report=ledger` : api);
   const sections = snapshot.data?.periods[period];
@@ -43,8 +41,8 @@ export function DiscrepancyReport({ ledger = false }: { ledger?: boolean }) {
     if (!legacy || url.searchParams.has("section")) return;
     url.hash = "";
     url.searchParams.set("section", legacy[1]);
-    router.replace(url.pathname + url.search, { scroll: false });
-  }, [router]);
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }, []);
 
   function open(sectionId: string, reasonId: string | null) {
     const parent = window.location.href;
@@ -69,14 +67,17 @@ export function DiscrepancyReport({ ledger = false }: { ledger?: boolean }) {
     if (parent) parents.current.set(window.location.href, parent);
   };
 
+  const periodQuery = period === "all" ? "?period=all" : "";
   return <section className="discrepancy-workspace">
-    <ReportPageHeader title="Maintenance" />
-    <MaintenanceTabs active={ledger ? "ledger-discrepancy" : "discrepancy"} />
+    <nav className="discrepancy-tabs maintenance-tabs" aria-label="Discrepancy reports">
+      <Link href={`/discrepancy-reports${periodQuery}`} aria-current={ledger ? undefined : "page"}>Airtable Discrepancy Report</Link>
+      <Link href={`/discrepancy-reports?tab=ledger${period === "all" ? "&period=all" : ""}`} aria-current={ledger ? "page" : undefined}>Ledger Discrepancy Report</Link>
+    </nav>
     <div className="discrepancy-scroll">
       <div className="discrepancy-intro">
         <div>
-          <h2>{title}</h2>
-          <p>{ledger ? "Compare the OLD Converted charts with the mapped Finance Income Statement accounts." : "Compare the OLD and NEW charts on Airtable’s Converted income statement."}</p>
+          <h1>{title}</h1>
+          <p>{ledger ? "Compare the NEW Airtable Converted charts with the mapped Finance Income Statement accounts." : "Compare the OLD and NEW charts on Airtable’s Converted income statement."}</p>
         </div>
         <a href={ledger ? "/income-statement" : AIRTABLE_CONVERTED} target="_blank" rel="noreferrer">
           {ledger ? "Open Income Statement" : "Open Airtable report"} <ReportIcon name="externalLink" />

@@ -9,7 +9,7 @@ const root=path.resolve(__dirname,'..');
 function appHarness(){
   let pathname='/income-statement',search=new URLSearchParams('year=2026&from=1&to=3');
   const calls=[],pending={data:undefined,pending:true,error:false,retry(){}};
-  const Income=()=>null,Balance=()=>null,Trial=()=>null,Ledger=()=>null,Rules=()=>null,Progress=()=>null,Periods=()=>null,Reconciliation=()=>null,Discrepancy=()=>null;
+  const Income=()=>null,Balance=()=>null,Trial=()=>null,Ledger=()=>null,Rules=()=>null,Progress=()=>null,Periods=()=>null,Reconciliation=()=>null;
   const mocks={
     react:{...React,useEffect(){},useRef:current=>({current})},
     'next/navigation':{useSearchParams:()=>search},
@@ -20,7 +20,6 @@ function appHarness(){
     './MaintenanceMonitoring':{MaintenanceMonitoring:Progress},
     './PeriodManagement':{PeriodManagement:Periods},
     './ReconciliationWorkspace':{ReconciliationWorkspace:Reconciliation},
-    './DiscrepancyReport':{DiscrepancyReport:Discrepancy},
     './ExpenseIssues':{ExpenseIssues:()=>null},
   };
   const cache=new Map();
@@ -35,7 +34,7 @@ function appHarness(){
   const App=load(path.join(__dirname,'ReportApplication.tsx')).ReportApplication;
   const useDrawerUrl=load(path.join(__dirname,'useDrawerUrl.ts')).useDrawerUrl;
   const NavLinks=load(path.join(__dirname,'NavLinks.tsx')).NavLinks;
-  return {calls,NavLinks,useDrawerUrl,Income,Balance,Trial,Ledger,Rules,Progress,Periods,Reconciliation,Discrepancy,render(route,params=''){
+  return {calls,NavLinks,useDrawerUrl,Income,Balance,Trial,Ledger,Rules,Progress,Periods,Reconciliation,render(route,params=''){
     pathname=route;search=new URLSearchParams(params);
     const shell=App({children:'account page'});
     return typeof shell==='string'?{shell}: {shell,workspace:shell.type(shell.props)};
@@ -68,7 +67,6 @@ test('Each destination gets its own immediate shell without waiting for financia
 test('Maintenance and Periods render their destination workspace before server navigation finishes',()=>{
   const ui=appHarness();
   assert.equal(ui.render('/progress').shell.type,ui.Progress);
-  assert.equal(ui.render('/progress','tab=discrepancy&period=all').shell.type,ui.Discrepancy);
   assert.equal(ui.render('/periods').shell.type,ui.Periods);
   assert.equal(ui.render('/reconciliation').shell.type,ui.Reconciliation);
   assert.equal(ui.calls.length,0,'self-fetching workspaces own their requests');

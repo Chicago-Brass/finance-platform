@@ -255,6 +255,23 @@ add("trashed-product", "Trashed Product Expense",
     records("old-mta", "Item Conversion Date", "Extended Cost Absolute for Return", lambda f: has(f, "Item Conversion Date") and f.get("To do When Received Back") == "For Disposal" and "ALL.STRIKE.PLATE" not in str(f.get("Name", ""))),
     records("po-lines", "Stock Disposed Date", "Original Cost Extended", lambda f: has(f, "Dispose Stock")),
     "The second OLD card is filtered to the current year despite its All Time label. OLD uses item conversion dates. NEW uses disposal dates on PO lines.")
+# Match historical disposals only when the item number and cost identify one line on each side.
+disposals = next(section for section in sections if section[0] == "trashed-product")
+disposals_by_item = defaultdict(list)
+for row in disposals[3]:
+    item = str(first(data["po-lines"][row["id"]], "Item No.") or "").strip().casefold()
+    if item:
+        disposals_by_item[item, rounded(row["amount"] * 100)].append(row)
+legacy_disposal_matches = defaultdict(list)
+for row in disposals[2]:
+    item = row["label"].rsplit(" - ", 1)[-1].strip().casefold()
+    key = item, rounded(row["amount"] * 100)
+    if len(disposals_by_item.get(key, [])) == 1:
+        legacy_disposal_matches[key].append(row)
+for key, rows in legacy_disposal_matches.items():
+    if len(rows) == 1:
+        rows[0]["key"] = disposals_by_item[key][0]["id"]
+
 add("display-library", "Display Library Replenishment",
     records("old-ap", invoice_date, "Invoice Total (Official)", lambda f: matches_account(f, account_old, "006.005") and is_any(f, "PO Type Indicator (from POs)", "This is a Display PO.") and is_any(f, "Invoice Status", "Paid", "Pay"), old_ap_key),
     records("new-ap", invoice_date, "Invoice Amount", lambda f: f.get("Invoice Type") == "AP" and has(f, "Related Purchase Order") and is_any(f, "PO Type", "Display PO")
@@ -274,17 +291,17 @@ add("interest-dividends", "Interest and Dividends",
     "OLD requires a legacy non-product invoice with a payment check date. NEW finds AR invoices assigned to Interest and Dividends.")
 add("inventory-adjustments", "Inventory Adjustments (work in progress)", None,
     records("po-lines", "Inventory Adjusted", "Original Cost Extended", lambda f: has(f, "Inventory Adjusted") and f.get("Line Source") == "Inventory Adjustment"),
-    "Airtable has one chart for inventory adjustments. Year to date is calculated from the adjustment date.")
+    "Airtable has one chart for inventory adjustments. Year to date is calculated from the adjustment date because the Airtable card shows only the full total.")
 add("sales-tax-discrepancy", "Sales Tax Discrepancy", None, [],
     "Airtable has one sales tax discrepancy chart with no qualifying amounts.")
 add("depreciation", "Depreciation by Time Span", None, records("depreciation", "Date", "Amount Depreciated", always),
-    "Airtable shows a depreciation schedule by asset and year. All time includes scheduled future amounts.")
+    "All time is the full depreciation schedule, including future amounts. Year to date includes only scheduled amounts for this year.")
 add("error-account", "Error Account", None, None,
     "The Airtable section has a heading and no amount or records table.")
 
 REASONS = {
     "rounding": ("Rounding on matched amounts", "The source amounts match at reporting precision. Airtable’s fractional-cent calculation changes the displayed amounts by a few cents."),
-    "legacy-quote": ("Converted items still marked Quote in OLD", "These items have a conversion date in NEW. Their OLD records still say Quote, which the OLD chart excludes."),
+    "legacy-quote": ("Quote items counted by NEW", "The items are marked Quote in both tables. The OLD chart requires Order or Delivered. The NEW chart counts qualifying converted items regardless of Quote status."),
     "undated-return-sales": ("Return amounts with no OLD conversion date", "The OLD All Time card includes these negative item amounts. The NEW chart requires a conversion date."),
     "cogs-order-status": ("A cost item has no NEW order status", "The OLD item qualifies as an order. The corresponding NEW item has a blank order status, so the NEW chart excludes its cost."),
     "legacy-returns": ("Return credits included in OLD", "These negative item costs come out of the comparison when NEW excludes them."),
@@ -295,12 +312,16 @@ REASONS = {
     "legacy-negative-coordination": ("Legacy negative coordination fee", "OLD records the negative fee. The NEW chart includes only positive coordination fees."),
     "freight-zero-in-new": ("Linked NEW invoices show zero freight", "The legacy invoice has a freight charge. Its linked FIN invoice has zero in the Freight field used by the NEW chart."),
     "freight-po-filter": ("Purchase order status excluded from NEW", "A linked FIN invoice has freight, but its purchase order is neither Confirmed nor Fully Received."),
-    "legacy-insurance-lines": ("Legacy insurance lines missing from NEW payroll", "The legacy payroll lines carry health or related insurance costs. No equal, qualifying NEW payroll line was matched."),
+    "legacy-insurance-lines": ("Insurance on FIN bills without payroll lines", "FIN records these costs on AP invoices. The NEW payroll chart sums invoice lines, and these bills have no matching invoice lines."),
     "legacy-tech-allowance": ("Tech allowance recorded in OLD", "The legacy chart includes these allowance lines. A qualifying NEW line was not matched."),
     "missing-invoice-date": ("Legacy lines with no Invoice Date", "The OLD All Time card includes these lines. A current-year Invoice Date filter excludes them."),
     "outside-new-year": ("Prior-year lines outside the NEW view", "The NEW view is filtered to the current invoice year. These legacy lines are included in the OLD All Time card."),
     "manual-discount-omitted": ("Manual credits and rebates omitted by OLD",
         "The migration audit verified these manual credits or rebates against the original AP records. FIN includes them in its linked discount lines. The contribution shown uses the original chart signs."),
+    "fin-only-discount-payment": ("Discount paid only in FIN", "The OLD invoice exists. Payment was recorded in FIN, so the linked discount entered the NEW chart."),
+    "discount-line-no-account": ("FIN discount line has no account", "The NEW chart requires the Purchase Discounts & Rebates account. The linked discount line has a blank account."),
+    "discount-line-missing": ("No FIN discount line was found", "The OLD invoice shows a discount, but the FIN extract has no linked discount line."),
+    "display-old-filter": ("OLD display filter returned no qualifying bills", "NEW uses the display PO and its status. The OLD combination of account, PO indicator and invoice status returned zero."),
     "discount-sign": ("Opposite signs on matched discounts", "OLD adds the discount on the invoice. NEW subtracts the linked discount lines. The difference includes any change in the discount amount."),
     "source-total": ("Records behind this chart", "These source records make up the single chart’s record total."),
 }
@@ -326,7 +347,23 @@ def link_record(row, side, cents, is_comparison, reason, key):
             record["counterpart"] = {"id": peers[0][0], "table": TABLES[source][0]}
     elif reason in ("freight-zero-in-new", "freight-po-filter"):
         record["counterpart"] = {"id": key, "table": TABLES["new-ap"][0]}
+    elif reason == "fin-only-discount-payment":
+        peers = legacy_invoices_by_fin[key]
+        if len(peers) == 1:
+            record["counterpart"] = {"id": peers[0][0], "table": TABLES["old-ap"][0]}
+    elif reason == "discount-line-no-account":
+        peers = fin_discount_lines[key]
+        if len(peers) == 1:
+            record["counterpart"] = {"id": peers[0][0], "table": TABLES["new-lines"][0]}
     return record
+
+legacy_invoices_by_fin = defaultdict(list)
+for invoice_id, fields in data["old-ap"].items():
+    legacy_invoices_by_fin[old_ap_key(invoice_id, fields)].append((invoice_id, fields))
+fin_discount_lines = defaultdict(list)
+for line_id, fields in data["new-lines"].items():
+    if fields.get("Line Type") == "Discount" and (invoice := first(fields, "Linked Invoice")):
+        fin_discount_lines[invoice].append((line_id, fields))
 
 def breakdown(section_id, all_old, all_new, old, new, paired, old_card, new_card):
     old_cents = apportioned_cents(old, old_card)
@@ -393,6 +430,19 @@ def breakdown(section_id, all_old, all_new, old, new, paired, old_card, new_card
             reason = "legacy-insurance-lines"
         elif old_members and section_id == "payroll" and all(row["account"] == "005.102" for row in old_members):
             reason = "legacy-tech-allowance"
+        elif section_id == "discounts" and new_members and key not in all_old_keys and (
+            len(peers := legacy_invoices_by_fin[key]) == 1 and peers[0][1].get("PAID IN AX?") == "NOT PAID IN AX"
+            and not has(peers[0][1], "Payment Date (from Payments - NEW)")
+        ):
+            reason = "fin-only-discount-payment"
+        elif section_id == "discounts" and old_members and key not in all_new_keys and key in data["new-ap"]:
+            peers = fin_discount_lines[key]
+            if peers and all(not has(fields, "Chart of Accounts") for _, fields in peers):
+                reason = "discount-line-no-account"
+            else:
+                reason = "old-only" if peers else "discount-line-missing"
+        elif section_id == "display-library" and new_members and not all_old:
+            reason = "display-old-filter"
         elif old_members and section_id == "workers-comp":
             reason = "missing-invoice-date" if all(not row["date"] for row in old_members) else "outside-new-year"
         elif (old_members and key in all_new_keys) or (new_members and key in all_old_keys):
@@ -456,6 +506,9 @@ if __name__ == "__main__":
                 assert sum(row["cents"] for row in reason_rows) == difference
             entry = {"id": section_id, "title": title, "oldCents": display_old, "newCents": display_new,
                      "differenceCents": difference, "reasons": reason_rows}
+            if section_id == "discounts" and paired:
+                increase = (abs(display_new) - abs(display_old)) / 100
+                note = f"Measured as positive amounts, NEW shows ${increase:,.2f} more in discounts for this period. " + note
             if paired and (old_total != display_old or new_total != display_new) and source_delta == difference:
                 note += " The source record calculation reaches the chart difference. The individual chart totals differ from the source calculation."
             if section_id == "discounts":

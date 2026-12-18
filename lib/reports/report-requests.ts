@@ -13,8 +13,9 @@ export function reportRequests(path: string, maintenance: boolean): string[] {
   } else if (page.pathname === "/progress") {
     const { view, range } = monitoringScope(params);
     const tab = params.get("tab");
-    urls = [tab === "ledger-discrepancy" ? "/api/maintenance/discrepancy?report=ledger" : tab === "discrepancy" ? "/api/maintenance/discrepancy"
-      : maintenance && tab === "issues" ? "/api/maintenance/issues" : monitoringRequest(view, range)];
+    urls = [maintenance && tab === "issues" ? "/api/maintenance/issues" : monitoringRequest(view, range)];
+  } else if (page.pathname === "/discrepancy-reports") {
+    urls = [params.get("tab") === "ledger" ? "/api/maintenance/discrepancy?report=ledger" : "/api/maintenance/discrepancy"];
   } else if (page.pathname === "/periods") {
     const { month, range } = initialPeriod(params, todayChicago());
     const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : params.has("review") ? "pending" : "posted";
