@@ -13,9 +13,9 @@ function selectedOptions(options: SidebarOption[], value: string) {
   return value && !options.some(option => option.value === value) ? [...options, { value, label: value }] : options;
 }
 
-export function SidebarRecordFilters({ filters, onChange, options, showAccount = false, showOffset = false, showSide = true, showOutcome = false, children, clearExtra }: {
+export function SidebarRecordFilters({ filters, onChange, options, showAccount = false, showOffset = false, showSide = true, showOutcome = false, children, clearExtra, searchPlaceholder = "Entry, name or reference" }: {
   filters: SidebarFilters; onChange: (changes: Partial<SidebarFilters>) => void; options: SidebarOptions;
-  children?: React.ReactNode; clearExtra?: () => void;
+  children?: React.ReactNode; clearExtra?: () => void; searchPlaceholder?: string;
   showAccount?: boolean; showOffset?: boolean; showSide?: boolean; showOutcome?: boolean;
 }) {
   const [search, setSearch] = useState(filters.query);
@@ -32,7 +32,7 @@ export function SidebarRecordFilters({ filters, onChange, options, showAccount =
   }, []);
   const commit = () => { if (search.trim() !== filters.query) onChange({ query: search.trim() }); };
   return <div ref={root} className="sidebar-record-filter-root"><FilterBar className="sidebar-record-filters" role="search" label="Filter sidebar records">
-    <SearchField label="Search records" value={search} maxLength={200} onChange={setSearch} placeholder="Entry, name or reference" onBlur={commit}
+    <SearchField label="Search records" value={search} maxLength={200} onChange={setSearch} placeholder={searchPlaceholder} onBlur={commit}
       onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); commit(); } }} />
     <SearchableSelect label="Month" value={filters.month} options={[{ value: "", label: "All months" }, ...selectedOptions(options.months, filters.month)]} onChange={month => onChange({ month })} />
     {showAccount && <SearchableSelect label="Account" value={filters.account} options={[{ value: "", label: "All accounts" }, ...selectedOptions(options.accounts ?? [], filters.account)]} onChange={account => onChange({ account })} />}

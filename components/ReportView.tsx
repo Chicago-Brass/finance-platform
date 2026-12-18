@@ -10,6 +10,7 @@ import { formatReportAmount, formatPercent } from "@/lib/format";
 import { downloadExcel } from "@/lib/reports/export-excel";
 import type { DrillRange } from "@/lib/reports/account-activity";
 import { CommitmentDrawer } from "./CommitmentDrawer";
+import { SalesMilestoneDrawer } from "./SalesMilestoneDrawer";
 import { AccountDrawer, AccountNavigation } from "./AccountDrawer";
 import type { DrillTarget } from "./AccountDrawer";
 import { ReportAnalytics } from "./ReportAnalytics";
@@ -52,7 +53,10 @@ export function drillTargets(report: Report): DrillTarget[] {
   const targets: DrillTarget[] = [];
   for (const line of report.lines) {
     if (line.kind === "section") section = line.label;
-    else if (line.accountCode || line.commitment) targets.push({ code: line.accountCode ?? line.id, label: line.label, context: section ? `${report.title} · ${section}` : report.title });
+    else if (line.accountCode || line.commitment || line.salesMilestone) targets.push({
+      code: line.accountCode ?? line.id, label: line.label, context: section ? `${report.title} · ${section}` : report.title,
+      ...(line.salesMilestone ? { salesMilestone: line.salesMilestone, total: line.values.total ?? 0 } : {}),
+    });
   }
   return targets;
 }
@@ -172,7 +176,7 @@ export function ReportView({ report, analytics, drill, display }: {
                   const isToggle = !summary && canCollapse.has(line.id), isCollapsed = collapsed.has(line.id);
                   const target = !drill || isToggle ? undefined : line.commitment
                     ? { code: line.id, label: line.label }
-                    : line.accountCode ? targetsByCode.get(line.accountCode) : undefined;
+                    : targetsByCode.get(line.accountCode ?? line.id);
                   const drilled = line.commitment ? memoOpen : !!target && drillTarget?.code === target.code;
                   const summaryGroup = line.kind === "account" && line.id.startsWith("t-");
                   return <tr key={line.id} className={`row-${line.kind}${summaryGroup ? " row-summary-group" : ""}${line.spaceBefore ? " row-gap" : ""}${target ? " statement-account-row" : ""}${drilled ? " is-drilled" : ""}`} data-account={line.accountCode} onClick={target ? event => {
@@ -185,7 +189,7 @@ export function ReportView({ report, analytics, drill, display }: {
                     <th scope="row" className="label-cell statement-row-label" style={{ "--row-depth": searching ? 0 : line.depth } as CSSProperties}>
                       {isToggle ? <button type="button" className="row-toggle" aria-expanded={!isCollapsed} onClick={() => toggle(line.id)}><ReportIcon name={isCollapsed ? "chevronRight" : "chevronDown"} className="row-caret no-print" />{line.label}</button>
                         : target ? <button type="button" className="drill-trigger" aria-haspopup="dialog" aria-expanded={drilled} title={line.commitment ? "View contributing purchase orders" : `Open ${target.code} details`} onClick={() => setDrillTarget(target)}><span className="drill-trigger-label">{line.label}</span></button>
-                        : line.detailHref ? <a className="drill-trigger" href={line.detailHref}>{line.label}</a> : line.label}
+                        : line.label}
                     </th>
                     {report.columns.map(column => {
                       const value = line.values[column.key];
@@ -213,7 +217,11 @@ export function ReportView({ report, analytics, drill, display }: {
       {drill && memoOpen && <CommitmentDrawer key={memo.asOf + memo.cents} memo={memo} onClose={() => setDrillTarget(null)}>
         <AccountNavigation accounts={targets} code="committed-memo" onSelect={setDrillTarget} />
       </CommitmentDrawer>}
-      {drill && !memoOpen && drillTarget && <AccountDrawer key={drillTarget.code} target={drillTarget} range={drill} accounts={targets} onSelect={setDrillTarget} onClose={() => setDrillTarget(null)} />}
+      {drill && !memoOpen && drillTarget && (drillTarget.salesMilestone
+        ? <SalesMilestoneDrawer key={drillTarget.code} target={drillTarget} milestone={drillTarget.salesMilestone} range={drill} onClose={() => setDrillTarget(null)}>
+          <AccountNavigation accounts={targets} code={drillTarget.code} onSelect={setDrillTarget} />
+        </SalesMilestoneDrawer>
+        : <AccountDrawer key={drillTarget.code} target={drillTarget} range={drill} accounts={targets} onSelect={setDrillTarget} onClose={() => setDrillTarget(null)} />)}
     </div>
   );
 }

@@ -21,6 +21,20 @@ const view = load(path.join(__dirname, 'ReportView.tsx'));
 const analytics = load(path.join(__dirname, 'ReportAnalytics.tsx'));
 const drawer = load(path.join(__dirname, 'AccountDrawer.tsx'));
 const emptySidebarFilters = { query: '', month: '', account: '', offset: '', side: 'all', outcome: 'all' };
+
+test('Converted and Delivered rows use distinct in-place drill targets', () => {
+  const report = { title: 'Income Statement', columns: [{key:'total',label:'2026'}], checks: [], lines: [
+    { id:'004.001', accountCode:'004.001', label:'Product Revenue', kind:'account', depth:1, values:{total:100} },
+    { id:'004.001C', salesMilestone:'converted', label:'Product Revenue (Converted)', kind:'account', depth:2, values:{total:40} },
+    { id:'004.001D', salesMilestone:'delivered', label:'Product Revenue (Delivered)', kind:'account', depth:2, values:{total:30} },
+  ] };
+  assert.deepEqual(view.drillTargets(report).map(({ code, salesMilestone, total }) => [code, salesMilestone, total]), [
+    ['004.001', undefined, undefined], ['004.001C', 'converted', 40], ['004.001D', 'delivered', 30],
+  ]);
+  const markup = renderToStaticMarkup(React.createElement(view.ReportView, { report, display: display(),
+    drill:{ mode:'period', from:'2026-01-01', to:'2026-12-31' } }));
+  for (const code of ['004.001C', '004.001D']) assert.ok(markup.includes(`aria-haspopup="dialog" aria-expanded="false" title="Open ${code} details"`));
+});
 const pendingSidebar = { records: [], total: 0, next: null, summary: {}, options: { months: [] }, pending: true, error: false, loadingMore: false, moreError: false,
   scrollRef: { current: null }, sentinelRef: { current: null }, loadMore: async () => {}, retry() {}, exportAll: async () => [] };
 load(path.join(__dirname, 'ReportData.tsx')).useReportQuery = () => ({ data: undefined, pending: true, error: false, retry() {} });

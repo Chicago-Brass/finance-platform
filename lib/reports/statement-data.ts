@@ -85,8 +85,7 @@ export function buildIncomeStatementView(data: IncomeStatementData, grain: Incom
         .reduce((sum, row) => sum + Number(row.amount), 0);
       const values = Object.fromEntries(periods.map(period => [period.key, total(period.from, period.to)]));
       values.total = total(from, to);
-      const query = new URLSearchParams({ milestone, from, to, ...(data.branch ? { branch: data.branch } : {}) });
-      return { id: code, label: SALES_MILESTONE_LABELS[milestone], kind: "account" as const, depth, values, detailHref: `/sales-milestones?${query}` };
+      return { id: code, label: SALES_MILESTONE_LABELS[milestone], kind: "account" as const, depth, values, salesMilestone: milestone };
     }));
   }
   return { options, report, analytics };
