@@ -5,6 +5,7 @@ import { todayChicago } from "@/lib/dates";
 import { formatReportAmount } from "@/lib/format";
 import { branchParam, NO_BRANCH, OVERHEAD_BRANCHES } from "@/lib/reports/branch";
 import { ledgerRead } from "@/lib/reports/report-session";
+import { SALES_MILESTONE_LABELS } from "@/lib/reports/statement-data";
 
 const source = "https://airtable.com/app0Q1UMEdUeWl538/tblDhJAJFVYBQ4plD";
 const dateValue = /^\d{4}-\d{2}-\d{2}$/;
@@ -58,7 +59,7 @@ export default async function SalesMilestonePage({ searchParams }: { searchParam
     <section className="report-card">
       <header className="report-status">
         <a href="/income-statement">Income Statement</a>
-        <h1>{milestone === "converted" ? "004.001C Converted Sales" : "004.001D Delivered Sales"}</h1>
+        <h1>{SALES_MILESTONE_LABELS[milestone]}</h1>
         <p>{from} to {to} · {branch ?? "Consolidated"}</p>
       </header>
       <div className="table-wrap">

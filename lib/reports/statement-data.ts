@@ -16,6 +16,11 @@ export type IncomeGrain = IncomeStatementOptions["grain"];
 export type BalanceGrain = BalanceSheetOptions["grain"];
 export type IncomeRange = Pick<IncomeStatementOptions, "year" | "from" | "to" | "toYear" | "branch">;
 
+export const SALES_MILESTONE_LABELS = {
+  converted: "004.001 Product Revenue (Converted)",
+  delivered: "004.001 Product Revenue (Delivered)",
+} as const;
+
 export type IncomeStatementData = IncomeRange & { months: Snapshot[]; previous: AccountBalance[]; posted: number;
   salesMilestones?: { month: string; milestone: "converted" | "delivered"; amount: string | number }[] };
 export type BalanceSheetData = { branch?: string; asOf: string; balances: Record<string, AccountBalance[]>; commitment?: { asOf: string; cents: number } | null; posted: number };
@@ -74,7 +79,6 @@ export function buildIncomeStatementView(data: IncomeStatementData, grain: Incom
     const depth = product >= 0 ? report.lines[product].depth + 1 : 1;
     report.lines.splice(insertAt, 0, ...(["converted", "delivered"] as const).map(milestone => {
       const code = milestone === "converted" ? "004.001C" : "004.001D";
-      const label = milestone === "converted" ? "Converted Sales" : "Delivered Sales";
       const relevant = rows.filter(row => row.milestone === milestone);
       const total = (start: string, end: string) => relevant
         .filter(row => row.month >= start && row.month <= end)
@@ -82,7 +86,7 @@ export function buildIncomeStatementView(data: IncomeStatementData, grain: Incom
       const values = Object.fromEntries(periods.map(period => [period.key, total(period.from, period.to)]));
       values.total = total(from, to);
       const query = new URLSearchParams({ milestone, from, to, ...(data.branch ? { branch: data.branch } : {}) });
-      return { id: code, label: `${code}  ${label}`, kind: "account" as const, depth, values, detailHref: `/sales-milestones?${query}` };
+      return { id: code, label: SALES_MILESTONE_LABELS[milestone], kind: "account" as const, depth, values, detailHref: `/sales-milestones?${query}` };
     }));
   }
   return { options, report, analytics };
