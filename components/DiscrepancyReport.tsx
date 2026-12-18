@@ -115,7 +115,7 @@ function RecordDrawer({ selection, period, version, onClose }: {
       {query.error && <p role="alert">These records could not be loaded. <Button onClick={query.retry}>Retry</Button></p>}
       {query.data && <div className="discrepancy-drawer-table">
         <SidebarTable><thead><tr>
-          <th scope="col">Airtable record</th><th scope="col">Date</th><th scope="col" className="num">Chart amount</th>
+          <th scope="col">Record</th><th scope="col">Date</th><th scope="col" className="num">Chart amount</th>
           <th scope="col" className="num">Difference</th>
         </tr></thead><tbody>{query.data.records.map(record => <tr key={`${record.side}-${record.table}-${record.id}`}>
           <td><a href={`https://airtable.com/app0Q1UMEdUeWl538/${record.table}/${record.id}`} target="_blank" rel="noreferrer">

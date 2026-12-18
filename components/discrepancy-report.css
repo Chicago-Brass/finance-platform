@@ -37,4 +37,8 @@
   .discrepancy-table :is(th, td) { padding: .5rem; }
   .discrepancy-overview .discrepancy-table { min-width: 31rem; }
   .discrepancy-workspace .maintenance-tabs { font-size: .78rem; gap: .6rem; }
+  .discrepancy-drawer-table .sidebar-table :is(th, td) { padding-inline: .35rem; }
+  .discrepancy-drawer-table .sidebar-table :is(th, th.num) { white-space: normal; }
+  .discrepancy-drawer-table .sidebar-table th:first-child { width: 34%; }
+  .discrepancy-drawer-table .sidebar-table td:first-child { overflow-wrap: anywhere; }
 }
