@@ -144,7 +144,8 @@ def posted_for(section, codes):
         if section in credit_positive:
             value = -value
         result.append({**row, "id": str(row["id"]), "date": entry["entry_date"], "amount": value,
-                       "label": entry.get("description") or f"Journal {entry['entry_number']}"})
+                       "label": entry.get("source_record_name") or entry.get("reference_number") or entry.get("description")
+                       or f"Journal {entry['entry_number']}"})
     return result
 
 def audit_record(row, side, cents):
