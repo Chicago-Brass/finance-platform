@@ -45,3 +45,9 @@ Keep source extracts and generated files outside Git. Use
 `scripts/publish-converted-discrepancy.mjs` to verify and upload detail files
 under a new version before updating the private summary. Test with synthetic
 data in develop and use the existing Maintenance role for access.
+
+For the discount comparison, an optional private `verified-manual-discounts.json`
+extract can identify the manual credits and rebates verified during the AP
+migration. Supply the audit’s FIN invoice IDs, invoice line IDs, manual discount
+amount and NEW chart magnitude. The report classifies the item only when the line
+IDs and amount still agree with the snapshot.

@@ -199,6 +199,15 @@ identity = lambda record_id, fields: record_id
 
 sections = []
 chart_cards = json.loads((extract_dir / "chart-cards.json").read_text())
+manual_evidence_path = extract_dir / "verified-manual-discounts.json"
+manual_discounts = {}
+if manual_evidence_path.exists():
+    for verified in load("verified-manual-discounts"):
+        invoice_ids = verified["fin_invoice_ids"]
+        if len(invoice_ids) == 1 and verified["manual_discount_amount"] > 0:
+            manual_discounts[invoice_ids[0]] = (
+                set(verified["line_ids"]), rounded(verified["new_graph_magnitude"] * 100)
+            )
 def add(section_id, title, old, new, note="", *, limited_year=False):
     sections.append((section_id, title, old, new, chart_cards.get(section_id), note, limited_year))
 
@@ -225,7 +234,7 @@ add("discounts", "Purchased Discounts & Rebate",
     records("old-ap", invoice_date, "Discounts/Rebates ", lambda f: has(f, "Payment Date (from Payments - NEW)") and f.get("PAID IN AX?") == "NOT PAID IN AX", old_ap_key),
     records("new-lines", "Paid Date", "Line Amount ", lambda f: f.get("Line Type") == "Discount" and has(f, "Paid Date") and matches_account(f, account_old, "004.011", "913000"),
             lambda i, f: first(f, "Linked Invoice") or i),
-    "OLD displays positive discounts using invoice dates. NEW uses signed discount lines and paid dates. The headline difference retains the chart signs.")
+    "OLD uses the legacy Discounts/Rebates formula. For product invoices it uses the regular discount taken and leaves out the separate Manual Discount Amount. FIN migrated applied vendor credits, rewards and rebates from that field into discount lines, along with ordinary early-payment discounts. OLD uses Invoice Date and NEW uses Paid Date for YTD. The table keeps Airtable’s signs, so use the absolute-dollar comparison to see the increase in discounts.")
 add("payroll", "Payroll and Other Expenses",
     records("old-payroll", invoice_date, "Amount", lambda f: has(f, invoice_date), legacy_payroll_invoice_date),
     records("new-lines", invoice_date, "Line Amount ", lambda f: (has(f, "Employee") and number(f, "Line Amount ") >= 0) or matches_account(f, account_old, "005.004", "005.301", "005.006", "525300"), new_payroll_invoice_date),
@@ -290,6 +299,8 @@ REASONS = {
     "legacy-tech-allowance": ("Tech allowance recorded in OLD", "The legacy chart includes these allowance lines. A qualifying NEW line was not matched."),
     "missing-invoice-date": ("Legacy lines with no Invoice Date", "The OLD All Time card includes these lines. A current-year Invoice Date filter excludes them."),
     "outside-new-year": ("Prior-year lines outside the NEW view", "The NEW view is filtered to the current invoice year. These legacy lines are included in the OLD All Time card."),
+    "manual-discount-omitted": ("Manual credits and rebates omitted by OLD",
+        "The migration audit verified these manual credits or rebates against the original AP records. FIN includes them in its linked discount lines. The contribution shown uses the original chart signs."),
     "discount-sign": ("Opposite signs on matched discounts", "OLD adds the discount on the invoice. NEW subtracts the linked discount lines. The difference includes any change in the discount amount."),
     "source-total": ("Records behind this chart", "These source records make up the single chart’s record total."),
 }
@@ -340,8 +351,11 @@ def breakdown(section_id, all_old, all_new, old, new, paired, old_card, new_card
         new_sum = sum(new_cents[row["id"]] for row in new_members)
         if paired and new_sum == old_sum:
             continue
+        verified_manual = manual_discounts.get(key) if section_id == "discounts" else None
         if not paired:
             reason = "source-total"
+        elif verified_manual == ({row["id"] for row in new_members}, abs(new_sum)):
+            reason = "manual-discount-omitted"
         elif old_members and new_members:
             old_exact = sum(row["amount"] for row in old_members)
             new_exact = sum(row["amount"] for row in new_members)
@@ -445,7 +459,14 @@ for period, card_index in (("all", 0), ("ytd", 1)):
             note += " The source record calculation reaches the chart difference. The individual chart totals differ from the source calculation."
         if section_id == "discounts":
             normalized = abs(display_new) - abs(display_old)
-            note += f" In absolute dollars, the NEW chart shows ${normalized / 100:,.2f} more in discounts." if normalized > 0 else ""
+            if normalized > 0:
+                note += f" NEW shows ${normalized / 100:,.2f} more in discounts after comparing both cards as positive amounts."
+                verified_rows = reasons.get("manual-discount-omitted", [])
+                verified_impact = abs(sum(row["sourceCents"] for row in verified_rows if row["side"] == "NEW")) - abs(
+                    sum(row["sourceCents"] for row in verified_rows if row["side"] == "OLD")
+                )
+                if verified_impact > 0:
+                    note += f" Verified manual credits and rebates explain ${verified_impact / 100:,.2f} of that increase."
         if note:
             entry["note"] = note
         summary.append(entry)
