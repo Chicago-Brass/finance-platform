@@ -29,3 +29,19 @@ A completed sync with failures shows Resolved once its recorded failures are all
 Its historical failure count and attempt history remain available.
 
 Release order: apply the monitoring migration, deploy the daily worker, then release the web app.
+
+## Discrepancy Report
+
+Maintenance compares the OLD and NEW cards in Airtable’s Converted (FOR AUDIT)
+income statement. The date in the app identifies the snapshot. All Time follows
+the scope of the source cards, including cards whose view is already limited
+to the current year. The source record list for each reason adds to its signed
+contribution to New minus Old.
+
+Build a fresh snapshot with `scripts/build-converted-discrepancy.py` and the
+current read-only Airtable extracts. Provide `chart-cards.json` in the extract
+directory with `[[oldAll, newAll], [oldYtd, newYtd]]` values in cents by section.
+Keep source extracts and generated files outside Git. Use
+`scripts/publish-converted-discrepancy.mjs` to verify and upload detail files
+under a new version before updating the private summary. Test with synthetic
+data in develop and use the existing Maintenance role for access.
