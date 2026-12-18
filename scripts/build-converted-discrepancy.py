@@ -4,12 +4,14 @@ Usage: python3 scripts/build-converted-discrepancy.py EXTRACT_DIR OUTPUT_DIR AS_
 Never add either directory to Git. The extracts are JSON arrays of Airtable API records.
 """
 import json
+import os
 import re
 import sys
 from collections import defaultdict
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from pathlib import Path
 
+os.umask(0o077)
 extract_dir, output_dir = map(Path, sys.argv[1:3])
 as_of = sys.argv[3]
 year = as_of[:4]
