@@ -1,0 +1,40 @@
+.discrepancy-workspace { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.discrepancy-workspace .maintenance-tabs { overflow-x: auto; white-space: nowrap; }
+.discrepancy-scroll { flex: 1 1 0; overflow: auto; min-height: 0; padding: 1rem .15rem 2rem; overscroll-behavior: contain; }
+.discrepancy-intro, .discrepancy-controls, .discrepancy-overview, .discrepancy-sections { max-width: 76rem; margin-inline: auto; }
+.discrepancy-intro, .discrepancy-controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .55rem 1rem; }
+.discrepancy-intro h2, .discrepancy-sections h2 { margin: 0; color: var(--navy); }
+.discrepancy-intro p, .discrepancy-sections > p { margin: .3rem 0; color: var(--ink-2); }
+.discrepancy-intro a, .discrepancy-drawer-table a { color: var(--steel); font-weight: 650; }
+.discrepancy-intro svg, .discrepancy-drawer-table svg { width: .9em; height: .9em; vertical-align: middle; }
+.discrepancy-controls { margin-top: 1rem; margin-bottom: .7rem; color: var(--ink-2); }
+.discrepancy-overview, .discrepancy-section { background: white; border: 1px solid var(--rule); border-radius: 6px; }
+.discrepancy-overview, .discrepancy-reasons { overflow-x: auto; }
+.discrepancy-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.discrepancy-table :is(th, td) { text-align: right; padding: .55rem .8rem; vertical-align: top; }
+.discrepancy-table :is(th, td):first-child { text-align: left; }
+.discrepancy-table thead th { background: #edf2f7; color: var(--navy); font-weight: 700; white-space: nowrap; }
+.discrepancy-table tbody th { font-weight: 600; }
+.discrepancy-table a, .discrepancy-row-button { color: var(--steel); }
+.discrepancy-table tbody tr + tr { border-top: 1px solid var(--rule); }
+.discrepancy-sections { margin-top: 1.45rem; }
+.discrepancy-section { margin-top: .8rem; scroll-margin-top: .7rem; }
+.discrepancy-section header { display: flex; justify-content: space-between; align-items: baseline; padding: .75rem .8rem; gap: .7rem; color: var(--navy); }
+.discrepancy-section header strong { white-space: nowrap; }
+.discrepancy-section h3 { margin: 0; font-size: 1rem; }
+.discrepancy-section p { color: var(--ink-2); margin: 0 .8rem .65rem; }
+.discrepancy-reason:has(button) { cursor: pointer; }
+.discrepancy-reason:has(button):hover { background: #f4f7fa; }
+.discrepancy-row-button { border: 0; padding: 0; background: none; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: .15em; }
+.discrepancy-reason th span { color: var(--ink-2); font-weight: 400; display: block; margin-top: .2rem; }
+.discrepancy-drawer-body { padding: .85rem; display: flex; gap: .75rem; flex-direction: column; min-height: 0; flex: 1 1 0; }
+.discrepancy-drawer-summary { background: #edf2f7; border-radius: 5px; padding: .7rem .85rem; }
+.discrepancy-drawer-summary p { margin: 0 0 .25rem; }
+.discrepancy-drawer-table { min-height: 0; overflow: auto; overscroll-behavior: contain; flex: 1; }
+.discrepancy-drawer-table small { display: block; color: var(--ink-2); margin-top: .2rem; }
+.discrepancy-pagination { display: flex; justify-content: space-between; align-items: center; }
+@media (max-width: 590px) {
+  .discrepancy-table :is(th, td) { padding: .5rem; }
+  .discrepancy-overview .discrepancy-table { min-width: 31rem; }
+  .discrepancy-workspace .maintenance-tabs { font-size: .78rem; gap: .6rem; }
+}

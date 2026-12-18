@@ -1,0 +1,42 @@
+export type DiscrepancyPeriod = "ytd" | "all";
+
+export type DiscrepancyReason = {
+  id: string;
+  label: string;
+  description: string;
+  count: number;
+  cents: number;
+};
+
+export type DiscrepancySection = {
+  id: string;
+  title: string;
+  oldCents: number | null;
+  newCents: number | null;
+  differenceCents: number | null;
+  note?: string;
+  reasons: DiscrepancyReason[];
+};
+
+export type DiscrepancySnapshot = {
+  version: string;
+  asOf: string;
+  year: number;
+  periods: Record<DiscrepancyPeriod, DiscrepancySection[]>;
+};
+
+export type DiscrepancyRecord = {
+  id: string;
+  label: string;
+  date: string | null;
+  side: "OLD" | "NEW";
+  kind: string;
+  sourceCents: number;
+  cents: number;
+  table: string;
+};
+
+export type DiscrepancyRecordPage = { records: DiscrepancyRecord[] };
+
+export const AIRTABLE_CONVERTED = "https://airtable.com/app0Q1UMEdUeWl538/pagGuHQC3VQ1EgZmX/edit";
+export const DISCREPANCY_PAGE_SIZE = 50;

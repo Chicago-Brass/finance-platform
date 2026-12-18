@@ -1,0 +1,364 @@
+"""Build a private Converted audit snapshot from read-only Airtable extracts.
+
+Usage: python3 scripts/build-converted-discrepancy.py EXTRACT_DIR OUTPUT_DIR AS_OF
+Never add either directory to Git. The extracts are JSON arrays of Airtable API records.
+"""
+import json
+import re
+import sys
+from collections import defaultdict
+from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
+from pathlib import Path
+
+extract_dir, output_dir = map(Path, sys.argv[1:3])
+as_of = sys.argv[3]
+year = as_of[:4]
+version = sys.argv[4] if len(sys.argv) > 4 else "audit-" + as_of
+
+TABLES = {
+    "old-mta": ("tblNcoC7APgbJ3kgf", "MTA", "Name"),
+    "new-mta": ("tblDhJAJFVYBQ4plD", "MTA", "Name"),
+    "old-tx": ("tblU1M7EGpWI2H71S", "Transaction", "Transaction ID"),
+    "new-tx": ("tblKAChQnBIblK2gS", "Transaction", "Transaction ID"),
+    "old-ap": ("tblvXOX5dTdz1YuTo", "Invoice", "Invoice Name"),
+    "new-ap": ("tbldQXuqNEp8G5pfs", "Invoice", "Invoice ID"),
+    "old-ar": ("tblf5FnTXJcLX8ec6", "Invoice", "Invoice No."),
+    "old-payroll": ("tbl8h4WAptj3OswKH", "Payroll line", "Name"),
+    "new-lines": ("tblV26TC0f6CKDneL", "Invoice line", "Invoice Line ID"),
+    "po-lines": ("tblenG3gmoYXO8Gh9", "PO line", "Item No."),
+    "depreciation": ("tblC0dbO5UMXzHma9", "Depreciation record", "Name"),
+}
+
+def load(name):
+    return json.loads((extract_dir / f"{name}.json").read_text(), parse_float=Decimal)
+
+def values(fields, key):
+    value = fields.get(key)
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+def first(fields, key):
+    return next(iter(values(fields, key)), None)
+
+def number(fields, key):
+    value = first(fields, key)
+    return Decimal(str(value)) if isinstance(value, (int, float, Decimal)) else Decimal(0)
+
+def is_any(fields, key, *choices):
+    return any(v in choices for v in values(fields, key))
+
+def chart_date(fields, key):
+    value = first(fields, key)
+    return value[:10] if isinstance(value, str) and re.match(r"^\d{4}-\d{2}-\d{2}", value) else None
+
+def rounded(value):
+    return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+def apportioned_cents(rows):
+    """Distribute fractional cents while preserving the rounded chart total."""
+    exact = [row["amount"] * 100 for row in rows]
+    floor = [int(value.to_integral_value(rounding=ROUND_FLOOR)) for value in exact]
+    remaining = rounded(sum(exact, Decimal(0))) - sum(floor)
+    order = sorted(range(len(rows)), key=lambda i: (exact[i] - floor[i], rows[i]["id"]), reverse=True)
+    for i in order[:remaining]:
+        floor[i] += 1
+    return dict(zip((row["id"] for row in rows), floor))
+
+data = {}
+for source in TABLES:
+    records = {row["id"]: row["fields"] for row in load(source)}
+    if (extract_dir / f"{source}-extra.json").exists():
+        for row in load(f"{source}-extra"):
+            if row["id"] in records:
+                records[row["id"]].update(row["fields"])
+    data[source] = records
+
+accounts = {r["id"]: str(r["fields"].get("Account Number")) for r in load("coa")}
+new_mta_keys = {}
+for record_id, fields in data["new-mta"].items():
+    source_id = first(fields, "Record ID - MTA on Schedule Base")
+    if source_id:
+        new_mta_keys[record_id] = source_id
+mta_exact_ids = set(new_mta_keys.values()) & data["old-mta"].keys()
+
+def matches_account(fields, key, *codes):
+    return any(accounts.get(record_id) in codes for record_id in values(fields, key))
+
+def old_ap_key(record_id, fields):
+    return first(fields, "link to new Invoices migrated") or (
+        re.search(r"\brec[A-Za-z0-9]{14}\b", fields.get("[dev] Migration Notes", "")).group()
+        if re.search(r"\brec[A-Za-z0-9]{14}\b", fields.get("[dev] Migration Notes", "")) else record_id
+    )
+
+def mta_name(fields):
+    return " ".join(str(fields.get("Name", "")).lower().split())
+
+old_names = defaultdict(int)
+new_names = defaultdict(int)
+for fields in data["old-mta"].values():
+    old_names[mta_name(fields)] += 1
+for fields in data["new-mta"].values():
+    new_names[mta_name(fields)] += 1
+unique_mta_names = {name for name, count in old_names.items() if name and count == 1 and new_names[name] == 1}
+
+def mta_key(record_id, fields):
+    new_id = first(fields, "Record ID from Fin") or record_id
+    if new_id in mta_exact_ids:
+        return new_id
+    for candidate in (new_mta_keys.get(new_id), new_mta_keys.get(record_id)):
+        if candidate and candidate in data["old-mta"]:
+            return candidate
+    name = mta_name(fields)
+    return ("name", name) if name in unique_mta_names else new_id
+
+def tx_key(record_id, fields):
+    return first(fields, "Transaction ID") or record_id
+
+def legacy_payroll_key(record_id, fields):
+    invoice = first(fields, "Linked Salary Invoice")
+    fin_id = old_ap_key(invoice, data["old-ap"].get(invoice, {})) if invoice else record_id
+    return (fin_id, tuple(sorted(values(fields, "Chart of Accounts"))))
+
+def new_line_key(record_id, fields):
+    return (first(fields, "Linked Invoice") or record_id, tuple(sorted(values(fields, "Chart of Accounts"))))
+
+def input_rows(source, date_field, amount_field, condition, key=None):
+    table, kind, title = TABLES[source]
+    result = []
+    for record_id, fields in data[source].items():
+        amount = number(fields, amount_field)
+        if not amount or not condition(fields):
+            continue
+        result.append({
+            "id": record_id, "label": str(first(fields, title) or record_id).strip(),
+            "date": chart_date(fields, date_field), "applied_date": chart_date(fields, "Applied Date"), "kind": kind, "table": table,
+            "amount": amount, "key": key(record_id, fields) if key else record_id,
+            "return": fields.get("MTA Return or Not?") in ("Return", "Return Item", "Return MTA") or
+                is_any(fields, "Transaction Type", "Return Transaction") or (
+                    source == "old-mta" and number(fields, "Extended Cost") < 0
+                ),
+        })
+    return result
+
+def has(fields, key):
+    return bool(first(fields, key))
+
+def not_display_or_return(f):
+    return not is_any(f, "Transaction Type", "Display Transaction", "Return Transaction")
+
+def old_order(f):
+    return has(f, "Converted Date (from Transaction)") and is_any(f, "Status", "Order", "Delivered")
+
+def new_converted(f):
+    return has(f, "Converted Date (Rollup)")
+
+def paid_old_income(f, invoice_type):
+    return f.get("Invoice Type") == "Non-Product Invoice" and f.get("Non-Product Invoice Type") == invoice_type and has(f, "Check Date (from Payment) (from Payment Linked)")
+
+def new_vendor_expense(f):
+    return f.get("Vendor Type (AP)") == "AP - Expenses (Non-Sales Tax)"
+
+def old_vendor_expense(f):
+    return has(f, "Invoice Date") and is_any(f, "Type (from Vendor)", "Expense")
+
+opex = ("OpEx - FIN (007)", "OpEx - General (009)", "OpEx - Tech (008)")
+always = lambda f: True
+records = input_rows
+old_mta = "Converted Date (from Transaction)"
+new_mta = "Converted Date (Rollup)"
+invoice_date = "Invoice Date"
+account_old = "Chart of Accounts"
+account_new = "Linked Chart of Accounts"
+identity = lambda record_id, fields: record_id
+
+sections = []
+chart_cards = json.loads((extract_dir / "chart-cards.json").read_text())
+def add(section_id, title, old, new, note="", *, limited_year=False):
+    sections.append((section_id, title, old, new, chart_cards.get(section_id), note, limited_year))
+
+# Chart comparisons use the linked editor snapshot.
+add("sales", "Sales", records("old-mta", old_mta, "Extended", lambda f: old_order(f) or (
+    number(f, "Extended") < 0 and not is_any(f, "To do When Received Back", "Request Back to Vendor")
+), mta_key), records("new-mta", new_mta, "Extended Price", lambda f: new_converted(f) and not is_any(f, "Transaction Type", "Display Transaction"), mta_key),
+    "OLD uses Extended and accepts ordered items or certain negative items. NEW uses Extended Price and excludes display transactions.")
+add("coordination", "Coordination Fees Charged",
+    records("old-tx", "Converted Date", "Coordination", lambda f: is_any(f, "Status *", "Order", "Delivered") and has(f, "Converted Date"), tx_key),
+    records("new-tx", "Clear to Purchase (Converted)", "Coordination", lambda f: has(f, "Clear to Purchase (Converted)") and not_display_or_return(f) and number(f, "Coordination") > 0, tx_key),
+    "Both charts use the coordination fee from the transaction. Their conversion and eligibility filters differ.")
+add("cogs", "Cost of Goods Sold",
+    records("old-mta", old_mta, "Extended Cost", lambda f: old_order(f) and f.get("MTA Type") != "Display Item", mta_key),
+    records("new-mta", new_mta, "Extended Cost", lambda f: new_converted(f) and not_display_or_return(f) and not has(f, "Return Reason") and is_any(f, "Order Status", "Delivered", "Order"), mta_key),
+    "Both charts use Extended Cost. NEW excludes return transactions and rows with a return reason.")
+add("freight-in", "Freight & Handling In", records("old-ap", invoice_date, "Freight/Handling", lambda f: has(f, invoice_date), old_ap_key),
+    records("new-ap", invoice_date, "Freight", lambda f: f.get("Invoice Type") == "AP" and is_any(f, "PO Status", "Confirmed", "Fully Received"), identity),
+    "OLD sums invoice freight. NEW requires a confirmed or fully received purchase order.")
+add("freight-out", "Freight & Handling Out", records("old-mta", old_mta, "Freight", old_order, mta_key),
+    records("new-mta", new_mta, "Freight per MTA", lambda f: new_converted(f) and not_display_or_return(f) and not has(f, "Return Reason") and number(f, "Freight per MTA") > 0, mta_key),
+    "Both chart amounts come from Airtable’s item-level freight. The filters differ by status, returns and display items.")
+add("discounts", "Purchased Discounts & Rebate",
+    records("old-ap", invoice_date, "Discounts/Rebates ", lambda f: has(f, "Payment Date (from Payments - NEW)") and f.get("PAID IN AX?") == "NOT PAID IN AX", old_ap_key),
+    records("new-lines", "Paid Date", "Line Amount ", lambda f: f.get("Line Type") == "Discount" and has(f, "Paid Date") and matches_account(f, account_old, "004.011", "913000"),
+            lambda i, f: first(f, "Linked Invoice") or i),
+    "OLD displays positive discounts using invoice dates. NEW uses signed discount lines and paid dates. The headline difference retains the chart signs.")
+add("payroll", "Payroll and Other Expenses",
+    records("old-payroll", invoice_date, "Amount", lambda f: has(f, invoice_date), legacy_payroll_key),
+    records("new-lines", invoice_date, "Line Amount ", lambda f: (has(f, "Employee") and number(f, "Line Amount ") >= 0) or matches_account(f, account_old, "005.004", "005.301", "005.006", "525300"), new_line_key),
+    "Both displayed cards use the current-year view. The charts also include several non-payroll expense accounts.", limited_year=True)
+add("workers-comp", "Workers Compensation",
+    records("old-payroll", invoice_date, "Amount", lambda f: matches_account(f, account_old, "525300"), legacy_payroll_key),
+    records("new-lines", invoice_date, "Line Amount ", lambda f: has(f, invoice_date) and matches_account(f, account_old, "525300"), new_line_key),
+    "OLD uses Invoice Date. The linked NEW view is already scoped to the current invoicing year. Its YTD card also requires an Applied Date in that year.")
+add("occupancy", "Occupancy Expenses",
+    records("old-ap", invoice_date, "Total Invoiced Amount", lambda f: old_vendor_expense(f) and is_any(f, "Category (from Chart of Accounts)", "Occupancy (006)"), old_ap_key),
+    records("new-ap", invoice_date, "Invoice Amount", lambda f: new_vendor_expense(f) and is_any(f, "Category (from Linked Chart of Accounts)", "Occupancy (006)"), identity),
+    "Both Airtable totals already use the current-year report scope.", limited_year=True)
+add("operating-expenses", "Operating Expenses",
+    records("old-ap", invoice_date, "Total Invoiced Amount", lambda f: old_vendor_expense(f) and is_any(f, "Category (from Chart of Accounts)", *opex), old_ap_key),
+    records("new-ap", invoice_date, "Invoice Amount", lambda f: is_any(f, "Category (from Linked Chart of Accounts)", *opex), identity),
+    "Both Airtable totals already use the current-year report scope. OLD also requires an Expense vendor.", limited_year=True)
+add("trashed-product", "Trashed Product Expense",
+    records("old-mta", "Item Conversion Date", "Extended Cost Absolute for Return", lambda f: has(f, "Item Conversion Date") and f.get("To do When Received Back") == "For Disposal" and "ALL.STRIKE.PLATE" not in str(f.get("Name", ""))),
+    records("po-lines", "Stock Disposed Date", "Original Cost Extended", lambda f: has(f, "Dispose Stock")),
+    "The second OLD card is filtered to the current year despite its All Time label. OLD uses item conversion dates. NEW uses disposal dates on PO lines.")
+add("display-library", "Display Library Replenishment",
+    records("old-ap", invoice_date, "Invoice Total (Official)", lambda f: matches_account(f, account_old, "006.005") and is_any(f, "PO Type Indicator (from POs)", "This is a Display PO.") and is_any(f, "Invoice Status", "Paid", "Pay"), old_ap_key),
+    records("new-ap", invoice_date, "Invoice Amount", lambda f: f.get("Invoice Type") == "AP" and has(f, "Related Purchase Order") and is_any(f, "PO Type", "Display PO")
+            and not is_any(f, "PO Status", "Assembling", "Sent, Not Confirmed", "Pending, Questions / Issues", "Cancelled", "Inventory Adjustment"), identity),
+    "OLD requires both a display PO and a Pay or Paid invoice. NEW follows the display purchase order and its status.")
+add("shipping-insurance", "Shipping Insurance Premiums",
+    records("old-ap", invoice_date, "Invoice Total (Official)", lambda f: matches_account(f, account_old, "009.013") and is_any(f, "Invoice Status", "Pay", "Paid"), old_ap_key),
+    records("new-ap", invoice_date, "Invoice Amount", lambda f: f.get("Invoice Type") == "AP" and new_vendor_expense(f) and matches_account(f, account_new, "009.013"), identity),
+    "Both charts include shipping insurance invoices. OLD uses Pay or Paid status and NEW uses the expense vendor type.")
+add("misc-income", "Miscellaneous Income",
+    records("old-ar", "Check Date (from Payment) (from Payment Linked)", "Invoice Total", lambda f: paid_old_income(f, "Misc Income")),
+    records("new-ap", invoice_date, "Invoice Amount", lambda f: f.get("Vendor Type (AR)") == "AR - Non-Product" and matches_account(f, account_new, "010.001")),
+    "OLD requires a legacy non-product invoice with a payment check date. NEW finds AR invoices assigned to Miscellaneous Income.")
+add("interest-dividends", "Interest and Dividends",
+    records("old-ar", "Check Date (from Payment) (from Payment Linked)", "Invoice Total", lambda f: paid_old_income(f, "Interest and Dividends")),
+    records("new-ap", invoice_date, "Invoice Amount", lambda f: f.get("Invoice Type") == "AR" and f.get("Vendor Type (AR)") == "AR - Non-Product" and matches_account(f, account_new, "010.003", "931000")),
+    "OLD requires a legacy non-product invoice with a payment check date. NEW finds AR invoices assigned to Interest and Dividends.")
+add("inventory-adjustments", "Inventory Adjustments (work in progress)", None,
+    records("po-lines", "Inventory Adjusted", "Original Cost Extended", lambda f: has(f, "Inventory Adjusted") and f.get("Line Source") == "Inventory Adjustment"),
+    "Airtable has one chart for inventory adjustments. Year to date is calculated from the adjustment date.")
+add("sales-tax-discrepancy", "Sales Tax Discrepancy", None, [],
+    "Airtable has one sales tax discrepancy chart with no qualifying amounts.")
+add("depreciation", "Depreciation by Time Span", None, records("depreciation", "Date", "Amount Depreciated", always),
+    "Airtable shows a depreciation schedule by asset and year. All time includes scheduled future amounts.")
+add("error-account", "Error Account", None, None,
+    "The Airtable section has a heading and no amount or records table.")
+
+REASONS = {
+    "legacy-returns": ("Return credits included in OLD", "These negative item costs come out of the comparison when NEW excludes them."),
+    "date-scope": ("Dates put the same record in different periods", "The related records use dates that fall in different reporting periods."),
+    "date-or-value": ("Amount or date changed on linked records", "The matched records contributed different totals within the selected period."),
+    "old-only": ("Included only in OLD", "The legacy view includes these amounts. No qualifying NEW counterpart was matched in this period."),
+    "new-only": ("Included only in NEW", "The new view includes these amounts. No qualifying OLD counterpart was matched in this period."),
+    "discount-sign": ("Opposite signs on matched discounts", "OLD adds the discount on the invoice. NEW subtracts the linked discount lines. The difference includes any change in the discount amount."),
+    "missing-application-date": ("Invoice lines missing an Applied Date", "The OLD card counts the invoice date. The NEW YTD card only counts a line with an Applied Date in the year."),
+    "source-total": ("Records behind this chart", "These source records make up the single chart’s record total."),
+}
+
+def scoped(rows, period, limited_year):
+    return [row for row in rows if not (period == "ytd" or limited_year) or (
+        row["date"] and row["date"].startswith(year)
+    )]
+
+def grouped(rows):
+    result = defaultdict(list)
+    for row in rows:
+        result[row["key"]].append(row)
+    return result
+
+def link_record(row, side, cents, is_comparison):
+    return {**{field: row[field] for field in ("id", "label", "date", "kind", "table")},
+            "side": side, "sourceCents": cents, "cents": -cents if side == "OLD" and is_comparison else cents}
+
+def breakdown(section_id, all_old, all_new, old, new, paired):
+    old_cents = apportioned_cents(old)
+    new_cents = apportioned_cents(new)
+    old_groups, new_groups = grouped(old), grouped(new)
+    all_old_keys = {row["key"] for row in all_old}
+    all_new_keys = {row["key"] for row in all_new}
+    reasons = defaultdict(list)
+    for key in dict.fromkeys((*old_groups, *new_groups)):
+        old_members = old_groups.get(key, [])
+        new_members = new_groups.get(key, [])
+        old_sum = sum(old_cents[row["id"]] for row in old_members)
+        new_sum = sum(new_cents[row["id"]] for row in new_members)
+        if paired and new_sum == old_sum:
+            continue
+        if not paired:
+            reason = "source-total"
+        elif old_members and new_members:
+            reason = "discount-sign" if section_id == "discounts" and old_sum > 0 > new_sum else "date-or-value"
+        elif old_members and section_id == "cogs" and all(row["return"] for row in old_members):
+            reason = "legacy-returns"
+        elif old_members and section_id == "workers-comp" and key in all_new_keys and key not in new_groups and any(
+            row["key"] == key and not row["applied_date"] for row in all_new
+        ):
+            reason = "missing-application-date"
+        elif (old_members and key in all_new_keys) or (new_members and key in all_old_keys):
+            reason = "date-scope"
+        else:
+            reason = "old-only" if old_members else "new-only"
+        reasons[reason].extend(link_record(row, "OLD", old_cents[row["id"]], paired) for row in old_members)
+        reasons[reason].extend(link_record(row, "NEW", new_cents[row["id"]], paired) for row in new_members)
+    return reasons, sum(old_cents.values()), sum(new_cents.values())
+
+def save(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+snapshot = {"version": version, "asOf": as_of, "year": int(year), "periods": {}}
+for period, card_index in (("all", 0), ("ytd", 1)):
+    summary = []
+    for section_id, title, all_old, all_new, cards, note, limited_year in sections:
+        old = scoped(all_old or [], period, limited_year)
+        new_basis = all_new or []
+        if section_id == "workers-comp" and period == "ytd":
+            new_basis = [{**row, "date": row["applied_date"]} for row in new_basis]
+        new = scoped(new_basis, period, limited_year or section_id == "workers-comp")
+        captured_old, captured_new = cards[card_index] if cards is not None else (None, None)
+        paired = captured_old is not None and captured_new is not None
+        reasons, old_total, new_total = breakdown(section_id, all_old or [], all_new or [], old, new, paired)
+        display_old = captured_old if cards is not None else old_total if all_old is not None else None
+        display_new = captured_new if captured_new is not None else new_total if all_new is not None else None
+        difference = display_new - display_old if paired else None
+        observed = difference if paired else display_new if display_new is not None else display_old
+        reason_rows = []
+        for reason_id, items in reasons.items():
+            if not items:
+                continue
+            items.sort(key=lambda row: (-abs(row["cents"]), row["id"], row["side"]))
+            label, explanation = REASONS[reason_id]
+            reason_rows.append({"id": reason_id, "label": label, "description": explanation,
+                                "count": len(items), "cents": sum(row["cents"] for row in items)})
+            for index in range(0, len(items), 50):
+                save(output_dir / version / period / section_id / reason_id / f"{index // 50 + 1}.json",
+                     {"records": items[index:index + 50]})
+        reason_rows.sort(key=lambda row: -abs(row["cents"]))
+        source_delta = sum(row["cents"] for row in reason_rows)
+        if observed is not None and source_delta != observed:
+            reason_rows.append({
+                "id": "unverified", "label": "Remaining chart difference",
+                "description": "The source calculation differs from the Airtable card by this amount. No individual source record has been verified for it.",
+                "count": 0, "cents": observed - source_delta,
+            })
+        if paired:
+            assert source_delta == new_total - old_total
+            assert sum(row["cents"] for row in reason_rows) == difference
+        entry = {"id": section_id, "title": title, "oldCents": display_old, "newCents": display_new,
+                 "differenceCents": difference, "reasons": reason_rows}
+        if paired and (old_total != display_old or new_total != display_new) and source_delta == difference:
+            note += " The source record calculation reaches the chart difference. The individual chart totals differ from the source calculation."
+        if section_id == "discounts":
+            normalized = abs(display_new) - abs(display_old)
+            note += f" In absolute dollars, the NEW chart shows ${normalized / 100:,.2f} more in discounts." if normalized > 0 else ""
+        if note:
+            entry["note"] = note
+        summary.append(entry)
+        print(period, section_id, len(old), len(new), old_total, new_total, "vs", captured_old, captured_new,
+              "residual", None if observed is None else observed - source_delta)
+    snapshot["periods"][period] = summary
+save(output_dir / "summary.json", snapshot)

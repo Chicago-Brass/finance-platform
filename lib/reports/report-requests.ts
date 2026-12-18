@@ -12,7 +12,9 @@ export function reportRequests(path: string, maintenance: boolean): string[] {
     urls = screen.kind === "ledger" ? [screen.request, screen.contextRequest] : [screen.request];
   } else if (page.pathname === "/progress") {
     const { view, range } = monitoringScope(params);
-    urls = [maintenance && params.get("tab") === "issues" ? "/api/maintenance/issues" : monitoringRequest(view, range)];
+    const tab = params.get("tab");
+    urls = [tab === "discrepancy" ? "/api/maintenance/discrepancy"
+      : maintenance && tab === "issues" ? "/api/maintenance/issues" : monitoringRequest(view, range)];
   } else if (page.pathname === "/periods") {
     const { month, range } = initialPeriod(params, todayChicago());
     const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : params.has("review") ? "pending" : "posted";

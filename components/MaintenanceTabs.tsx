@@ -25,12 +25,13 @@ function maintenanceSlider(group: HTMLElement | null) {
   };
 }
 
-export function MaintenanceTabs({ active }: { active: "progress" | "issues" }) {
+export function MaintenanceTabs({ active }: { active: "progress" | "issues" | "discrepancy" }) {
   return <nav ref={maintenanceSlider} className="maintenance-tabs" aria-label="Maintenance views">
     <ReportLink href="/progress" aria-current={active === "progress" ? "page" : undefined}>Monitoring</ReportLink>
     <ReportLink href="/progress?tab=issues" aria-current={active === "issues" ? "page" : undefined}>Issues</ReportLink>
     <a href="/documentation" target="_blank" rel="noopener noreferrer" aria-label="Documentation (opens in a new tab)">
       Documentation <ReportIcon name="externalLink" />
     </a>
+    <ReportLink href="/progress?tab=discrepancy" aria-current={active === "discrepancy" ? "page" : undefined}>Discrepancy Report</ReportLink>
   </nav>;
 }
