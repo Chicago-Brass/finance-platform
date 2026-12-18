@@ -26,12 +26,14 @@ export function DiscrepancyReport() {
   const params = useSearchParams();
   const period: DiscrepancyPeriod = params.get("period") === "all" ? "all" : "ytd";
   const snapshot = useReportQuery<DiscrepancySnapshot>(api);
-  const [selected, setSelected] = useState<Selection | null>(null);
+  const [selection, setSelection] = useState<{ period: DiscrepancyPeriod; sectionId: string; reasonId: string } | null>(null);
   const sections = snapshot.data?.periods[period];
+  const selectedSection = selection?.period === period ? sections?.find(section => section.id === selection.sectionId) : undefined;
+  const selectedReason = selectedSection?.reasons.find(reason => reason.id === selection?.reasonId);
 
   function changePeriod(next: DiscrepancyPeriod) {
     if (period === next) return;
-    setSelected(null);
+    setSelection(null);
     window.history.pushState(null, "", next === "all" ? "/progress?tab=discrepancy&period=all" : "/progress?tab=discrepancy");
   }
 
@@ -66,12 +68,13 @@ export function DiscrepancyReport() {
         <div className="discrepancy-sections">
           <h2>What explains the differences?</h2>
           <p>Amounts show each group’s contribution to New minus Old. Select a reason to see its Airtable records.</p>
-          {sections.map(section => <Section key={section.id} section={section} onSelect={reason => setSelected({ section, reason })} />)}
+          {sections.map(section => <Section key={section.id} section={section} onSelect={reason => setSelection({ period, sectionId: section.id, reasonId: reason.id })} />)}
         </div>
       </>}
     </div>
-    {selected && snapshot.data && <RecordDrawer key={`${period}/${selected.section.id}/${selected.reason.id}`} selection={selected}
-      period={period} version={snapshot.data.version} onClose={() => setSelected(null)} />}
+    {selectedSection && selectedReason && snapshot.data && <RecordDrawer key={`${period}/${selectedSection.id}/${selectedReason.id}`}
+      selection={{ section: selectedSection, reason: selectedReason }}
+      period={period} version={snapshot.data.version} onClose={() => setSelection(null)} />}
   </section>;
 }
 
