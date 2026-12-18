@@ -14,3 +14,6 @@ verify_jwt = false # Hosted develop and service-role authorization are checked i
 
 [functions.ledger-periods]
 verify_jwt = true # User JWT plus live app_users.can_manage_periods, never the webhook secret.
+
+[functions.ledger-mta-sales]
+verify_jwt = false # The scheduled and on-demand calls use the existing ledger webhook secret.

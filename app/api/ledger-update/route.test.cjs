@@ -12,7 +12,9 @@ const code = ts.transpileModule(readFileSync(join(__dirname, "route.ts"), "utf8"
 
 function fixture({ signedIn = true, url = production } = {}) {
   const calls = [];
+  const afterTasks = [];
   const dependencies = {
+    "next/server": { after: task => afterTasks.push(task) },
     "@/lib/dates": { todayChicago: () => "2026-12-01" },
     "@/lib/reports/report-session": { reportUser: async () => { if (!signedIn) throw Error("Sign in"); } },
     "@/lib/supabase/config": { supabaseConfig: () => ({ url }) },
@@ -27,7 +29,7 @@ function fixture({ signedIn = true, url = production } = {}) {
     name => dependencies[name], module.exports, { env: { LEDGER_WEBHOOK_SECRET: "test-only" } },
     requestWebhook, { randomUUID: () => "c55f06e8-f644-4a24-92e9-f6b4a4ea77e2" },
   );
-  return { post: module.exports.POST, calls };
+  return { post: module.exports.POST, calls, afterTasks };
 }
 
 const request = (input = {}, origin = host) => new Request(host + "/api/ledger-update", {
@@ -45,6 +47,9 @@ test("new dashboard sync starts on January 1 and ignores caller filters", async 
     body: { runKey: output.runKey, dryRun: false, maxRecords: 50, fromDate: "2026-01-01", toDate: "2026-12-01" },
     headers: { "Content-Type": "application/json", "x-ledger-secret": "test-only", "x-region": "us-west-2" },
   }]);
+  assert.equal(f.afterTasks.length, 1);
+  await f.afterTasks[0]();
+  assert.equal(f.calls[1].target, production + "/functions/v1/ledger-mta-sales");
 });
 
 test("dashboard sync preserves the date range when resuming new and existing runs", async () => {
@@ -55,6 +60,7 @@ test("dashboard sync preserves the date range when resuming new and existing run
   assert.equal((await f.post(request({ runKey: newRun.runKey }))).status, 200);
   assert.equal((await f.post(request({ runKey: legacyKey }))).status, 200);
   assert.deepEqual(f.calls[1].body, f.calls[0].body);
+  assert.equal(f.afterTasks.length, 1);
   assert.deepEqual(f.calls[2].body, {
     runKey: legacyKey, dryRun: false, maxRecords: 50, fromDate: "2026-11-17", toDate: "2026-11-30",
   });

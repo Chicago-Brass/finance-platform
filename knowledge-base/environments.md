@@ -113,3 +113,20 @@ Inspect `cron.job`, `cron.job_run_details`, `net._http_response` and `ledger_dai
 operation. A successful cron tick only confirms dispatch logic ran; after 11 PM also verify the
 Edge response, completed checkpoint, posted journals and Airtable writeback. A cron 200 response
 can still contain per-source errors. Preserve the existing webhook authentication and RLS.
+
+## Converted and delivered sales sync
+
+The production-only `ledger-mta-sales-sync` dispatcher starts an Airtable FIN MTA scan during the
+11 PM Chicago hour and resumes unfinished scans every minute. Sync Ledger starts the same scan on
+demand. Each scan publishes the year's findings together after all Airtable pages are read.
+
+The Income Statement shows 004.001C and 004.001D below Product Revenue as reporting debits. They use
+the FIN MTA Extended Price and appear by conversion or delivery date. Standard and Replacement
+transactions qualify. Delivery also requires a conversion date and Order or Delivered status. The
+Converted Sales rule treats Return Reason separately from Transaction Type and does not filter on it.
+
+Each reporting row links to its MTA and its history. A finance or admin user can reverse a milestone
+from the detail page. Sync honors that reversal until the user allows resync. The reporting store
+feeds just these two rows, so ledger and statement totals continue to come from the financial journals.
+Develop runs can replay Airtable read snapshots through the rule calculator and the develop database
+without using production credentials or writing to FIN.

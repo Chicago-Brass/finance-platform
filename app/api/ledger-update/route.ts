@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { todayChicago } from "@/lib/dates";
 import { reportUser } from "@/lib/reports/report-session";
 import { supabaseConfig } from "@/lib/supabase/config";
@@ -55,6 +56,19 @@ export async function POST(request: Request) {
         !Number.isInteger(result.stats?.posted) || !Number.isInteger(result.stats?.errors)) {
       return json({ error: "The ledger update could not be confirmed. Check Maintenance before trying again." }, 503);
     }
+    if (!input.runKey) after(async () => {
+      try {
+        const sales = await fetch(new URL("/functions/v1/ledger-mta-sales", url), {
+          method: "POST", cache: "no-store",
+          headers: { "Content-Type": "application/json", "x-ledger-secret": secret, "x-region": "us-west-2" },
+          body: "{}",
+          signal: AbortSignal.timeout(50_000),
+        });
+        if (!sales.ok) console.error(`Sales milestone sync failed to start (${sales.status}).`);
+      } catch {
+        console.error("Sales milestone sync failed to start.");
+      }
+    });
     return json({ runKey, done: result.done, posted: result.stats.posted, errors: result.stats.errors }, result.done ? 200 : 202);
   } catch {
     return json({ error: "The ledger update could not be confirmed. Check Maintenance before trying again." }, 503);

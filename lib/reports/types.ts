@@ -26,6 +26,7 @@ export interface ReportLine {
   kind: LineKind;
   depth: number; // indent level, 0 = flush left
   accountCode?: string;
+  detailHref?: string;
   commitment?: import("./commitments").CommitmentMemo;
   values: Record<string, number | null>;
   /** Visual gap above this row. */

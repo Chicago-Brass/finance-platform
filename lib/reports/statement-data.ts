@@ -16,7 +16,8 @@ export type IncomeGrain = IncomeStatementOptions["grain"];
 export type BalanceGrain = BalanceSheetOptions["grain"];
 export type IncomeRange = Pick<IncomeStatementOptions, "year" | "from" | "to" | "toYear" | "branch">;
 
-export type IncomeStatementData = IncomeRange & { months: Snapshot[]; previous: AccountBalance[]; posted: number };
+export type IncomeStatementData = IncomeRange & { months: Snapshot[]; previous: AccountBalance[]; posted: number;
+  salesMilestones?: { month: string; milestone: "converted" | "delivered"; amount: string | number }[] };
 export type BalanceSheetData = { branch?: string; asOf: string; balances: Record<string, AccountBalance[]>; commitment?: { asOf: string; cents: number } | null; posted: number };
 
 /** One period per calendar month in the range. Quarters and years are sums of these. */
@@ -57,10 +58,34 @@ export function combineMonths(months: Snapshot[], periods: Period[]): Snapshot[]
 
 export function buildIncomeStatementView(data: IncomeStatementData, grain: IncomeGrain, summary: boolean) {
   const options: IncomeStatementOptions = { year: data.year, from: data.from, to: data.to, ...(data.toYear !== undefined ? { toYear: data.toYear } : {}), branch: data.branch, grain, summary };
-  const report = getIncomeStatement(options, combineMonths(data.months, incomeStatementPeriods(options)), data.posted);
-  const previousOptions: IncomeStatementOptions = { ...options, year: data.year - 1, ...(data.toYear !== undefined ? { toYear: data.toYear - 1 } : {}), grain: "year" };
-  const previousReport = getIncomeStatement(previousOptions, [{ period: previousIncomePeriod(data), accounts: data.previous }], 0);
-  return { options, report, analytics: getIncomeAnalytics(report, previousReport) };
+  const periods = incomeStatementPeriods(options);
+  const report = getIncomeStatement(options, combineMonths(data.months, periods), data.posted);
+  const analytics = getIncomeAnalytics(report, getIncomeStatement(
+    { ...options, year: data.year - 1, ...(data.toYear !== undefined ? { toYear: data.toYear - 1 } : {}), grain: "year" },
+    [{ period: previousIncomePeriod(data), accounts: data.previous }], 0,
+  ));
+  const product = report.lines.findIndex(line => line.id === "004.001");
+  const revenueTotal = report.lines.findIndex(line => line.id === "t-revenue");
+  const insertAt = product >= 0 ? product + 1 : revenueTotal;
+  const rows = data.salesMilestones;
+  if (rows && insertAt >= 0) {
+    const from = periods[0].from;
+    const to = periods[periods.length - 1].to;
+    const depth = product >= 0 ? report.lines[product].depth + 1 : 1;
+    report.lines.splice(insertAt, 0, ...(["converted", "delivered"] as const).map(milestone => {
+      const code = milestone === "converted" ? "004.001C" : "004.001D";
+      const label = milestone === "converted" ? "Converted Sales" : "Delivered Sales";
+      const relevant = rows.filter(row => row.milestone === milestone);
+      const total = (start: string, end: string) => relevant
+        .filter(row => row.month >= start && row.month <= end)
+        .reduce((sum, row) => sum + Number(row.amount), 0);
+      const values = Object.fromEntries(periods.map(period => [period.key, total(period.from, period.to)]));
+      values.total = total(from, to);
+      const query = new URLSearchParams({ milestone, from, to, ...(data.branch ? { branch: data.branch } : {}) });
+      return { id: code, label: `${code}  ${label}`, kind: "account" as const, depth, values, detailHref: `/sales-milestones?${query}` };
+    }));
+  }
+  return { options, report, analytics };
 }
 
 const BALANCE_GRAINS: BalanceGrain[] = ["single", "month", "quarter", "year"];

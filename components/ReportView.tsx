@@ -185,7 +185,7 @@ export function ReportView({ report, analytics, drill, display }: {
                     <th scope="row" className="label-cell statement-row-label" style={{ "--row-depth": searching ? 0 : line.depth } as CSSProperties}>
                       {isToggle ? <button type="button" className="row-toggle" aria-expanded={!isCollapsed} onClick={() => toggle(line.id)}><ReportIcon name={isCollapsed ? "chevronRight" : "chevronDown"} className="row-caret no-print" />{line.label}</button>
                         : target ? <button type="button" className="drill-trigger" aria-haspopup="dialog" aria-expanded={drilled} title={line.commitment ? "View contributing purchase orders" : `Open ${target.code} details`} onClick={() => setDrillTarget(target)}><span className="drill-trigger-label">{line.label}</span></button>
-                        : line.label}
+                        : line.detailHref ? <a className="drill-trigger" href={line.detailHref}>{line.label}</a> : line.label}
                     </th>
                     {report.columns.map(column => {
                       const value = line.values[column.key];
