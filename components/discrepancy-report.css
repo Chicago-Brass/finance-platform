@@ -31,6 +31,9 @@
 .discrepancy-drawer-summary { background: #edf2f7; border-radius: 5px; padding: .7rem .85rem; }
 .discrepancy-drawer-summary p { margin: 0 0 .25rem; }
 .discrepancy-drawer-table { min-height: 0; overflow: auto; overscroll-behavior: contain; flex: 1; }
+.discrepancy-drawer-table .sidebar-table th:first-child { width: 43%; }
+.discrepancy-drawer-table .sidebar-table th:nth-child(2) { width: 17%; }
+.discrepancy-drawer-table .sidebar-table td:first-child { overflow-wrap: anywhere; }
 .discrepancy-drawer-table small { display: block; color: var(--ink-2); margin-top: .2rem; }
 .discrepancy-pagination { display: flex; justify-content: space-between; align-items: center; }
 @media (max-width: 590px) {
@@ -40,5 +43,5 @@
   .discrepancy-drawer-table .sidebar-table :is(th, td) { padding-inline: .35rem; }
   .discrepancy-drawer-table .sidebar-table :is(th, th.num) { white-space: normal; }
   .discrepancy-drawer-table .sidebar-table th:first-child { width: 34%; }
-  .discrepancy-drawer-table .sidebar-table td:first-child { overflow-wrap: anywhere; }
+  .discrepancy-drawer-table .sidebar-table th:nth-child(2) { width: 22%; }
 }
