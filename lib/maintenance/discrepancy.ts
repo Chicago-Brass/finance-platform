@@ -15,6 +15,7 @@ export type DiscrepancySection = {
   newCents: number | null;
   differenceCents: number | null;
   note?: string;
+  mapping?: string;
   reasons: DiscrepancyReason[];
 };
 
@@ -29,11 +30,13 @@ export type DiscrepancyRecord = {
   id: string;
   label: string;
   date: string | null;
-  side: "OLD" | "NEW";
+  side: "OLD" | "NEW" | "Ledger";
   kind: string;
   sourceCents: number;
   cents: number;
-  table: string;
+  table?: string;
+  sourceUrl?: string;
+  entry?: number;
   counterpart?: { id: string; table: string };
 };
 

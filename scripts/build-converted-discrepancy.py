@@ -418,59 +418,60 @@ def save(path, payload):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
 
-snapshot = {"version": version, "asOf": as_of, "year": int(year), "periods": {}}
-for period, card_index in (("all", 0), ("ytd", 1)):
-    summary = []
-    for section_id, title, all_old, all_new, cards, note, limited_year in sections:
-        old = scoped(all_old or [], period, limited_year)
-        new = scoped(all_new or [], period, limited_year or section_id == "workers-comp")
-        captured_old, captured_new = cards[card_index] if cards is not None else (None, None)
-        paired = captured_old is not None and captured_new is not None
-        reasons, old_total, new_total = breakdown(section_id, all_old or [], all_new or [], old, new, paired, captured_old, captured_new)
-        display_old = captured_old if cards is not None else old_total if all_old is not None else None
-        display_new = captured_new if captured_new is not None else new_total if all_new is not None else None
-        difference = display_new - display_old if paired else None
-        observed = difference if paired else display_new if display_new is not None else display_old
-        reason_rows = []
-        for reason_id, items in reasons.items():
-            if not items or not sum(row["cents"] for row in items):
-                continue
-            items.sort(key=lambda row: (-abs(row["cents"]), row["id"], row["side"]))
-            label, explanation = REASONS[reason_id]
-            reason_rows.append({"id": reason_id, "label": label, "description": explanation,
-                                "count": len(items), "cents": sum(row["cents"] for row in items)})
-            for index in range(0, len(items), 50):
-                save(output_dir / version / period / section_id / reason_id / f"{index // 50 + 1}.json",
-                     {"records": items[index:index + 50]})
-        reason_rows.sort(key=lambda row: -abs(row["cents"]))
-        source_delta = sum(row["cents"] for row in reason_rows)
-        if observed is not None and source_delta != observed:
-            reason_rows.append({
-                "id": "unverified", "label": "Remaining chart difference",
-                "description": "The source calculation differs from the Airtable card by this amount. No individual source record has been verified for it.",
-                "count": 0, "cents": observed - source_delta,
-            })
-        if paired:
-            assert source_delta == new_total - old_total
-            assert sum(row["cents"] for row in reason_rows) == difference
-        entry = {"id": section_id, "title": title, "oldCents": display_old, "newCents": display_new,
-                 "differenceCents": difference, "reasons": reason_rows}
-        if paired and (old_total != display_old or new_total != display_new) and source_delta == difference:
-            note += " The source record calculation reaches the chart difference. The individual chart totals differ from the source calculation."
-        if section_id == "discounts":
-            normalized = abs(display_new) - abs(display_old)
-            if normalized > 0:
-                note += f" NEW shows ${normalized / 100:,.2f} more in discounts after comparing both cards as positive amounts."
-                verified_rows = reasons.get("manual-discount-omitted", [])
-                verified_impact = abs(sum(row["sourceCents"] for row in verified_rows if row["side"] == "NEW")) - abs(
-                    sum(row["sourceCents"] for row in verified_rows if row["side"] == "OLD")
-                )
-                if verified_impact > 0:
-                    note += f" Verified manual credits and rebates explain ${verified_impact / 100:,.2f} of that increase."
-        if note:
-            entry["note"] = note
-        summary.append(entry)
-        print(period, section_id, len(old), len(new), old_total, new_total, "vs", captured_old, captured_new,
-              "residual", None if observed is None else observed - source_delta)
-    snapshot["periods"][period] = summary
-save(output_dir / "summary.json", snapshot)
+if __name__ == "__main__":
+    snapshot = {"version": version, "asOf": as_of, "year": int(year), "periods": {}}
+    for period, card_index in (("all", 0), ("ytd", 1)):
+        summary = []
+        for section_id, title, all_old, all_new, cards, note, limited_year in sections:
+            old = scoped(all_old or [], period, limited_year)
+            new = scoped(all_new or [], period, limited_year or section_id == "workers-comp")
+            captured_old, captured_new = cards[card_index] if cards is not None else (None, None)
+            paired = captured_old is not None and captured_new is not None
+            reasons, old_total, new_total = breakdown(section_id, all_old or [], all_new or [], old, new, paired, captured_old, captured_new)
+            display_old = captured_old if cards is not None else old_total if all_old is not None else None
+            display_new = captured_new if captured_new is not None else new_total if all_new is not None else None
+            difference = display_new - display_old if paired else None
+            observed = difference if paired else display_new if display_new is not None else display_old
+            reason_rows = []
+            for reason_id, items in reasons.items():
+                if not items or not sum(row["cents"] for row in items):
+                    continue
+                items.sort(key=lambda row: (-abs(row["cents"]), row["id"], row["side"]))
+                label, explanation = REASONS[reason_id]
+                reason_rows.append({"id": reason_id, "label": label, "description": explanation,
+                                    "count": len(items), "cents": sum(row["cents"] for row in items)})
+                for index in range(0, len(items), 50):
+                    save(output_dir / version / period / section_id / reason_id / f"{index // 50 + 1}.json",
+                         {"records": items[index:index + 50]})
+            reason_rows.sort(key=lambda row: -abs(row["cents"]))
+            source_delta = sum(row["cents"] for row in reason_rows)
+            if observed is not None and source_delta != observed:
+                reason_rows.append({
+                    "id": "unverified", "label": "Remaining chart difference",
+                    "description": "The source calculation differs from the Airtable card by this amount. No individual source record has been verified for it.",
+                    "count": 0, "cents": observed - source_delta,
+                })
+            if paired:
+                assert source_delta == new_total - old_total
+                assert sum(row["cents"] for row in reason_rows) == difference
+            entry = {"id": section_id, "title": title, "oldCents": display_old, "newCents": display_new,
+                     "differenceCents": difference, "reasons": reason_rows}
+            if paired and (old_total != display_old or new_total != display_new) and source_delta == difference:
+                note += " The source record calculation reaches the chart difference. The individual chart totals differ from the source calculation."
+            if section_id == "discounts":
+                normalized = abs(display_new) - abs(display_old)
+                if normalized > 0:
+                    note += f" NEW shows ${normalized / 100:,.2f} more in discounts after comparing both cards as positive amounts."
+                    verified_rows = reasons.get("manual-discount-omitted", [])
+                    verified_impact = abs(sum(row["sourceCents"] for row in verified_rows if row["side"] == "NEW")) - abs(
+                        sum(row["sourceCents"] for row in verified_rows if row["side"] == "OLD")
+                    )
+                    if verified_impact > 0:
+                        note += f" Verified manual credits and rebates explain ${verified_impact / 100:,.2f} of that increase."
+            if note:
+                entry["note"] = note
+            summary.append(entry)
+            print(period, section_id, len(old), len(new), old_total, new_total, "vs", captured_old, captured_new,
+                  "residual", None if observed is None else observed - source_delta)
+        snapshot["periods"][period] = summary
+    save(output_dir / "summary.json", snapshot)

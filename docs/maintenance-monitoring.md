@@ -51,3 +51,15 @@ extract can identify the manual credits and rebates verified during the AP
 migration. Supply the audit’s FIN invoice IDs, invoice line IDs, manual discount
 amount and NEW chart magnitude. The report classifies the item only when the line
 IDs and amount still agree with the snapshot.
+
+The Ledger Discrepancy Report compares the OLD chart totals with posted
+Income Statement activity. Converted sales uses the same active sales
+milestones as the Income Statement. Journal amounts use the mapped accounts
+and reporting dates. The section note describes mixed-account mappings and
+the separate disposal and inventory-adjustment scopes. The all-time view shows
+the start of available ledger history.
+
+Capture Finance data with `scripts/read-discrepancy-ledger.mjs`, then build
+the private report with `scripts/build-ledger-discrepancy.py`. Publish using
+the `ledger` argument on `scripts/publish-converted-discrepancy.mjs`. Both
+reports use the existing Maintenance permission.

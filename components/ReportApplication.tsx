@@ -31,7 +31,8 @@ export function ReportApplication({ children, maintenance = false, canViewMainte
   }, [pathname]);
   if (pathname === "/reconciliation") return <ReconciliationWorkspace />;
   if (pathname === "/progress" && !canViewMaintenance) return <p role="alert">You do not have access to Maintenance.</p>;
-  if (pathname === "/progress" && params.get("tab") === "discrepancy") return <DiscrepancyReport />;
+  if (pathname === "/progress" && params.get("tab") === "discrepancy") return <DiscrepancyReport key="airtable" />;
+  if (pathname === "/progress" && params.get("tab") === "ledger-discrepancy") return <DiscrepancyReport key="ledger" ledger />;
   if (pathname === "/progress") return maintenance && params.get("tab") === "issues"
     ? <ExpenseIssues /> : <MaintenanceMonitoring />;
   if (pathname === "/periods") return <PeriodManagement />;
