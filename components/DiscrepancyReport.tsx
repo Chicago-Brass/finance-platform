@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
 import { AIRTABLE_CONVERTED, DISCREPANCY_PAGE_SIZE } from "@/lib/maintenance/discrepancy";
@@ -25,6 +26,7 @@ const airtableRecord = (table: string, id: string) => `https://airtable.com/app0
 export function DiscrepancyReport() {
   const { params, update } = useDrawerUrl();
   const ledger = params.get("tab") === "ledger";
+  const router = useRouter();
   const parents = useRef(new Map<string, string>());
   const period: DiscrepancyPeriod = params.get("period") === "all" ? "all" : "ytd";
   const title = ledger ? "Ledger Discrepancy Report" : "Airtable Discrepancy Report";
@@ -41,8 +43,8 @@ export function DiscrepancyReport() {
     if (!legacy || url.searchParams.has("section")) return;
     url.hash = "";
     url.searchParams.set("section", legacy[1]);
-    window.history.replaceState(null, "", url.pathname + url.search);
-  }, []);
+    router.replace(url.pathname + url.search, { scroll: false });
+  }, [router]);
 
   function open(sectionId: string, reasonId: string | null) {
     const parent = window.location.href;
