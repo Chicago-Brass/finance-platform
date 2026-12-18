@@ -27,9 +27,9 @@ test("delivery may land in a different reporting window than conversion", () => 
   assert.deepEqual(evaluate({ delivered: "2026-12-19" }).map(row => row.milestone), ["converted"]);
 });
 
-test("only standard and replacement items are eligible", () => {
+test("standard and replacement items qualify while displays and unknown types do not", () => {
   assert.equal(evaluate({ type: ["Replacement Transaction"] }).length, 2);
-  for (const type of [[], ["Display Transaction"], ["Return Transaction"], ["Standard Transaction", "Return Transaction"]]) {
+  for (const type of [[], ["Display Transaction"], ["Unknown Transaction"], ["Standard Transaction", "Display Transaction"]]) {
     assert.deepEqual(evaluate({ type }), []);
   }
 });
@@ -44,4 +44,12 @@ test("zero is a recorded amount and multiple branches remain unassigned", () => 
   assert.deepEqual(evaluate({ amount: 0, branch: ["Chicago", "Milwaukee"] }).map(row => [row.amount, row.branch]), [
     [0, null], [0, null],
   ]);
+});
+
+test("returns reduce the two sales totals using their signed extended price", () => {
+  const rows = evaluate({ type: ["Return Transaction"], amount: -125.37 });
+  assert.deepEqual(rows.map(row => [row.milestone, row.amount]), [
+    ["converted", -125.37], ["delivered", -125.37],
+  ]);
+  assert.deepEqual(evaluate({ type: ["Return Transaction"], amount: 0 }).map(row => row.amount), [0, 0]);
 });

@@ -121,8 +121,8 @@ The production-only `ledger-mta-sales-sync` dispatcher starts an Airtable FIN MT
 demand. Each scan publishes the year's findings together after all Airtable pages are read.
 
 The Income Statement shows 004.001C and 004.001D below Product Revenue as reporting debits. They use
-the FIN MTA Extended Price and appear by conversion or delivery date. Standard and Replacement
-transactions qualify. Delivery also requires a conversion date and Order or Delivered status. The
+the FIN MTA Extended Price and appear by conversion or delivery date. Standard, Replacement and Return
+transactions qualify. Returns use their signed Airtable Extended Price to reduce sales. Delivery also requires a conversion date and Order or Delivered status. The
 Converted Sales rule treats Return Reason separately from Transaction Type and does not filter on it.
 
 Each reporting row links to its MTA and its history. A finance or admin user can reverse a milestone

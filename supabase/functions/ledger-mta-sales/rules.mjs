@@ -8,7 +8,7 @@ export const fields = {
   amount: "fldElYiiX73vjQxDC",
   branch: "fldio1eQK3rm26DJW",
 };
-const eligibleTypes = new Set(["Standard Transaction", "Replacement Transaction"]);
+const eligibleTypes = new Set(["Standard Transaction", "Replacement Transaction", "Return Transaction"]);
 const deliveredStatuses = new Set(["Order", "Delivered"]);
 
 export function salesMilestones(record, from, to) {
