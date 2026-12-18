@@ -229,10 +229,10 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     if (event.categories.length !== 1 || category?.ruleCode !== "INV-14" ||
         !Array.isArray(key) || key.length !== 3 || !/^rec[A-Za-z0-9]{14}$/.test(key[0]) || key[2] !== "airtable-history" ||
         !Number.isSafeInteger(key[1]) || key[1] <= 0 || !Array.isArray(category.postings) ||
-        category.postings.length < 1 || category.postings.length > 2 ||
+        category.postings.length < 1 || category.postings.length > 3 ||
         new Set(category.postings.map(posting => posting?.creditAccount?.number)).size !== category.postings.length ||
         category.postings.some(posting => posting?.debitAccount?.number !== "221.100" ||
-          !["004.001", "004.003"].includes(posting.creditAccount?.number ?? "") ||
+          !["004.001", "004.002", "004.003"].includes(posting.creditAccount?.number ?? "") ||
           posting.debitAccount.recordId || posting.creditAccount?.recordId ||
           posting.invoiceRecordId !== key[0] || !posting.invoiceRecordIds?.every(id => id === key[0]) ||
           posting.debitInvoiceRecordId || posting.creditInvoiceRecordId ||

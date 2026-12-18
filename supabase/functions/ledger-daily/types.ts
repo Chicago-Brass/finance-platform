@@ -33,6 +33,7 @@ export type ShipmentAmountReview = {
   postingKeys: string[];
   release: string;
   freight: string;
+  coordination?: string;
 };
 export type RunState = {
   repostId?: string;

@@ -332,3 +332,35 @@ test('zero-dollar full invoices neither post nor take freight from a later billa
  next.fields[I.amount]=25;
  await assert.rejects(f.evaluate('INV-15',next),/fit on the first customer invoice/);
 });
+
+test('the first full invoice credits both customer charges without increasing receivables', async () => {
+ const f=fixture();
+ Object.assign(f.invoice.fields,{[I.kind]:{name:'Full Invoice'},[I.amount]:20383.96,
+   [I.transactions]:links(id(7)),[I.freight]:500,[I.coordination]:[1200]});
+ const postings=(await f.evaluate('INV-15')).categories[0].postings;
+ assert.deepEqual(postings.map(p=>[p.debitAccount.number,p.creditAccount.number,p.amount]),[
+   ['121.100','004.003','500.00'],['121.100','004.002','1200.00'],['121.100','004.001','18683.96'],
+ ]);
+ f.invoice.fields[I.coordination]=[22000];
+ await assert.rejects(()=>f.evaluate('INV-15'),/must both fit/);
+ f.invoice.fields[I.coordination]=[1200];
+ f.invoice.fields[I.kind]={name:'Balance Invoice'};
+ assert.deepEqual((await f.evaluate('INV-15')).categories[0].postings.map(p=>[p.creditAccount.number,p.amount]),[['004.001','20383.96']]);
+});
+
+test('only the first positive shipment releases freight and coordination within the deposit cap', async () => {
+ const f=fixture();
+ Object.assign(f.invoice.fields,{[I.amount]:10000,[I.freight]:4113.58,[I.coordination]:[3704]});
+ f.shipping.fields[S.shipped]=false;
+ const first=f.addShipment(60,500,70,'2026-11-03');
+ const second=f.addShipment(61,2500,71,'2026-11-04');
+ const third=f.addShipment(62,1,72,'2026-11-05');
+ const postings=(await f.evaluate('INV-14',first)).categories[0].postings;
+ assert.deepEqual(postings.map(p=>[p.debitAccount.number,p.creditAccount.number,p.amount]),[
+   ['221.100','004.003','4113.58'],['221.100','004.002','3704.00'],['221.100','004.001','500.00'],
+ ]);
+ assert.deepEqual((await f.evaluate('INV-14',second)).categories[0].postings.map(p=>[p.creditAccount.number,p.amount]),[['004.001','1682.42']]);
+ assert.equal(await f.evaluate('INV-14',third),null);
+ f.invoice.fields[I.amount]=7500;
+ await assert.rejects(()=>f.evaluate('INV-14',first),/must both fit/);
+});

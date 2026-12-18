@@ -181,7 +181,8 @@ export class DatabaseLedgerStore implements LedgerStore {
       )
       select e.source_record_id as "recordId",array_agg(distinct e.source_entry_key) as "postingKeys",
         coalesce(sum(l.debit-l.credit) filter(where l.account_code='221.100'),0)::text release,
-        coalesce(sum(l.credit-l.debit) filter(where l.account_code='004.003'),0)::text freight
+        coalesce(sum(l.credit-l.debit) filter(where l.account_code='004.003'),0)::text freight,
+        coalesce(sum(l.credit-l.debit) filter(where l.account_code='004.002'),0)::text coordination
       from active e join public.journal_lines l on l.entry_id=e.id group by 1 order by 1`);
   }
   async listAmountWritebacks(tableId: string): Promise<string[]> {

@@ -44,7 +44,9 @@ export function createCategories(client, customerBalance) {
         // Pre-2026 deposits already released against the historical opening balance.
         const legacy = deposit.text(I.date).slice(0, 10) < "2026-01-01";
         const owner = firstCustomerInvoice(invoices);
-        const freight = owner?.id === deposit.id ? freightCents(deposit, depositCents) : 0;
+        const fees = owner?.id === deposit.id
+            ? revenueFees(deposit, depositCents, !legacy)
+            : { freight: 0, coordination: 0 };
         const history = await shipmentHistory(transaction);
         const index = history.findIndex(shipment => shipment.id === data.record.id);
         if (index < 0) throw new Error("Current shipment is missing from the linked transaction history.");
@@ -68,21 +70,24 @@ export function createCategories(client, customerBalance) {
         const shippedCents = shipmentValue(history[index]);
         const shippedThrough = checkedTotal(shippedBefore, shippedCents);
         function earnedThrough(billedMerchandise) {
-            if (legacy) return { freight: Math.min(freight, billedMerchandise), total: Math.min(depositCents, billedMerchandise) };
-            const earnedFreight = billedMerchandise > 0 ? freight : 0;
-            return { freight: earnedFreight, total: checkedTotal(Math.min(billedMerchandise, depositCents - earnedFreight), earnedFreight) };
+            if (legacy) return { freight: Math.min(fees.freight, billedMerchandise), coordination: 0, total: Math.min(depositCents, billedMerchandise) };
+            const freight = billedMerchandise > 0 ? fees.freight : 0;
+            const coordination = billedMerchandise > 0 ? fees.coordination : 0;
+            const charges = checkedTotal(freight, coordination);
+            return { freight, coordination, total: checkedTotal(Math.min(billedMerchandise, depositCents - charges), charges) };
         }
         const before = earnedThrough(shippedBefore);
         const through = earnedThrough(shippedThrough);
         const release = through.total - before.total;
         if (!release) return;
         const freightRelease = through.freight - before.freight;
+        const coordinationRelease = through.coordination - before.coordination;
         const mtas = mtaIds.map(id => items.get(id));
         const context = { ...invoiceContext(data, deposits), sourceRecordIds: mtaIds.slice().sort(),
             transactionRecordIds: transactionIds,
             stateRecordIds: [...new Set(mtas.flatMap(mta => ids(mta, M.states)))].sort() };
-        addRevenueSplit(results, "Shipment Against Customer Deposit", "221.100", release, freightRelease, context);
-        results.at(-1).entryKey = JSON.stringify([deposit.id, checkedTotal(shippedCents, legacy ? 0 : freightRelease), "airtable-history"]);
+        addRevenueSplit(results, "Shipment Against Customer Deposit", "221.100", release, { freight: freightRelease, coordination: coordinationRelease }, context);
+        results.at(-1).entryKey = JSON.stringify([deposit.id, checkedTotal(shippedCents, legacy ? 0 : checkedTotal(freightRelease, coordinationRelease)), "airtable-history"]);
     }
     async function shipmentHistory(transaction) {
         const cached = shipmentHistories.get(transaction.id);
@@ -119,19 +124,21 @@ export function createCategories(client, customerBalance) {
         // Transaction freight can be present even on an approved zero-dollar full invoice.
         if (gross === 0) return;
         const context = invoiceContext(data, [invoice]);
-        if (invoice.text(I.kind) !== "Full Invoice" || !invoice.value(I.freight)) {
+        if (invoice.text(I.kind) !== "Full Invoice" || !(invoice.value(I.freight) || invoice.value(I.coordination)?.some(value => value != null && value !== 0))) {
             addResult(results, category, "121.100", "004.001", gross, context);
             return;
         }
         const transactionIds = ids(invoice, I.transactions);
-        if (transactionIds.length !== 1) throw new Error("A full invoice with freight must link exactly one transaction.");
+        if (transactionIds.length !== 1) throw new Error("A full invoice with freight or coordination must link exactly one transaction.");
         const transaction = await client.readRecord(T.transactions, transactionIds[0], Object.values(fields.TRANSACTION_FIELDS));
         if (!transaction) throw new Error("Freight transaction is missing.");
         const invoiceIds = ids(transaction, fields.TRANSACTION_FIELDS.invoices);
         if (!invoiceIds.includes(invoice.id)) throw new Error("Transaction does not link this full invoice.");
         const invoices = await client.readRecords(T.invoices, invoiceIds, Object.values(I));
-        const freight = firstCustomerInvoice(invoices)?.id === invoice.id ? freightCents(invoice, gross) : 0;
-        addRevenueSplit(results, category, "121.100", gross, freight, context);
+        const fees = firstCustomerInvoice(invoices)?.id === invoice.id
+            ? revenueFees(invoice, gross)
+            : { freight: 0, coordination: 0 };
+        addRevenueSplit(results, category, "121.100", gross, fees, context);
     }
     function recordOrder(a, b) {
         return (a.createdTime ?? "").localeCompare(b.createdTime ?? "") || a.id.localeCompare(b.id);
@@ -142,15 +149,22 @@ export function createCategories(client, customerBalance) {
             && /^\d{4}-\d{2}-\d{2}/.test(invoice.text(I.date)))
             .sort((a, b) => a.text(I.date).localeCompare(b.text(I.date)) || recordOrder(a, b))[0];
     }
-    function freightCents(invoice, cap) {
+    function revenueFees(invoice, cap, includeCoordination = true) {
         const freight = moneyUnits(invoice.value(I.freight) ?? 0, 2, "Total Freight (from Transaction)");
         if (freight < 0 || freight > cap) throw new Error("Client freight must be nonnegative and fit on the first customer invoice.");
-        return freight;
+        const lookup = includeCoordination ? invoice.value(I.coordination) ?? [] : [];
+        if (!Array.isArray(lookup) || lookup.length > 1)
+            throw new Error("First invoice coordination must identify one transaction amount.");
+        const coordination = moneyUnits(lookup[0] ?? 0, 2, "Coordination (from Linked Transaction)");
+        if (coordination < 0 || checkedTotal(freight, coordination) > cap)
+            throw new Error("Freight and coordination must both fit on the first customer invoice.");
+        return { freight, coordination };
     }
-    function addRevenueSplit(results, category, debit, total, freight, context) {
+    function addRevenueSplit(results, category, debit, total, { freight, coordination }, context) {
         const pairs = [];
         if (freight) addResult(pairs, category, debit, "004.003", freight, context);
-        addResult(pairs, category, debit, "004.001", total - freight, context);
+        if (coordination) addResult(pairs, category, debit, "004.002", coordination, context);
+        addResult(pairs, category, debit, "004.001", total - freight - coordination, context);
         if (pairs.length) results.push({ category, postings: pairs.flatMap(pair => pair.postings) });
     }
     async function handleBalancePayment(data, results, overpaymentOnly) {

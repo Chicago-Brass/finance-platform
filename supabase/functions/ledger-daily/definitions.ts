@@ -270,6 +270,7 @@ export const invoiceWorkerFields = {
     kind: "fld11boAS4dCyyuZW", cancelled: "fldbovm1ab4HOZDBe", prepaid: "fldckuYNfSzBXq0AX",
     amount: "fldm5nXoW7MrwjkhW", paymentProportion: "fld9UHq6aOrCVzmwL", date: "fldSungTQU5nIEIvi", accounts: "fldT5u0prSS8G1H4x",
     freight: "fld7NZi8HXnSEfZyN",
+    coordination: "fldeikkZvNv5M1rTe",
     payments: "fldeNFOgl9OBHPlNm", originalCreditPayment: "fldaM48U1oEQRnI4Z", ...INVOICE_BRANCH_FIELDS, vendors: "fld77UN3hpnMagzkj",
     clients: "fld9aY5ze2BbaoWG5", staff: "fldJXrFmx3Y6Szxa5", transactions: "fldxUmaAhUJjAGnrw",
     purchaseOrders: "fldcIaoLYHgegP17m", states: "fld3kO1XElo5S3Hhy",

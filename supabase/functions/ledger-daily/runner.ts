@@ -97,7 +97,7 @@ export async function runLedgerSync(runKey: string, requested: RunState, deps: D
         await runs.save(job);
       }
       while (state.shipmentAmountReview.length && processed < maxRecords && Date.now() + 20_000 < deadline) {
-        const { recordId, postingKeys, release, freight } = state.shipmentAmountReview[0];
+        const { recordId, postingKeys, release, freight, coordination } = state.shipmentAmountReview[0];
         try {
           client.clearRecordCache({ tableId: TABLES.shipping, recordId });
           const source = await client.readRecord(TABLES.shipping, recordId, sourceFields(shipmentRule));
@@ -111,8 +111,10 @@ export async function runLedgerSync(runKey: string, requested: RunState, deps: D
           const lines = category?.postings ?? [];
           const amount = (pieces: typeof lines) => pieces.reduce((sum, line) => sum + Math.round(Number(line.amount) * 100), 0);
           if (amount(lines) !== Math.round(Number(release) * 100) ||
-              amount(lines.filter(line => line.creditAccount.number === "004.003")) !== Math.round(Number(freight) * 100))
-            throw new Error("Shipping deposit allocation needs review. The recalculated deposit release or freight differs from the ledger.");
+              amount(lines.filter(line => line.creditAccount.number === "004.003")) !== Math.round(Number(freight) * 100) ||
+              coordination !== undefined &&
+                amount(lines.filter(line => line.creditAccount.number === "004.002")) !== Math.round(Number(coordination) * 100))
+            throw new Error("Shipping deposit allocation needs review. The recalculated deposit release, freight or coordination differs from the ledger.");
           if (previousKey[1] !== currentKey[1])
             log("Shipping valuation changed without a ledger difference", { recordId, earlierCents: previousKey[1], updatedCents: currentKey[1] });
           recordAmountReview(job, shipmentRule, recordId, null);
