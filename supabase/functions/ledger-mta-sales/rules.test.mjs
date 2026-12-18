@@ -25,6 +25,7 @@ test("conversion and delivery independently report the original extended price",
 test("delivery may land in a different reporting window than conversion", () => {
   assert.deepEqual(evaluate({ converted: "2026-07-01" }).map(row => row.milestone), ["delivered"]);
   assert.deepEqual(evaluate({ delivered: "2026-12-19" }).map(row => row.milestone), ["converted"]);
+  assert.deepEqual(evaluate({ converted: "2026-12-19" }).map(row => row.milestone), ["delivered"]);
 });
 
 test("standard and replacement items qualify while displays and unknown types do not", () => {

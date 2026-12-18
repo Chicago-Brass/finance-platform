@@ -25,7 +25,7 @@ export function salesMilestones(record, from, to) {
   if (converted >= from && converted <= to) {
     rows.push({ ...common, event_date: converted, milestone: "converted" });
   }
-  if (converted <= to && delivered >= from && delivered <= to && deliveredStatuses.has(data[fields.status])) {
+  if (delivered >= from && delivered <= to && deliveredStatuses.has(data[fields.status])) {
     rows.push({ ...common, event_date: delivered, milestone: "delivered" });
   }
   return rows;
