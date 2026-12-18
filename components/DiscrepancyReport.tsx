@@ -122,7 +122,11 @@ function RecordDrawer({ selection, period, version, onClose }: {
           <th scope="col" className="num">Difference</th>
         </tr></thead><tbody>{query.data.records.map(record => <tr key={`${record.side}-${record.table}-${record.id}`}>
           <td><a href={`https://airtable.com/app0Q1UMEdUeWl538/${record.table}/${record.id}`} target="_blank" rel="noreferrer">
-            {record.label} <ReportIcon name="externalLink" /></a><small>{record.side} · {record.kind}</small></td>
+            {record.label} <ReportIcon name="externalLink" /></a><small>{record.side} · {record.kind}</small>
+            {record.counterpart && <small><a target="_blank" rel="noreferrer"
+              href={`https://airtable.com/app0Q1UMEdUeWl538/${record.counterpart.table}/${record.counterpart.id}`}>
+              {record.side === "OLD" ? "NEW" : "OLD"} counterpart <ReportIcon name="externalLink" />
+            </a></small>}</td>
           <td>{record.date ? formatDate(record.date) : "-"}</td>
           <td className="num">{money(record.sourceCents)}</td>
           <td className="num">{money(record.cents)}</td>

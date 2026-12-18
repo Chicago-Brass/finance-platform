@@ -37,7 +37,8 @@ for (const period of ["ytd", "all"]) {
         const { records } = JSON.parse(await readFile(join(directory, path), "utf8"));
         if (records.length > 50) throw new Error(`Oversized audit page: ${path}`);
         for (const record of records) {
-          if (!airtableId.test(record.id) || !airtableId.test(record.table) || !Number.isSafeInteger(record.cents)) {
+          if (!airtableId.test(record.id) || !airtableId.test(record.table) || !Number.isSafeInteger(record.cents)
+            || (record.counterpart && (!airtableId.test(record.counterpart.id) || !airtableId.test(record.counterpart.table)))) {
             throw new Error(`Invalid record in ${path}`);
           }
           cents += record.cents;

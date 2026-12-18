@@ -57,11 +57,17 @@ def chart_date(fields, key):
 def rounded(value):
     return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
-def apportioned_cents(rows):
+def apportioned_cents(rows, card_cents):
     """Distribute fractional cents while preserving the rounded chart total."""
     exact = [row["amount"] * 100 for row in rows]
     floor = [int(value.to_integral_value(rounding=ROUND_FLOOR)) for value in exact]
-    remaining = rounded(sum(exact, Decimal(0))) - sum(floor)
+    total = sum(exact, Decimal(0))
+    target = rounded(total)
+    # Airtable rounds its floating-point sums. Use the card's cent only when
+    # the exact source sum is at the half-cent boundary.
+    if card_cents is not None and abs(total - card_cents) <= Decimal("0.500001"):
+        target = card_cents
+    remaining = target - sum(floor)
     order = sorted(range(len(rows)), key=lambda i: (exact[i] - floor[i], rows[i]["id"]), reverse=True)
     for i in order[:remaining]:
         floor[i] += 1
@@ -96,23 +102,22 @@ def old_ap_key(record_id, fields):
 def mta_name(fields):
     return " ".join(str(fields.get("Name", "")).lower().split())
 
-old_names = defaultdict(int)
-new_names = defaultdict(int)
-for fields in data["old-mta"].values():
-    old_names[mta_name(fields)] += 1
-for fields in data["new-mta"].values():
-    new_names[mta_name(fields)] += 1
-unique_mta_names = {name for name, count in old_names.items() if name and count == 1 and new_names[name] == 1}
+old_names = {mta_name(fields) for fields in data["old-mta"].values()}
+new_names = {mta_name(fields) for fields in data["new-mta"].values()}
+shared_mta_names = (old_names & new_names) - {""}
+mta_by_name = {"old-mta": defaultdict(list), "new-mta": defaultdict(list)}
+for source, names in mta_by_name.items():
+    for record_id, fields in data[source].items():
+        names[mta_name(fields)].append((record_id, fields))
 
 def mta_key(record_id, fields):
-    new_id = first(fields, "Record ID from Fin") or record_id
-    if new_id in mta_exact_ids:
-        return new_id
-    for candidate in (new_mta_keys.get(new_id), new_mta_keys.get(record_id)):
-        if candidate and candidate in data["old-mta"]:
-            return candidate
+    if record_id in mta_exact_ids:
+        return record_id
+    source = new_mta_keys.get(record_id)
+    if source in mta_exact_ids:
+        return source
     name = mta_name(fields)
-    return ("name", name) if name in unique_mta_names else new_id
+    return ("name", name) if name in shared_mta_names else record_id
 
 def tx_key(record_id, fields):
     return first(fields, "Transaction ID") or record_id
@@ -124,6 +129,13 @@ def legacy_payroll_key(record_id, fields):
 
 def new_line_key(record_id, fields):
     return (first(fields, "Linked Invoice") or record_id, tuple(sorted(values(fields, "Chart of Accounts"))))
+
+def legacy_payroll_invoice_date(record_id, fields):
+    invoice, _ = legacy_payroll_key(record_id, fields)
+    return (invoice, chart_date(fields, "Invoice Date"))
+
+def new_payroll_invoice_date(record_id, fields):
+    return (first(fields, "Linked Invoice") or record_id, chart_date(fields, "Invoice Date"))
 
 def record_label(record_id, fields, title, source):
     label = str(first(fields, title) or record_id).strip()
@@ -215,8 +227,8 @@ add("discounts", "Purchased Discounts & Rebate",
             lambda i, f: first(f, "Linked Invoice") or i),
     "OLD displays positive discounts using invoice dates. NEW uses signed discount lines and paid dates. The headline difference retains the chart signs.")
 add("payroll", "Payroll and Other Expenses",
-    records("old-payroll", invoice_date, "Amount", lambda f: has(f, invoice_date), legacy_payroll_key),
-    records("new-lines", invoice_date, "Line Amount ", lambda f: (has(f, "Employee") and number(f, "Line Amount ") >= 0) or matches_account(f, account_old, "005.004", "005.301", "005.006", "525300"), new_line_key),
+    records("old-payroll", invoice_date, "Amount", lambda f: has(f, invoice_date), legacy_payroll_invoice_date),
+    records("new-lines", invoice_date, "Line Amount ", lambda f: (has(f, "Employee") and number(f, "Line Amount ") >= 0) or matches_account(f, account_old, "005.004", "005.301", "005.006", "525300"), new_payroll_invoice_date),
     "Both displayed cards use the current-year view. The charts also include several non-payroll expense accounts.", limited_year=True)
 add("workers-comp", "Workers Compensation",
     records("old-payroll", invoice_date, "Amount", lambda f: matches_account(f, account_old, "525300"), legacy_payroll_key),
@@ -262,6 +274,10 @@ add("error-account", "Error Account", None, None,
     "The Airtable section has a heading and no amount or records table.")
 
 REASONS = {
+    "rounding": ("Rounding on matched amounts", "The source amounts match at reporting precision. Airtable’s fractional-cent calculation changes the displayed amounts by a few cents."),
+    "legacy-quote": ("Converted items still marked Quote in OLD", "These items have a conversion date in NEW. Their OLD records still say Quote, which the OLD chart excludes."),
+    "undated-return-sales": ("Return amounts with no OLD conversion date", "The OLD All Time card includes these negative item amounts. The NEW chart requires a conversion date."),
+    "cogs-order-status": ("A cost item has no NEW order status", "The OLD item qualifies as an order. The corresponding NEW item has a blank order status, so the NEW chart excludes its cost."),
     "legacy-returns": ("Return credits included in OLD", "These negative item costs come out of the comparison when NEW excludes them."),
     "date-scope": ("Dates put the same record in different periods", "The related records use dates that fall in different reporting periods."),
     "date-or-value": ("Amount or date changed on linked records", "The matched records contributed different totals within the selected period."),
@@ -272,6 +288,7 @@ REASONS = {
     "freight-po-filter": ("Purchase order status excluded from NEW", "A linked FIN invoice has freight, but its purchase order is neither Confirmed nor Fully Received."),
     "legacy-insurance-lines": ("Legacy insurance lines missing from NEW payroll", "The legacy payroll lines carry health or related insurance costs. No equal, qualifying NEW payroll line was matched."),
     "legacy-tech-allowance": ("Tech allowance recorded in OLD", "The legacy chart includes these allowance lines. A qualifying NEW line was not matched."),
+    "missing-invoice-date": ("Legacy lines with no Invoice Date", "The OLD All Time card includes these lines. A current-year Invoice Date filter excludes them."),
     "outside-new-year": ("Prior-year lines outside the NEW view", "The NEW view is filtered to the current invoice year. These legacy lines are included in the OLD All Time card."),
     "discount-sign": ("Opposite signs on matched discounts", "OLD adds the discount on the invoice. NEW subtracts the linked discount lines. The difference includes any change in the discount amount."),
     "source-total": ("Records behind this chart", "These source records make up the single chart’s record total."),
@@ -288,14 +305,31 @@ def grouped(rows):
         result[row["key"]].append(row)
     return result
 
-def link_record(row, side, cents, is_comparison):
-    return {**{field: row[field] for field in ("id", "label", "date", "kind", "table")},
-            "side": side, "sourceCents": cents, "cents": -cents if side == "OLD" and is_comparison else cents}
+def link_record(row, side, cents, is_comparison, reason, key):
+    record = {**{field: row[field] for field in ("id", "label", "date", "kind", "table")},
+              "side": side, "sourceCents": cents, "cents": -cents if side == "OLD" and is_comparison else cents}
+    if reason in ("legacy-quote", "cogs-order-status"):
+        source = "old-mta" if side == "NEW" else "new-mta"
+        peers = mta_by_name[source][mta_name(data["new-mta" if side == "NEW" else "old-mta"][row["id"]])]
+        if len(peers) == 1:
+            record["counterpart"] = {"id": peers[0][0], "table": TABLES[source][0]}
+    elif reason in ("freight-zero-in-new", "freight-po-filter"):
+        record["counterpart"] = {"id": key, "table": TABLES["new-ap"][0]}
+    return record
 
-def breakdown(section_id, all_old, all_new, old, new, paired):
-    old_cents = apportioned_cents(old)
-    new_cents = apportioned_cents(new)
-    old_groups, new_groups = grouped(old), grouped(new)
+def breakdown(section_id, all_old, all_new, old, new, paired, old_card, new_card):
+    old_cents = apportioned_cents(old, old_card)
+    new_cents = apportioned_cents(new, new_card)
+    if section_id == "cogs":
+        # A negative return can share a tag name with the original sale.
+        # Keep it separate from the standard cost that both charts include.
+        old_groups = grouped([
+            {**row, "key": ("excluded-return", row["id"])} if row["return"] and row["amount"] < 0 else row
+            for row in old
+        ])
+    else:
+        old_groups = grouped(old)
+    new_groups = grouped(new)
     all_old_keys = {row["key"] for row in all_old}
     all_new_keys = {row["key"] for row in all_new}
     reasons = defaultdict(list)
@@ -309,9 +343,28 @@ def breakdown(section_id, all_old, all_new, old, new, paired):
         if not paired:
             reason = "source-total"
         elif old_members and new_members:
-            reason = "discount-sign" if section_id == "discounts" and old_sum > 0 > new_sum else "date-or-value"
+            old_exact = sum(row["amount"] for row in old_members)
+            new_exact = sum(row["amount"] for row in new_members)
+            if section_id == "discounts" and old_sum > 0 > new_sum:
+                reason = "discount-sign"
+            elif abs(old_exact - new_exact) < Decimal("0.005") and abs(old_sum - new_sum) <= 1:
+                reason = "rounding"
+            else:
+                reason = "date-or-value"
         elif old_members and section_id == "cogs" and all(row["return"] and row["amount"] < 0 for row in old_members):
             reason = "legacy-returns"
+        elif old_members and section_id == "cogs" and all(
+            len(peers := mta_by_name["new-mta"][mta_name(data["old-mta"][row["id"]])]) == 1
+            and not has(peers[0][1], "Order Status") for row in old_members
+        ):
+            reason = "cogs-order-status"
+        elif new_members and section_id in ("sales", "freight-out") and all(
+            len(peers := mta_by_name["old-mta"][mta_name(data["new-mta"][row["id"]])]) == 1
+            and is_any(peers[0][1], "Status", "Quote") for row in new_members
+        ):
+            reason = "legacy-quote"
+        elif old_members and section_id == "sales" and all(not row["date"] and row["amount"] < 0 for row in old_members):
+            reason = "undated-return-sales"
         elif old_members and section_id == "coordination" and all(row["amount"] < 0 for row in old_members):
             reason = "legacy-negative-coordination"
         elif old_members and section_id == "freight-in" and key in data["new-ap"]:
@@ -326,16 +379,25 @@ def breakdown(section_id, all_old, all_new, old, new, paired):
             reason = "legacy-insurance-lines"
         elif old_members and section_id == "payroll" and all(row["account"] == "005.102" for row in old_members):
             reason = "legacy-tech-allowance"
-        elif old_members and section_id == "workers-comp" and all(
-            row["date"] and not row["date"].startswith(year) for row in old_members
-        ):
-            reason = "outside-new-year"
+        elif old_members and section_id == "workers-comp":
+            reason = "missing-invoice-date" if all(not row["date"] for row in old_members) else "outside-new-year"
         elif (old_members and key in all_new_keys) or (new_members and key in all_old_keys):
             reason = "date-scope"
         else:
             reason = "old-only" if old_members else "new-only"
-        reasons[reason].extend(link_record(row, "OLD", old_cents[row["id"]], paired) for row in old_members)
-        reasons[reason].extend(link_record(row, "NEW", new_cents[row["id"]], paired) for row in new_members)
+        remaining_old = defaultdict(list)
+        for row in old_members:
+            remaining_old[old_cents[row["id"]]].append(row)
+        for row in new_members:
+            cents = new_cents[row["id"]]
+            if remaining_old[cents]:
+                remaining_old[cents].pop()
+            else:
+                reasons[reason].append(link_record(row, "NEW", cents, paired, reason, key))
+        reasons[reason].extend(
+            link_record(row, "OLD", cents, paired, reason, key)
+            for cents, remaining in remaining_old.items() for row in remaining
+        )
     return reasons, sum(old_cents.values()), sum(new_cents.values())
 
 def save(path, payload):
@@ -350,14 +412,14 @@ for period, card_index in (("all", 0), ("ytd", 1)):
         new = scoped(all_new or [], period, limited_year or section_id == "workers-comp")
         captured_old, captured_new = cards[card_index] if cards is not None else (None, None)
         paired = captured_old is not None and captured_new is not None
-        reasons, old_total, new_total = breakdown(section_id, all_old or [], all_new or [], old, new, paired)
+        reasons, old_total, new_total = breakdown(section_id, all_old or [], all_new or [], old, new, paired, captured_old, captured_new)
         display_old = captured_old if cards is not None else old_total if all_old is not None else None
         display_new = captured_new if captured_new is not None else new_total if all_new is not None else None
         difference = display_new - display_old if paired else None
         observed = difference if paired else display_new if display_new is not None else display_old
         reason_rows = []
         for reason_id, items in reasons.items():
-            if not items:
+            if not items or not sum(row["cents"] for row in items):
                 continue
             items.sort(key=lambda row: (-abs(row["cents"]), row["id"], row["side"]))
             label, explanation = REASONS[reason_id]

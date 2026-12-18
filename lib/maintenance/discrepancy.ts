@@ -34,6 +34,7 @@ export type DiscrepancyRecord = {
   sourceCents: number;
   cents: number;
   table: string;
+  counterpart?: { id: string; table: string };
 };
 
 export type DiscrepancyRecordPage = { records: DiscrepancyRecord[] };
