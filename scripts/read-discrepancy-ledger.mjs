@@ -38,5 +38,8 @@ await Promise.all([
   extract("statement-converted", () => client.from("mta_sales_milestones")
     .select("record_id,event_date,amount,status").eq("milestone", "converted").eq("status", "active").order("record_id")),
   extract("statement-accounts", () => client.from("accounts").select("code,name").in("code", accounts).order("code")),
+  extract("statement-invoice-postings", () => client.from("journal_entries")
+    .select("source_record_id,entry_date,rule_code").eq("status", "posted")
+    .in("rule_code", ["INV-12", "INV-15"]).order("id")),
   extract("statement-rules", () => client.from("ledger_rules").select("rule_code,display_code,trigger_name").order("rule_code")),
 ]);

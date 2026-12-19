@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { DISCREPANCY_PAGE_SIZE } from "@/lib/maintenance/discrepancy";
-import type { DiscrepancyRecordPage } from "@/lib/maintenance/discrepancy";
+import type { DiscrepancyRecordPage, DiscrepancySnapshot } from "@/lib/maintenance/discrepancy";
 import { ledgerRead } from "@/lib/reports/report-session";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -16,6 +16,9 @@ export async function GET(request: Request) {
   const report = searchParams.get("report");
   if (report && report !== "ledger") return NextResponse.json({ error: "Invalid audit report." }, { status: 400, headers });
   const isDetail = searchParams.size > (report ? 1 : 0);
+  if (report === "ledger" && period === "all") {
+    return NextResponse.json({ error: "The ledger comparison covers year to date." }, { status: 400, headers });
+  }
   if (isDetail && (
     (period !== "ytd" && period !== "all") || !slug.test(version) ||
     !slug.test(section) || !slug.test(reason) || !/^[1-9][0-9]{0,3}$/.test(page)
@@ -38,6 +41,10 @@ export async function GET(request: Request) {
       const start = (Number(page) - 1) % ledgerPagesPerObject * DISCREPANCY_PAGE_SIZE;
       const { records } = result as DiscrepancyRecordPage;
       return NextResponse.json({ records: records.slice(start, start + DISCREPANCY_PAGE_SIZE) }, { headers });
+    }
+    if (report === "ledger" && !isDetail) {
+      const summary = result as DiscrepancySnapshot;
+      return NextResponse.json({ ...summary, periods: { ytd: summary.periods.ytd } }, { headers });
     }
     return NextResponse.json(result, { headers });
   } catch {

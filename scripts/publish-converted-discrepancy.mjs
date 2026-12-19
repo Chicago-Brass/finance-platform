@@ -25,7 +25,7 @@ if (!safeSlug.test(summary.version)) throw new Error("Invalid snapshot version."
 const files = [];
 const pageSize = report === "ledger" ? 250 : 50;
 let recordCount = 0;
-for (const period of ["ytd", "all"]) {
+for (const period of report === "ledger" ? ["ytd"] : ["ytd", "all"]) {
   for (const section of summary.periods[period]) {
     if (!safeSlug.test(section.id)) throw new Error("Invalid section identifier.");
     const expectedAmount = section.differenceCents ?? section.newCents ?? section.oldCents;

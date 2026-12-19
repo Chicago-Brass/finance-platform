@@ -57,7 +57,7 @@ def chart_date(fields, key):
 def rounded(value):
     return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
-def apportioned_cents(rows, card_cents):
+def apportioned_cents(rows, card_cents, *, allocated_cents=None):
     """Distribute fractional cents while preserving the rounded chart total."""
     exact = [row["amount"] * 100 for row in rows]
     floor = [int(value.to_integral_value(rounding=ROUND_FLOOR)) for value in exact]
@@ -67,6 +67,11 @@ def apportioned_cents(rows, card_cents):
     # the exact source sum is at the half-cent boundary.
     if card_cents is not None and abs(total - card_cents) <= Decimal("0.500001"):
         target = card_cents
+    # A parent transaction may have received the extra cent from the chart total.
+    if allocated_cents is not None:
+        if abs(total - allocated_cents) >= 1:
+            raise ValueError("Transaction allocation exceeds rounding tolerance")
+        target = allocated_cents
     remaining = target - sum(floor)
     order = sorted(range(len(rows)), key=lambda i: (exact[i] - floor[i], rows[i]["id"]), reverse=True)
     for i in order[:remaining]:

@@ -56,8 +56,27 @@ The Ledger Discrepancy Report compares the NEW chart totals with posted
 Income Statement activity. Converted sales uses the same active sales
 milestones as the Income Statement. Journal amounts use the mapped accounts
 and reporting dates. The section note describes mixed-account mappings and
-the separate disposal and inventory-adjustment scopes. The all-time view shows
-the start of available ledger history.
+the separate disposal and inventory-adjustment scopes. The NEW vs Ledger report covers year to date.
+
+Read each comparison separately. Payroll includes Workers Compensation and
+Operating Expenses includes Shipping Insurance. These rows cannot be added to
+produce a statement total. Use the NEW year-to-date card when available. Inventory YTD comes from the adjustment date because Airtable shows a single all-time sum.
+
+- Split 922.000 by the source invoice's operating category. The remainder goes
+  to Freight In. Count repeat freight within each period by shared purchase order.
+- Compare customer freight at the transaction level using the item's transaction
+  and the invoice linked from the ledger line. Distribute fractional cents by
+  transaction first. Carrier costs have no equivalent NEW card.
+- Compare COGS at the transaction level when both the item and the vendor bill
+  identify a single transaction. Keep stock movements and multi-transaction
+  bills in separate reasons. The chart and journal can use different dates.
+- Use posted INV-12 and INV-15 invoice headers when breaking down unmatched
+  customer freight. A posted deposit does not itself recognize freight.
+- Group STK-10 and direct warehouse stock disposals with Trashed Product.
+  Other 009.102 postings belong to Inventory Adjustments.
+- Check that the two shares of each split account sum to its full posted balance.
+  Only source links establish matches. Different reporting dates and different
+  units of comparison can leave unmatched rows without any posting error.
 
 Capture Finance data with `scripts/read-discrepancy-ledger.mjs`, then build
 the private report with `scripts/build-ledger-discrepancy.py`. Publish using

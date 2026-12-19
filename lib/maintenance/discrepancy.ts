@@ -23,7 +23,7 @@ export type DiscrepancySnapshot = {
   version: string;
   asOf: string;
   year: number;
-  periods: Record<DiscrepancyPeriod, DiscrepancySection[]>;
+  periods: { ytd: DiscrepancySection[]; all?: DiscrepancySection[] };
 };
 
 export type DiscrepancyRecord = {

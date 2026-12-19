@@ -28,7 +28,7 @@ export function DiscrepancyReport() {
   const ledger = params.get("tab") === "ledger";
   const router = useRouter();
   const parents = useRef(new Map<string, string>());
-  const period: DiscrepancyPeriod = params.get("period") === "all" ? "all" : "ytd";
+  const period: DiscrepancyPeriod = !ledger && params.get("period") === "all" ? "all" : "ytd";
   const title = ledger ? "Ledger Discrepancy Report" : "Airtable Discrepancy Report";
   const leftLabel = ledger ? "Airtable NEW" : "Old";
   const rightLabel = ledger ? "Ledger" : "New";
@@ -40,11 +40,18 @@ export function DiscrepancyReport() {
   useEffect(() => {
     const url = new URL(window.location.href);
     const legacy = /^#discrepancy-([a-z0-9-]+)$/.exec(url.hash);
-    if (!legacy || url.searchParams.has("section")) return;
-    url.hash = "";
-    url.searchParams.set("section", legacy[1]);
-    router.replace(url.pathname + url.search, { scroll: false });
-  }, [router]);
+    let changed = false;
+    if (ledger && url.searchParams.has("period")) {
+      url.searchParams.delete("period");
+      changed = true;
+    }
+    if (legacy && !url.searchParams.has("section")) {
+      url.hash = "";
+      url.searchParams.set("section", legacy[1]);
+      changed = true;
+    }
+    if (changed) router.replace(url.pathname + url.search + url.hash, { scroll: false });
+  }, [ledger, params, router]);
 
   function open(sectionId: string, reasonId: string | null) {
     const parent = window.location.href;
@@ -73,21 +80,22 @@ export function DiscrepancyReport() {
   return <section className="discrepancy-workspace">
     <nav className="discrepancy-tabs maintenance-tabs" aria-label="Discrepancy reports">
       <Link href={`/discrepancy-reports${periodQuery}`} aria-current={ledger ? undefined : "page"}>Airtable Discrepancy Report</Link>
-      <Link href={`/discrepancy-reports?tab=ledger${period === "all" ? "&period=all" : ""}`} aria-current={ledger ? "page" : undefined}>Ledger Discrepancy Report</Link>
+      <Link href="/discrepancy-reports?tab=ledger" aria-current={ledger ? "page" : undefined}>Ledger Discrepancy Report</Link>
     </nav>
     <div className="discrepancy-scroll">
       <div className="discrepancy-intro">
         <div>
           <h1>{title}</h1>
-          <p>{ledger ? "Compare the NEW Airtable Converted charts with the mapped Finance Income Statement accounts." : "Compare the OLD and NEW charts on Airtable’s Converted income statement."}</p>
+          <p>{ledger ? "Compare year-to-date amounts from the NEW Airtable Converted charts with the mapped Finance Income Statement accounts." : "Compare the OLD and NEW charts on Airtable’s Converted income statement."}</p>
         </div>
         <a href={ledger ? "/income-statement" : AIRTABLE_CONVERTED} target="_blank" rel="noreferrer">
           {ledger ? "Open Income Statement" : "Open Airtable report"} <ReportIcon name="externalLink" />
         </a>
       </div>
       <div className="discrepancy-controls">
-        <SegmentedControl label="Comparison period" options={periods} value={period}
-          onChange={value => update({ period: value === "all" ? "all" : null, section: null, reason: null, recordPage: null })} />
+        {!ledger && <SegmentedControl label="Comparison period" options={periods} value={period}
+          onChange={value => update({ period: value === "all" ? "all" : null, section: null, reason: null, recordPage: null })} />}
+        {snapshot.data && ledger && <strong>Year to date</strong>}
         {snapshot.data && <span>{period === "ytd" ? `${snapshot.data.year} · ` : ""}Snapshot {formatDate(snapshot.data.asOf)}</span>}
       </div>
       {snapshot.pending && <p role="status">Loading comparison…</p>}
