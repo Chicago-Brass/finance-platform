@@ -16,6 +16,7 @@ export type DiscrepancySection = {
   oldCents: number | null;
   newCents: number | null;
   differenceCents: number | null;
+  roundingCents?: number;
   note?: string;
   mapping?: string;
   reasons: DiscrepancyReason[];
