@@ -182,6 +182,41 @@ function ReasonStatusPill({ status }: { status?: SectionStatus | "resolved" | Di
   </span>;
 }
 
+function FreightBarChart({ title, bars }: { title: string; bars: { label: string; cents: number; count?: number }[] }) {
+  const maximum = Math.max(...bars.map(bar => bar.cents));
+  return <figure className="discrepancy-freight-chart">
+    <figcaption>{title}</figcaption>
+    <dl>
+      {bars.map((bar, index) => <div className="discrepancy-freight-chart-row" key={bar.label}>
+        <dt>{bar.label}{bar.count !== undefined && <small>{number(bar.count)} {bar.count === 1 ? "record" : "records"}</small>}</dt>
+        <dd className="discrepancy-freight-chart-track" aria-hidden="true">
+          <span style={{ width: `${maximum ? bar.cents / maximum * 100 : 0}%` }} data-series={index % 2} />
+        </dd>
+        <dd className="discrepancy-freight-chart-value">{money(bar.cents)}</dd>
+      </div>)}
+    </dl>
+  </figure>;
+}
+
+function OmittedFreightChart({ records, reason }: { records: DiscrepancyRecord[]; reason: DiscrepancyReason }) {
+  if (!records.length || records.length !== reason.count || records.some(record =>
+    record.side !== "Ledger" || !record.date || record.cents < 0
+  )) return null;
+  const months = new Map<string, { cents: number; count: number }>();
+  for (const record of records) {
+    const month = record.date!.slice(0, 7);
+    const existing = months.get(month) ?? { cents: 0, count: 0 };
+    existing.cents += record.cents;
+    existing.count++;
+    months.set(month, existing);
+  }
+  const label = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+  const bars = [...months.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([month, totals]) => ({
+    label: label.format(new Date(`${month}-01T00:00:00Z`)), ...totals,
+  }));
+  return <FreightBarChart title="Billed freight missing from Airtable by invoice month" bars={bars} />;
+}
+
 function SectionDrawer({ section, reasons, ledger, leftLabel, rightLabel, onSelect, onIntent, onClose }: {
   section: DiscrepancySection; reasons: DiscrepancyReason[]; ledger: boolean; leftLabel: string; rightLabel: string;
   onSelect: (reason: DiscrepancyReason) => void; onIntent: (reason: DiscrepancyReason) => void; onClose: () => void;
@@ -199,6 +234,11 @@ function SectionDrawer({ section, reasons, ledger, leftLabel, rightLabel, onSele
       </dl>
       {section.mapping && <p className="discrepancy-mapping">{section.mapping}</p>}
       {section.note && <p id="discrepancy-section-description">{section.note}</p>}
+      {ledger && section.id === "freight-in" && section.oldCents !== null && section.newCents !== null &&
+        section.oldCents >= 0 && section.newCents >= 0 &&
+        <FreightBarChart title="Freight In year to date" bars={[
+          { label: leftLabel, cents: section.oldCents }, { label: rightLabel, cents: section.newCents },
+        ]} />}
       <div className="discrepancy-drawer-table">
         {reasons.length ? <table className="discrepancy-table">
           <thead><tr><th scope="col">Reason</th><th scope="col">Records</th><th scope="col">Amount</th></tr></thead>
@@ -323,6 +363,8 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
       </div>
       {query.pending && <p className="discrepancy-state" role="status">Loading records…</p>}
       {query.error && <p className="discrepancy-state" role="alert">These records could not be loaded. <Button onClick={query.retry}>Retry</Button></p>}
+      {query.data && ledger && section.id === "freight-in" && reason.id === "airtable-freight-omitted" &&
+        <OmittedFreightChart records={query.data.records} reason={reason} />}
       {query.data && <div className="discrepancy-drawer-table" ref={table}>
         <SidebarTable className="discrepancy-record-table"><thead><tr>
           <th scope="col">Record</th><th scope="col">Transaction #</th><th scope="col">Invoice #</th><th scope="col">Date</th>

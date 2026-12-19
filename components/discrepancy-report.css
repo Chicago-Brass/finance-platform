@@ -161,6 +161,27 @@
 .discrepancy-balances { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin: 0; }
 .discrepancy-balances dt { color: var(--ink-2); }
 .discrepancy-balances dd { margin: .2rem 0 0; color: var(--navy); font-weight: 700; overflow-wrap: anywhere; }
+.discrepancy-freight-chart {
+  margin: 0;
+  padding: .7rem .9rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.discrepancy-freight-chart figcaption { margin-bottom: .5rem; color: var(--navy); font-weight: 700; }
+.discrepancy-freight-chart dl { display: grid; gap: .4rem; margin: 0; }
+.discrepancy-freight-chart-row {
+  display: grid;
+  grid-template-columns: minmax(5rem, 7rem) minmax(1rem, 1fr) auto;
+  gap: .5rem;
+  align-items: center;
+  color: var(--ink-2);
+}
+.discrepancy-freight-chart-row small { display: block; }
+.discrepancy-freight-chart-row dd { margin: 0; }
+.discrepancy-freight-chart-track { height: .55rem; border-radius: 4px; background: var(--discrepancy-heading); overflow: hidden; }
+.discrepancy-freight-chart-track span { display: block; height: 100%; background: var(--steel); }
+.discrepancy-freight-chart-track span[data-series="1"] { background: var(--navy); }
+.discrepancy-freight-chart-value { color: var(--navy); font-weight: 650; font-variant-numeric: tabular-nums; }
 .discrepancy-drawer-summary p { margin: 0 0 .35rem; }
 .discrepancy-drawer-table { min-height: 8rem; overflow: auto; overscroll-behavior-x: contain; flex: 1 1 auto; }
 .sidebar-table.discrepancy-record-table { min-width: 46rem; }
