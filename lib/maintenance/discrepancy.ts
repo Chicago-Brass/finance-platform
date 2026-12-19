@@ -18,6 +18,7 @@ export type DiscrepancySection = {
   differenceCents: number | null;
   note?: string;
   mapping?: string;
+  reviewStatus?: "partially-resolved";
   reasons: DiscrepancyReason[];
 };
 
