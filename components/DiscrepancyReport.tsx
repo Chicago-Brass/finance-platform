@@ -172,7 +172,7 @@ function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
       <div className="discrepancy-drawer-table">
         {section.reasons.length ? <table className="discrepancy-table">
           <thead><tr><th scope="col">Reason</th><th scope="col">Records</th><th scope="col">Amount</th></tr></thead>
-          <tbody>{reasons.map(reason => <tr key={reason.id} className={[reason.count && "discrepancy-selectable", reason.resolved && "discrepancy-row-resolved"].filter(Boolean).join(" ")}
+          <tbody>{reasons.map(reason => <tr key={reason.id} className={[reason.count && "discrepancy-selectable", reason.resolved && !reason.pending && "discrepancy-row-resolved"].filter(Boolean).join(" ")}
             onClick={reason.count ? event => { if (!(event.target as HTMLElement).closest("button")) onSelect(reason); } : undefined}>
             <th scope="row">{reason.count ? <button type="button" className="discrepancy-row-button" onClick={() => onSelect(reason)}>
               {reason.label}</button> : reason.label}<ReasonStatusPill status={reason.pending ?? (reason.resolved ? "resolved" : undefined)} />

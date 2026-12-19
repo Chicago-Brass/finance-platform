@@ -52,7 +52,9 @@
 }
 
 .discrepancy-pill { display: inline-block; margin-inline-start: .45rem; padding: .1rem .45rem; border-radius: 999px; font-size: .8em; font-weight: 650; }
-.discrepancy-pill-fully-resolved, .discrepancy-pill-partially-resolved,
-.discrepancy-pill-resolved, .discrepancy-pill-verification { background: #e3f4e8; color: #215735; }
-.discrepancy-pill-shipment, .discrepancy-pill-decision { background: #fff0d2; color: #704500; }
+.discrepancy-pill-fully-resolved, .discrepancy-pill-resolved { background: #e3f4e8; color: #215735; }
+.discrepancy-pill-partially-resolved { background: #fff4bf; color: #664a00; }
+.discrepancy-pill-decision { background: #ffeadb; color: #883809; }
+.discrepancy-pill-verification { background: #e2efff; color: #1d4d84; }
+.discrepancy-pill-shipment { background: #e9eef3; color: #37475b; }
 .discrepancy-drawer-summary .discrepancy-pill { margin: 0 0 .3rem; }
