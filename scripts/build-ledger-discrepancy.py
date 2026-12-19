@@ -1,6 +1,6 @@
 """Build a NEW Airtable versus posted Finance snapshot from private extracts.
 
-Usage: python3 scripts/build-ledger-discrepancy.py AIRTABLE_DIR LEDGER_DIR OUTPUT_DIR AS_OF VERSION [FREIGHT_EVIDENCE]
+Usage: python3 scripts/build-ledger-discrepancy.py AIRTABLE_DIR LEDGER_DIR OUTPUT_DIR AS_OF VERSION [FREIGHT_EVIDENCE] [COST_EVIDENCE]
 """
 import json
 import os
@@ -32,6 +32,10 @@ def read(name):
 
 def dollars(value):
     return Decimal(str(value))
+
+cost_evidence = json.loads(Path(evidence_paths[1]).read_text()) if len(evidence_paths) > 1 else None
+if cost_evidence and cost_evidence["asOf"] != as_of:
+    raise ValueError("Cost evidence must cover the report snapshot date")
 
 lines = read("statement-lines")
 milestones = read("statement-converted")
@@ -208,6 +212,8 @@ LEDGER_EXPLANATIONS = {
 }
 
 AIRTABLE_EXPLANATIONS = {
+    "discounts": ("Paid discount lines without a matching posting",
+        "The Airtable lines have the discount account and a paid date in the period. We found no posted discount journal linked to these source invoices by the snapshot date."),
     "sales": ("Converted items missing from the Finance snapshot",
         "The Airtable card includes the listed items based on their conversion dates. Finance had no matching active converted-sales entry at the snapshot cut-off. This shows the gap at that date. The item links and conversion dates are below."),
     "payroll": ("13th-month payroll lines without a matching journal",
@@ -229,11 +235,7 @@ REMAINDER_EXPLANATIONS = {
 # Only group unmatched amounts that lack an independently demonstrated cause.
 UNRESOLVED_GROUPS = {
     "freight-in": {"shared-freight-unallocated", "product-bill-without-freight"},
-    "freight-out": {"freight-ambiguous-source", "freight-invoice-no-posting", "ledger-004-003-inv-15",
-                    "ledger-004-003-inv-14"},
-    "discounts": {"airtable-unmatched", "ledger-004-011-pay-10"},
     "trashed-product": {"airtable-unmatched", "ledger-009-102-stk-10", "warehouse-disposal"},
-    "inventory-adjustments": {"adjustment-source-cost"},
 }
 
 
@@ -348,6 +350,18 @@ def ledger_reason(section, row):
     entry = row["entry"]
     code = row["account_code"]
     rule_id = entry.get("rule_code") or ""
+    if section == "discounts" and rule_id == "PAY-10":
+        line = data["new-lines"].get(entry.get("source_record_id"))
+        if line is not None and line.get("Line Type") == "Discount" and not line.get("Chart of Accounts"):
+            return ("discounts-blank-account", "Posted discounts missing an Airtable account",
+                    "Finance posted these payment discounts to Purchase Discounts and Rebates. The linked Airtable discount lines have a blank chart-of-accounts field, so the Airtable card excludes them.")
+    if section == "freight-out" and rule_id in {"INV-14", "INV-15"}:
+        key = ledger_key(section, row, {})
+        transaction = data["new-tx"].get(key)
+        if (transaction and not transaction.get("Converted Date") and not transaction.get("Clear to Purchase (Converted)")
+                and rounded(source["number"](transaction, "Freight") * 100) == rounded(row["amount"] * 100)):
+            return ("freight-billed-no-conversion-date", "Billed freight on transactions without a conversion date",
+                    "The posted freight matches the freight on the linked transaction. The transaction has no conversion date. Finance counts the invoice or shipment, and the Airtable chart only counts items with a conversion date.")
     if section == "freight-in" and rule_id == "STK-04A":
         bill = data["new-ap"].get(entry.get("source_record_id"))
         if bill and bill.get("Freight") == 0 and source["is_any"](bill, "PO Status", "Confirmed", "Fully Received"):
@@ -412,8 +426,9 @@ def unmatched_reason(section, row, key, repeated):
         return ("display-posted-freight", "Display purchase billed as freight",
                 "Airtable counts this invoice under Display Library because it links to a display purchase order. Finance posted the same invoice amount to Freight In, so it is outside the Display Library account.")
     if section == "inventory-adjustments":
-        return ("adjustment-source-cost", "Original cost of adjusted purchase order lines",
-                "Airtable adds the original line cost on purchase order lines flagged for an inventory count. The original cost can differ from the value of the quantity actually added or removed.")
+        date = row["date"]
+        return (f"adjustment-source-{date}", f"Original item cost on {date} count lines",
+                "Airtable shows the original cost on these purchase order lines. The matching OPS records have no adjustment direction. A count date and original cost alone do not specify whether stock went up or down, or the amount Finance should post.")
     if section == "freight-in":
         orders = data["new-ap"][row["id"]].get("Related Purchase Order", [])
         if len(orders) == 1 and len(ap_invoices_by_po[orders[0]]) > 1:
@@ -447,6 +462,9 @@ def unmatched_reason(section, row, key, repeated):
         if "INV-12" in codes:
             return ("freight-deposit-invoice", "Deposit invoice posted, no matching freight recognition",
                     "Finance posted the deposit. Customer freight is recognized on shipment or final billing. Airtable counts it at conversion.")
+        if all(data["new-ap"][i].get("Invoice Amount") == 0 for i in invoices):
+            return ("freight-zero-invoice", "Converted freight on transactions with zero-dollar invoices",
+                    "The Airtable chart includes freight from the converted items. All linked sales invoices have a zero amount. Finance has no billed freight for them in this snapshot.")
         return ("freight-invoice-no-posting", "Invoice linked without a matching sales posting",
                 "The transaction has a FIN invoice. Finance has no posted deposit or full invoice linked to it in this snapshot.")
     return reason
@@ -549,6 +567,87 @@ def split_changes(section_id, airtable_rows, ledger_rows, airtable_cents, ledger
                 reasons[reason].append(audit_record(row, "Ledger", ledger_cents[row["id"]]))
     return reasons
 
+def disposal_discrepancies(airtable_rows, ledger_rows, airtable_cents, posted_cents):
+    chart = {row["id"]: row for row in airtable_rows}
+    ledger = defaultdict(list)
+    for row in ledger_rows:
+        ledger[row["entry"]["entry_number"]].append(row)
+    paired, used_ids = [], set()
+    for pair in cost_evidence["disposalPairs"]:
+        row = chart.pop(pair["fin"])
+        related = [
+            line for line in ledger[pair["entry"]]
+            if pair["ops"] in {line["entry"].get("source_record_id"), line.get("airtable_record_id"),
+                               *(line.get("airtable_record_ids") or [])}
+        ]
+        actual = sum(posted_cents[line["id"]] for line in related)
+        if (not related or actual != pair["posted"] or pair["chart"] != airtable_cents[row["id"]]
+                or any(line["id"] in used_ids for line in related)):
+            raise ValueError("Disposal evidence no longer ties to the journal and Airtable line")
+        used_ids.update(line["id"] for line in related)
+        if actual != pair["chart"]:
+            record = audit_record(row, "NEW", pair["chart"])
+            record.update(cents=actual - pair["chart"], entry=pair["entry"], date=pair["date"])
+            paired.append(record)
+    if used_ids != set(posted_cents):
+        raise ValueError("Disposal evidence does not reconcile every posted line")
+    reasons = {("disposal-linked-cost", "Original item cost differs from posted disposal cost",
+                "The purchase order lines and posted journals refer to the same disposed stock. Airtable uses original item cost, "
+                "while Finance used the cost posted on disposal. Each row shows only the value difference."): paired}
+    for row in chart.values():
+        if not airtable_cents[row["id"]]:
+            continue
+        reason = unmatched_reason("trashed-product", row, row["id"], set())
+        if reason[0] != "placeholder-disposal":
+            reason = ("disposal-no-journal", "Disposal lines without a matching journal in this account",
+                      "Airtable includes these purchase order lines. No posted disposal entry was linked to them. There is a same-date $63.75 manual "
+                      "inventory journal, but it does not identify the disposed item, so the report keeps that possible match separate.")
+        reasons.setdefault(reason, []).append(audit_record(row, "NEW", airtable_cents[row["id"]]))
+    return reasons
+
+
+def cogs_timing_records(posted_rows, posted_cents):
+    by_entry = defaultdict(list)
+    for row in posted_rows:
+        if row["entry"].get("rule_code") == "STK-04A":
+            by_entry[row["entry"]["entry_number"]].append(row)
+    records = []
+    used = set()
+    for proof in cost_evidence["cogsPrior"]:
+        transaction = proof["transaction"]
+        rows = [row for entry in proof["entries"] for row in by_entry[entry]]
+        invoices = {invoice for row in rows for invoice in row.get("invoice_ref") or []}
+        if (not invoices or any(data["new-ap"].get(i, {}).get("Linked Transaction") != [transaction] for i in invoices)
+                or proof["cents"] != sum(posted_cents[row["id"]] for row in rows)
+                or any(row["id"] in used for row in rows)):
+            raise ValueError("Prior conversion evidence no longer reconciles")
+        used.update(row["id"] for row in rows)
+        records.extend(audit_record(row, "Ledger", posted_cents[row["id"]]) for row in rows)
+    return records
+
+
+def cogs_freight_records(posted_rows, posted_cents):
+    by_entry = defaultdict(int)
+    for row in posted_rows:
+        by_entry[row["entry"]["entry_number"]] += posted_cents[row["id"]]
+    records = []
+    for order in freight_evidence["orders"]:
+        for bill in order["confirmed"]:
+            if (bill["gross"] != sum(by_entry[j] for j in bill["journal"])
+                    or bill["amount"] > bill["gross"] or not bill["journal"]):
+                raise ValueError("Supplier freight bill no longer ties to product cost")
+            invoice = bill["invoice"] or bill["split"][0]
+            row = {"id": invoice, "date": bill["date"], "table": tables["new-ap"][0], "kind": "Supplier invoice freight",
+                   "label": data["new-ap"][invoice].get("Invoice ID") or invoice}
+            record = audit_record(row, "NEW", bill["amount"])
+            record["cents"] = bill["amount"]
+            if len(bill["journal"]) == 1:
+                record["entry"] = bill["journal"][0]
+            else:
+                record["kind"] += " · Journals " + ", ".join(f"{j:06d}" for j in bill["journal"])
+            records.append(record)
+    return records
+
 def cogs_discrepancies(posted_rows, posted_cents, total_difference):
     """Show the signed stock credits and keep unallocated costs at their net amount."""
     credit_explanations = {
@@ -575,10 +674,20 @@ def cogs_discrepancies(posted_rows, posted_cents, total_difference):
                      explanation + " The Airtable chart excludes returns, so it has no matching credit.")] = records
             credits += cents
 
+    if cost_evidence:
+        timing = cogs_timing_records(posted_rows, posted_cents)
+        reasons[("cogs-prior-conversion", "Vendor costs posted this year for earlier conversions",
+                 "These 2026 vendor bills equal the converted item costs on the same transactions from an earlier year. That places the costs in Finance YTD but outside Airtable YTD.")] = timing
+        credits += sum(row["cents"] for row in timing)
+    if freight_evidence:
+        freight = cogs_freight_records(posted_rows, posted_cents)
+        reasons[("cogs-supplier-freight", "Supplier freight included in product cost",
+                 "Supplier documents identify the freight amounts. Finance posted them within COGS. The rows show only the freight, which increases the Finance side and offsets part of the gap.")] = freight
+        credits += sum(row["cents"] for row in freight)
     unresolved = total_difference - credits
     if unresolved:
         description = (
-            "Net difference after stock credits. Converted item costs, vendor bills and stock issued are compared here. "
+            "Net difference after the identified movements, booking dates and freight above. Airtable uses conversion dates. Finance uses bill and inventory dates. "
             "Some bills cover several transactions or lack item links. The available links do not establish which records account for this balance."
         )
         # No record page: the underlying gross amounts cannot be attributed as discrepancies.
@@ -599,11 +708,13 @@ for section_id, title, _, new_rows, cards, _, limited_year in source["sections"]
     ledger_cents = apportion(ledger_rows, None)
     airtable_total, ledger_total = sum(airtable_cents.values()), sum(ledger_cents.values())
     if airtable_card is not None and airtable_total != airtable_card:
-        raise ValueError(f"{section_id}/{period}: source records do not reproduce the NEW chart")
+        raise ValueError(f"{section_id}/ytd: source records do not reproduce the NEW chart")
     delta = ledger_total - airtable_total
     reasons = (cogs_discrepancies(ledger_rows, ledger_cents, delta) if section_id == "cogs"
                else split_changes(section_id, airtable_rows, ledger_rows, airtable_cents, ledger_cents,
                                   new_rows))
+    if section_id == "trashed-product" and cost_evidence:
+        reasons = disposal_discrepancies(airtable_rows, ledger_rows, airtable_cents, ledger_cents)
     if section_id == "freight-in" and freight_evidence:
         reasons = verified_supplier_freight(reasons, freight_evidence)
     reasons = focus_reasons(section_id, reasons)
@@ -622,7 +733,7 @@ for section_id, title, _, new_rows, cards, _, limited_year in source["sections"]
             save(output / version / "ytd" / section_id / reason_id / f"{start // 250 + 1}.json", {"records": records[start:start + 250]})
     entries.sort(key=lambda row: (row["id"] in {"cogs-unresolved", "unresolved-net"}, -abs(row["cents"]), row["id"]))
     if sum(row["cents"] for row in entries) != delta:
-        raise ValueError(f"{section_id}/{period}: reason amounts do not tie out")
+        raise ValueError(f"{section_id}/ytd: reason amounts do not tie out")
     if section_id == "inventory-adjustments":
         note += " This view filters by Inventory Adjusted date. Airtable’s Sum card covers all years."
     result.append({"id": section_id, "title": title, "mapping": mapped, "note": note.strip(),

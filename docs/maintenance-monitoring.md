@@ -83,9 +83,14 @@ the private report with `scripts/build-ledger-discrepancy.py`. Publish using
 the `ledger` argument on `scripts/publish-converted-discrepancy.mjs`. Both
 reports use the existing Maintenance permission.
 
-For historical Freight In reviews with supplier documents, the optional final
-argument to the ledger snapshot builder is a private evidence JSON file for the
+For historical Freight In reviews with supplier documents, the optional argument after the version in the ledger snapshot builder is a private evidence JSON file for the
 same snapshot date. It carries verified supplier invoice amounts, affected
 purchase orders, journal references, and the remaining exceptions. The build
 checks those amounts against the chart population and requires them to add up
 before writing the report. Keep supplier documents and evidence out of Git.
+
+A second private evidence JSON file may supply verified disposal links and
+prior-year conversions matched to posted vendor bills. The builder checks
+the affected journals and dollar amounts, reports the net differences, and
+keeps unallocated COGS separate. Both evidence files must use the same date
+as the report snapshot.
