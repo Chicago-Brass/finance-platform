@@ -210,3 +210,17 @@ test("a disposal without an original vendor can display the current official ven
   assert.deepEqual(event.categories[0].display.vendorNames, ["Official"]);
   assert.deepEqual(pairs(event), [["009.102", "004.010", "1.51"]]);
 });
+
+test("disposal uses the FIN extended total while preserving original quantity and branches", () => {
+  const value = input("For Disposal");
+  value.originals = [
+    { ...value.originals[0], quantity: 10, branch: "Chicago" },
+    { ...value.originals[0], id: rid(8), quantity: 5, branch: "Milwaukee" },
+  ];
+  value.disposalCost = { amountCents: 1001, finIds: [rid(9)] };
+  const { event, allocations } = planCustomerReturn(value);
+  assert.deepEqual(pairs(event), [["009.102", "004.010", "6.67"], ["009.102", "004.010", "3.34"]]);
+  assert.deepEqual(allocations.map(row => row.quantity), [10, 5]);
+  assert.deepEqual(event.categories[0].postings.map(row => row.branch), ["Chicago", "Milwaukee"]);
+  assert.ok(event.categories[0].postings.every(row => row.sourceRecordIds.includes(rid(9))));
+});

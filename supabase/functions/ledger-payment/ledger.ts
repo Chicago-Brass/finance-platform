@@ -147,7 +147,7 @@ interface JournalLine {
 const PAYMENT_TABLE = "tblR61NG9i0giid28";
 const INVOICE_TABLE = "tbldQXuqNEp8G5pfs";
 const INVENTORY_LINE_TABLE = "tblWJa1fBZ5N3Gr2R";
-const inventoryLineRules = new Set(["STK-02", "STK-05", "STK-06", ...Object.values(stockCountRules).map(rule => rule.code)]);
+const inventoryLineRules = new Set(["STK-02", "STK-05", "STK-06", "STK-11", ...Object.values(stockCountRules).map(rule => rule.code)]);
 const inventoryBillRules = new Set(["STK-03A", "STK-03B", "STK-04A", "STK-04B"]);
 const inventoryReturnRules = new Set<string>(Object.values(customerReturnRules).map(rule => rule.code));
 const LEGACY_AMOUNT_ADJUSTMENT_PREFIX = "invoice-amount-adjustment:";

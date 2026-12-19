@@ -21,6 +21,7 @@ export type CustomerReturn = {
   id: string; name?: string; transaction: string; transactionType: string; item: string;
   receivedDate: string; resolved: boolean; outcome: Outcome; quantity: number;
   originals: Original[]; destinations: Destination[]; disposalVendors?: string[];
+  disposalCost?: { amountCents: number; finIds: string[] };
   stockDisposition?: { unitCostCents: number; branch?: string; vendorNames: string[]; po?: string };
   vendorDisposition?: { quantity: number; unitCostCents?: number; branch?: string; vendorNames: string[]; po?: string };
 };
@@ -74,12 +75,21 @@ export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<
       debitAccount: { number: rule.debit }, creditAccount: { number: "004.010" },
     });
   }
+  const disposal = input.disposalCost;
+  if (disposal && (input.outcome !== "For Disposal" || !positive(disposal.amountCents) || !disposal.finIds.length ||
+      disposal.finIds.some(id => !IDs.test(id)) || new Set(disposal.finIds).size !== disposal.finIds.length))
+    throw new Error("Customer disposal needs verified original cost from its FIN PO lines.");
+  let allocatedQuantity = 0;
   const allocations = (stock ? [] : [...input.originals]).sort((a, b) => a.id.localeCompare(b.id)).map(original => {
     const quantity = input.originals.length === 1 ? input.quantity : original.quantity;
     const before = previous.get(original.id) ?? 0;
     if (!vendorReturn && (!Number.isSafeInteger(before) || before < 0 || before + quantity > original.quantity))
       throw new Error("Cumulative customer returns exceed the original shipped quantity.");
-    const amount = vendorReturn ? prorate(original.costCents, quantity, original.quantity)
+    allocatedQuantity += quantity;
+    const amount = disposal ?
+      prorate(disposal.amountCents, allocatedQuantity, input.quantity) -
+        prorate(disposal.amountCents, allocatedQuantity - quantity, input.quantity) :
+      vendorReturn ? prorate(original.costCents, quantity, original.quantity)
       : prorate(original.costCents, before + quantity, original.quantity) - prorate(original.costCents, before, original.quantity);
     if (!positive(amount)) throw new Error("The returned quantity has no positive cost at cent precision.");
     const refs = {
@@ -87,7 +97,7 @@ export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<
       branch: vendorReturn ? disposition?.branch : original.branch,
       poRecordId: vendorReturn ? disposition?.po : original.po,
       sourceRecordIds: [...new Set([input.id, input.transaction, original.id, original.line,
-        ...input.destinations.map(dest => dest.line)].filter((id): id is string => Boolean(id)))],
+        ...input.destinations.map(dest => dest.line), ...(disposal?.finIds ?? [])].filter((id): id is string => Boolean(id)))],
     };
     postings.push({ ...refs, debitAccount: { number: rule.debit }, creditAccount: { number: "004.010" } });
     return { original: original.id, quantity, cents: amount };

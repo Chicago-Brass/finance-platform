@@ -10,7 +10,7 @@ import { AirtableClient } from "../ledger-daily/airtable.ts";
 import { calculateCommitments, saveCommitments, syncCommitmentPage } from "./commitments.ts";
 import { loadAirtableInventory } from "./airtable-source.mjs";
 import { planAirtableInventory } from "./airtable-plan.mjs";
-import { isCustomerReturnCandidate, loadCustomerReturnSources, prepareCustomerReturns } from "./customer-return-source.mjs";
+import { isCustomerReturnCandidate, loadCustomerReturnSources, prepareCustomerReturns, withCustomerDisposalCost } from "./customer-return-source.mjs";
 import { RETURN_MTA_TABLE } from "../_shared/schedule-mta.ts";
 import { ledgerWritebackToken } from "../_shared/ledger-writeback-token.ts";
 import { planCustomerReturn, type CustomerReturn } from "./customer-returns.ts";
@@ -21,6 +21,7 @@ import { accountingDate } from "../_shared/accounting-date.ts";
 import { readSecuringBranch, type InventorySource } from "./customer-allocations.ts";
 import { cancelledAssignment, currentStock, RETURN_TO_STOCK, RETURN_TO_STOCK_ON, stockCheckDeadline } from "./stock-intake.ts";
 import { OPS_BASE } from "../_shared/ops-po-line.ts";
+import { loadWarehouseDisposal, planWarehouseDisposal, recentWarehouseDisposals, WAREHOUSE_DISPOSAL } from "./warehouse-disposal.ts";
 
 const url = Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "");
 const dbUrl = Deno.env.get("SUPABASE_DB_URL");
@@ -76,6 +77,8 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
       select r.plan->'input'=${tx.json(input)}::jsonb or
         (${input.outcome}='For Disposal' and
           ((r.plan->'input')-'disposalVendors'::text)=(${tx.json(input)}::jsonb-'disposalVendors'::text)) or
+        (${input.outcome}='For Disposal' and not (r.plan->'input' ? 'disposalCost') and
+          ((r.plan->'input')-'disposalVendors'::text)=(${tx.json(input)}::jsonb-'disposalVendors'::text-'disposalCost'::text)) or
         (${input.outcome}='Add To Stock' and
           ((r.plan->'input') #- '{stockDisposition,vendorNames}') =
           (${tx.json(input)}::jsonb #- '{stockDisposition,vendorNames}')) or
@@ -97,6 +100,8 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
       return { status: "duplicate", journalEntryIds: [saved.journal_id] };
     }
     if (componentConflict) throw new Error(componentReview);
+    if (input.outcome === "For Disposal" && !input.disposalCost)
+      throw new Error("The disposal needs FIN Original Cost Extended before posting.");
     const originals = input.originals.map(row => row.id);
     const prior = await tx<{ original: string; quantity: number }[]>`
       select a.original, sum(a.quantity)::integer as quantity
@@ -550,17 +555,56 @@ async function returnDirect(run: InventoryAttemptRun, input: Cancellation) {
   });
 }
 
+async function syncWarehouseDisposal(client: AirtableClient, recordId: string, dryRun: boolean) {
+  const source = await loadWarehouseDisposal(client, recordId);
+  if (!source) return { status: "skipped" };
+  const ids = [source.id, ...(source.parent ? [source.parent] : [])];
+  return await db().begin(async tx => {
+    await lock(tx, [...ids, source.finId]);
+    const prior = await tx<{ id: string; status: string; rule: string | null; source: string | null }[]>`
+      select distinct j.id::text, j.status, j.rule_code as rule, j.source_record_id as source
+      from public.journal_entries j join public.journal_lines l on l.entry_id=j.id
+      where j.status in ('posted','pending') and j.reverses_entry_id is null
+      and l.account_code='009.102' and l.debit>0 and (
+        j.source_record_id=${source.id} or l.airtable_record_ids && array[${source.id},${source.finId}]::text[]
+        or l.airtable_record_id in (${source.id},${source.finId})
+        or (j.rule_code='MAN-01' and j.entry_date=${source.date}::date and l.debit=${source.amountCents}::numeric/100.0)
+      )`;
+    if (prior.some(row => row.rule !== WAREHOUSE_DISPOSAL || row.source !== source.id))
+      return { status: "waiting", reason: "A linked disposal or possible manual match already exists." };
+    if (prior.length && dryRun) return { status: prior[0].status, journalEntryIds: prior.map(row => row.id) };
+    const basis = await tx<{ branch: string | null; amount: string }[]>`
+      select l.branch, (sum(case when j.status='posted' then l.debit else 0 end-l.credit)*100)::text as amount
+      from public.journal_lines l join public.journal_entries j on j.id=l.entry_id
+      where l.account_code='131.300' and j.status in ('posted','pending') and j.entry_date<=${source.date}::date
+      and (j.source_record_id=any(${ids}::text[]) or l.airtable_record_ids && ${ids}::text[]
+        or l.airtable_record_id=any(${ids}::text[]))
+      group by l.branch having sum(case when j.status='posted' then l.debit else 0 end-l.credit)>0`;
+    if (!prior.length && (basis.length !== 1 || Number(basis[0].amount) < source.amountCents))
+      return { status: "waiting", reason: "Verify the booked on-hand stock cost before disposing this line.", amountCents: source.amountCents };
+    // Replays use the saved branch even after the pending disposal has reserved the prior stock.
+    const [saved] = prior.length ? await tx<{ branch: string | null }[]>`
+      select branch from public.journal_lines where entry_id=${prior[0].id}::uuid and account_code='009.102'` : [];
+    const event = planWarehouseDisposal(source, (saved ? saved.branch : basis[0]?.branch) ?? undefined);
+    if (dryRun) return { status: "ready", event };
+    const result = await postPayment(db(), event, { transaction: tx, inventory: true, allowAdditionalCategories: true });
+    return { status: result.status ?? (result.duplicateCount ? "duplicate" : "posted"), journalEntryIds: result.journalEntryIds };
+  });
+}
+
 async function syncStockChanges(dryRun: boolean) {
   const started = Date.now();
   const token = ledgerWritebackToken(OPS_LINE, production);
   if (!token) throw new Error("OPS ledger access is unavailable.");
-  const client = new AirtableClient(token, stockCheckDeadline(started), fetch, { readOnly: true });
+  const client = new AirtableClient(Deno.env.get("AIRTABLE_PAT") ?? token, stockCheckDeadline(started), fetch,
+    { readOnly: true, linkedSourceReadToken: token });
   const [returnFlag, returnDate] = await Promise.all([
     client.sourceField(OPS_BASE, OPS_LINE, RETURN_TO_STOCK),
     client.sourceField(OPS_BASE, OPS_LINE, RETURN_TO_STOCK_ON),
   ]);
   const after = new Date(Date.now() - 3 * 86400000).toISOString();
-  const candidates: string[] = [];
+  const disposals = await recentWarehouseDisposals(client, after.slice(0, 10));
+  const candidates = [...disposals];
   let offset: string | undefined;
   do {
     const page = await client.querySourceRecords(OPS_BASE, OPS_LINE,
@@ -593,7 +637,8 @@ async function syncStockChanges(dryRun: boolean) {
   // The watcher shares Airtable's request budget with native hooks.
   for (const { id } of selected) {
     try {
-      const { status } = await syncOpsLine(id, dryRun, undefined, stockCheckDeadline(started));
+      const { status } = disposals.has(id) ? await syncWarehouseDisposal(client, id, dryRun)
+        : await syncOpsLine(id, dryRun, undefined, stockCheckDeadline(started));
       results[status] = (results[status] ?? 0) + 1;
     } catch (error) {
       console.error("Inventory stock check failed", { id, error: error instanceof Error ? error.message : "Unknown error" });
@@ -640,11 +685,32 @@ async function syncCustomerReturn(recordId: string, token: string, opsToken: str
   }
   const { ready, held } = prepareCustomerReturns(evidence, "0001-01-01", "9999-12-31");
   if (!ready.length) return { status: "waiting", reason: held[0]?.reason ?? "The owning return and OPS disposition are incomplete." };
-  if (dryRun && ready[0].componentConflict) return { status: "waiting", reason: componentReview };
-  if (dryRun) return { status: "ready", rule: ready[0].plan.event.categories[0].ruleCode, date: ready[0].plan.event.entryDate };
+  const candidate = ready[0];
+  if (dryRun && candidate.componentConflict) return { status: "waiting", reason: componentReview };
+  let input = candidate.input as CustomerReturn;
+  if (input.outcome === "For Disposal") {
+    const financeToken = Deno.env.get("AIRTABLE_PAT");
+    if (!financeToken) throw new Error("FIN disposal cost access is unavailable.");
+    const finance = new AirtableClient(financeToken, deadline, fetch, { readOnly: true });
+    try {
+      input = await withCustomerDisposalCost(input, evidence.lines, finance);
+    } catch (error) {
+      const [legacy] = await db().begin(async tx => {
+        await tx`set local role service_role`;
+        return tx`select 1 from ledger_private.inventory_customer_returns r join public.journal_entries j on j.id=r.journal_id
+          where r.return_mta_id=${recordId} and j.status='posted' and not (r.plan->'input' ? 'disposalCost')`;
+      });
+      if (!legacy) return { status: "waiting", reason: error instanceof Error ? error.message : "FIN disposal cost is unavailable." };
+    }
+  }
+  if (dryRun) {
+    const { event } = planCustomerReturn(input);
+    return { status: "ready", rule: event.categories[0].ruleCode, date: event.entryDate,
+      ...(input.disposalCost && { amountCents: input.disposalCost.amountCents }) };
+  }
   const run = new InventoryAttemptRun(runKey);
   try {
-    const result = await postCustomerReturn(run, ready[0].input, ready[0].componentConflict);
+    const result = await postCustomerReturn(run, input, candidate.componentConflict);
     const links = await syncLedgerLinks(db(), { tableId: RETURN_MTA_TABLE, recordId }, token, fetch, deadline);
     await run.finish(db(), "succeeded");
     await returnRetry(recordId, true);
@@ -698,6 +764,13 @@ Deno.serve(async request => {
       return Response.json(await syncInventorySourceLinks(db(), tableId, ids, token, client.fetch.bind(client), deadline, dryRun, removed));
     }
     if (input.mode === "sync-vendor-bill" && production) return Response.json(await syncVendorBill(input));
+    if (input.mode === "warehouse-disposal-sync") {
+      const token = Deno.env.get("AIRTABLE_PAT");
+      const opsToken = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? token;
+      if (!token || !opsToken) return Response.json({ error: "FIN or OPS read access is unavailable." }, { status: 503 });
+      const client = new AirtableClient(token, Date.now() + 80_000, fetch, { readOnly: true, linkedSourceReadToken: opsToken });
+      return Response.json(await syncWarehouseDisposal(client, input.recordId, input.dryRun === true));
+    }
     if (input.mode === "sync-stock-changes" && production) return Response.json(await syncStockChanges(input.dryRun === true));
     if (input.mode === "sync-ops-line" && production) {
       if (input.deferReturnLinks && !service) return Response.json({ error: "Service access required." }, { status: 403 });

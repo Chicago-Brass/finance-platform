@@ -1,6 +1,7 @@
 import { customerReturnRules, planCustomerReturn, RETURN_MTA_BASE, RETURN_MTA_TABLE } from "./customer-returns.ts";
 import { RETURN_MTA_LEDGER } from "../_shared/schedule-mta.ts";
 import { IDs, validDate } from "./plan.ts";
+import { readFinDisposalCost } from "./warehouse-disposal.ts";
 
 const OPS = "appHRH3XsxSDnNc6u";
 const TRANSACTIONS = "tblm091Iu5d3IPfaK", PO_MIRROR = "tblU59IITh1ncOA2w";
@@ -16,7 +17,7 @@ const mta = {
 const tx = { type: "fldZz3X8otDZ5yShV", items: "fldaXDqn6jU5sHSdO" };
 const mirror = { opsId: "fldl2VLRmAYt4BqHX", returns: "fldiGhXnLJGTJ0pDC" };
 const line = { po: "fld7nm9bfocUuT8td", quantity: "fldMSFjEYFAPyvdFm", outcome: "fldLO5tEkjGPM9MT9",
-  disposed: "fldPabsQCU720JJA8", disposedOn: "fldpPlEQAO5pAQ2xY", received: "fldY9T0Qxah7Kx9iF" };
+  item: "fldpESgdr8JuTzKPH", disposed: "fldPabsQCU720JJA8", disposedOn: "fldpPlEQAO5pAQ2xY", received: "fldY9T0Qxah7Kx9iF" };
 const po = { type: "fldHPzffArRiUOPQq", status: "fld2Hl3xfBE8uEvgj", vendor: "fldlByyUNYX9DKjfZ" };
 const vendorName = "fldr94k5LMJE2P8NH";
 const day = value => typeof value === "string" ? value.slice(0, 10) : "";
@@ -142,6 +143,27 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
   }
   ready.sort((a, b) => a.plan.event.entryDate.localeCompare(b.plan.event.entryDate) || a.input.id.localeCompare(b.input.id));
   return { ready, held };
+}
+
+export async function withCustomerDisposalCost(input, opsLines, financeClient) {
+  if (input.outcome !== "For Disposal") return input;
+  const sourceLines = new Map(opsLines.map(row => [row.id, row.fields]));
+  const disposed = input.destinations.map(({ line: id, date }) => {
+    const fields = sourceLines.get(id);
+    return { item: fields?.[line.item], quantity: Math.abs(qty(fields?.[line.quantity])), date };
+  });
+  if (new Set(input.destinations.map(dest => dest.line)).size !== disposed.length ||
+      disposed.some(row => typeof row.item !== "string" || !row.quantity) ||
+      disposed.reduce((sum, row) => sum + row.quantity, 0) !== input.quantity)
+    throw new Error("The disposed PO line quantities must cover this customer return exactly.");
+  const costs = [];
+  for (const { item, quantity, date } of disposed)
+    costs.push(await readFinDisposalCost(financeClient, item, quantity / 10, date));
+  const finIds = costs.map(cost => cost.finId).sort();
+  const amountCents = costs.reduce((sum, cost) => sum + cost.amountCents, 0);
+  if (!amountCents || new Set(finIds).size !== costs.length)
+    throw new Error("The returned goods need a unique positive Original Cost Extended.");
+  return { ...input, disposalCost: { amountCents, finIds } };
 }
 
 export async function loadCustomerReturnSources(client, recordId, opsClient = client) {

@@ -166,7 +166,7 @@ def posted_for(section, codes):
             continue
         rule = entry.get("rule_code")
         if code == "009.102":
-            disposal = rule == "STK-10" or (
+            disposal = rule in ("STK-10", "STK-11") or (
                 not rule and (entry.get("description") or "").startswith("Warehouse stock disposal - ")
             )
             if disposal != (section == "trashed-product"):

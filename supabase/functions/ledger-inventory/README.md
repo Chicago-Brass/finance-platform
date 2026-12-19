@@ -76,7 +76,7 @@ The source loader uses read-only Airtable calls. Test journals stay in develop. 
 The Schedule MTA is the source for STK-08 through STK-10. Require a linked Return Transaction,
 a physical return receipt, Return Fully Resolved and the selected When Received Back outcome.
 When Received Back determines the outcome. Only the vendor-return rule checks the parent PO type.
-Vendor returns and disposal use Return's Original MTA for cost. Disposal verifies the original item and shipment.
+Vendor returns use the original MTA for cost. Disposal verifies the original item and shipment for quantity and branch, then uses the disposed FIN PO lines' Original Cost Extended.
 Vendor returns use the current return MTA item and the matching quantity on the linked OPS Return PO lines.
 Live intake holds a new return for review when a single original has both a different item and a different positive unit cost. Verify component pricing against the Return PO and credit. A matching posted disposition still deduplicates before this check.
 Multiple original costs require a complete quantity allocation. Retries preserve the recorded disposition and quantity.
@@ -86,8 +86,8 @@ Multiple original costs require a complete quantity allocation. Retries preserve
 - STK-09 restores cost from COGS to Pending Return Processing after the linked Return PO reaches
   Fully Received. Ignore an unreceived placeholder without a PO if the fully received Return PO lines
   cover the return MTA quantity. The vendor credit is a later AP event.
-- STK-10 debits Inventory Adjustments and credits COGS at original item cost. The linked OPS
-  line must show Dispose Stock and an actual Stock Disposed Date.
+- STK-10 debits Inventory Adjustments and credits COGS using Original Cost Extended from the
+  matching FIN PO lines. The linked OPS line must show Dispose Stock and an actual Stock Disposed Date.
 
 The replay reads Schedule and OPS via Airtable, then sends verified evidence to hosted develop.
 Use a private output directory. The optional final argument restricts the replay to one return MTA.
@@ -207,3 +207,12 @@ missing links on unchanged quantities. Resume the watcher after checking the lin
 A FIN bill snapshot uses the net Invoice Amount only if the gross payable on STK-04A and
 STK-04B agrees with that amount after applying Discount Lines Total. Do not include GRNI
 clearing lines or replace an established snapshot on a normal retry.
+
+## Warehouse stock disposal
+
+STK-11 uses the OPS disposal flag and date to find a unique disposed FIN PO line. It uses
+the FIN line's **Original Cost Extended** once, then debits 009.102 and credits 131.300.
+The recent stock check discovers warehouse disposals. The same validation is available
+for one OPS PO line through `warehouse-disposal-sync`. Finance approves the pending journal.
+Missing or ambiguous FIN lines and disposals without sufficient linked stock cost wait for
+source review. Placeholders, zero-cost items and customer returns are excluded from this rule.

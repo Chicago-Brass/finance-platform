@@ -1,7 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { AirtableClient } from "../../supabase/functions/ledger-daily/airtable.ts";
-import { loadCustomerReturnSources, prepareCustomerReturns } from "../../supabase/functions/ledger-inventory/customer-return-source.mjs";
+import { loadCustomerReturnSources, prepareCustomerReturns, withCustomerDisposalCost } from "../../supabase/functions/ledger-inventory/customer-return-source.mjs";
+import { planCustomerReturn } from "../../supabase/functions/ledger-inventory/customer-returns.ts";
 import { validDate } from "../../supabase/functions/ledger-inventory/plan.ts";
 
 const [output, from, through, mode = "local", recordId] = process.argv.slice(2);
@@ -11,7 +12,16 @@ const token = process.env.AIRTABLE_API;
 if (!token) throw Error("Airtable read-only token is required.");
 const client = new AirtableClient(token, Date.now() + 350_000, fetch, { readOnly: true, maxRequests: 400 });
 const source = await loadCustomerReturnSources(client, recordId);
-const { ready, held } = prepareCustomerReturns(source, from, through);
+const prepared = prepareCustomerReturns(source, from, through);
+const ready = [], { held } = prepared;
+for (const row of prepared.ready) {
+  try {
+    const input = await withCustomerDisposalCost(row.input, source.lines, client);
+    ready.push({ ...row, input, plan: planCustomerReturn(input) });
+  } catch (error) {
+    held.push({ id: row.input.id, outcome: row.input.outcome, reason: error.message });
+  }
+}
 const results = [];
 if (mode !== "local") {
   const host = process.env.DEVELOP_SUPABASE_URL?.replace(/\/$/, "");
