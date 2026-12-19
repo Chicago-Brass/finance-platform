@@ -7,6 +7,7 @@ export type DiscrepancyReason = {
   count: number;
   cents: number;
   resolved?: boolean;
+  pending?: "shipment";
 };
 
 export type DiscrepancySection = {

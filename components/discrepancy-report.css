@@ -47,5 +47,7 @@
   .discrepancy-record-table { min-width: 32rem; }
 }
 
-.discrepancy-resolved { display: inline-block; margin-inline-start: .45rem; padding: .1rem .45rem; border-radius: 999px; background: #e3f4e8; color: #215735; font-size: .8em; font-weight: 650; }
-.discrepancy-drawer-summary .discrepancy-resolved { margin: 0 0 .3rem; }
+.discrepancy-pill { display: inline-block; margin-inline-start: .45rem; padding: .1rem .45rem; border-radius: 999px; font-size: .8em; font-weight: 650; }
+.discrepancy-pill-resolved { background: #e3f4e8; color: #215735; }
+.discrepancy-pill-shipment { background: #fff0d2; color: #704500; }
+.discrepancy-drawer-summary .discrepancy-pill { margin: 0 0 .3rem; }
