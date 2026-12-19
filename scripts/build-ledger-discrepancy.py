@@ -1,6 +1,6 @@
 """Build a NEW Airtable versus posted Finance snapshot from private extracts.
 
-Usage: python3 scripts/build-ledger-discrepancy.py AIRTABLE_DIR LEDGER_DIR OUTPUT_DIR AS_OF VERSION
+Usage: python3 scripts/build-ledger-discrepancy.py AIRTABLE_DIR LEDGER_DIR OUTPUT_DIR AS_OF VERSION [FREIGHT_EVIDENCE]
 """
 import json
 import os
@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 os.umask(0o077)
-airtable, ledger, output, as_of, version = sys.argv[1:]
+airtable, ledger, output, as_of, version, *evidence_paths = sys.argv[1:]
 ledger, output = Path(ledger), Path(output)
 sys.argv = [sys.argv[0], airtable, str(output), as_of, version]
 source = runpy.run_path(str(Path(__file__).with_name("build-converted-discrepancy.py")))
@@ -21,6 +21,11 @@ apportion = source["apportioned_cents"]
 rounded = source["rounded"]
 save = source["save"]
 year = as_of[:4]
+freight_evidence = None
+if evidence_paths:
+    freight_evidence = json.loads(Path(evidence_paths[0]).read_text())
+    if freight_evidence["asOf"] != as_of:
+        raise ValueError("Supplier bill evidence must cover the report snapshot date")
 
 def read(name):
     return json.loads((ledger / f"{name}.json").read_text(), parse_float=Decimal)
@@ -252,6 +257,67 @@ def matched_difference(section, key, left, right, chart, posted, left_cents, rig
         record["date"] = right[0]["date"]
     return [record]
 
+
+def verified_supplier_freight(reasons, evidence):
+    """Replace the purchase order rollup remainder with amounts checked on supplier bills."""
+    unresolved = {}
+    for reason in list(reasons):
+        if reason[0] in UNRESOLVED_GROUPS["freight-in"]:
+            for row in reasons.pop(reason):
+                unresolved[row["id"]] = row
+    evidence_ids = {order["chartInvoice"] for order in evidence["orders"]}
+    if set(unresolved) != evidence_ids or len(evidence_ids) != len(evidence["orders"]):
+        raise ValueError("Supplier evidence no longer matches the unresolved chart invoices")
+    billed_records, prior_records = [], []
+    for order in evidence["orders"]:
+        chart = unresolved[order["chartInvoice"]]
+        if chart["sourceCents"] != order["chartCents"]:
+            raise ValueError("Airtable freight differs from the verified snapshot")
+        for category, records in (("confirmed", billed_records), ("prior", prior_records)):
+            for bill in order[category]:
+                invoice = bill["invoice"] or bill["split"][0]
+                fields = data["new-ap"][invoice]
+                if order["purchaseOrder"] not in fields.get("Related Purchase Order", []):
+                    raise ValueError("Supplier bill no longer links to the verified purchase order")
+                row = {
+                    "id": invoice, "label": fields.get("Invoice ID") or invoice, "date": bill["date"],
+                    "table": tables["new-ap"][0], "kind": "Supplier bill",
+                }
+                record = audit_record(row, "NEW", bill["amount"])
+                if bill["journal"]:
+                    record["kind"] += " · Journal " + ", ".join(f"{j:06d}" for j in bill["journal"])
+                if len(bill["journal"]) == 1:
+                    record["entry"] = bill["journal"][0]
+                if not bill["invoice"]:
+                    record["label"] += " · one supplier bill split across two Finance entries"
+                    record["counterpart"] = {"id": bill["split"][1], "table": tables["new-ap"][0]}
+                records.append(record)
+    reasons[("freight-confirmed-in-cost", "Supplier freight posted within product cost",
+             "The supplier bills show these freight charges. Finance posted the full bill amounts to product cost, "
+             "with no separate Freight In line. The amount shown is only the freight on each bill. "
+             "For the INOX final bill, the charge appears once across two Finance entries.")] = billed_records
+    reasons[("freight-prior-supplier-bills", "Freight charged on supplier bills from 2025",
+             "Airtable brings purchase order freight into 2026 when another invoice on the same order is counted. "
+             "These supplier bills show that this part was already charged in 2025.")] = prior_records
+    remaining = sum(r["cents"] for r in unresolved.values()) - sum(
+        r["cents"] for r in billed_records + prior_records
+    )
+    exceptions = evidence["exceptions"]
+    if remaining != -sum(entry["cents"] for entry in exceptions):
+        raise ValueError("Supplier freight exceptions do not add up to the remaining net difference")
+    for index, entry in enumerate(exceptions, 1):
+        label = entry["label"]
+        description = entry["description"]
+        if len(entry["billIds"]) == 1:
+            invoice = entry["billIds"][0]
+            fields = data["new-ap"][invoice]
+            row = {"id": invoice, "label": fields.get("Invoice ID") or invoice,
+                   "date": fields.get("Invoice Date"), "table": tables["new-ap"][0], "kind": "Supplier bill"}
+            detail = [audit_record(row, "NEW", entry["cents"])]
+        else:
+            detail = -entry["cents"]
+        reasons[(f"freight-verified-exception-{index}", label, description)] = detail
+    return reasons
 
 def focus_reasons(section, reasons):
     result = {}
@@ -538,6 +604,8 @@ for section_id, title, _, new_rows, cards, _, limited_year in source["sections"]
     reasons = (cogs_discrepancies(ledger_rows, ledger_cents, delta) if section_id == "cogs"
                else split_changes(section_id, airtable_rows, ledger_rows, airtable_cents, ledger_cents,
                                   new_rows))
+    if section_id == "freight-in" and freight_evidence:
+        reasons = verified_supplier_freight(reasons, freight_evidence)
     reasons = focus_reasons(section_id, reasons)
     entries = []
     for (reason_id, label, description), records in reasons.items():

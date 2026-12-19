@@ -82,3 +82,10 @@ Capture Finance data with `scripts/read-discrepancy-ledger.mjs`, then build
 the private report with `scripts/build-ledger-discrepancy.py`. Publish using
 the `ledger` argument on `scripts/publish-converted-discrepancy.mjs`. Both
 reports use the existing Maintenance permission.
+
+For historical Freight In reviews with supplier documents, the optional final
+argument to the ledger snapshot builder is a private evidence JSON file for the
+same snapshot date. It carries verified supplier invoice amounts, affected
+purchase orders, journal references, and the remaining exceptions. The build
+checks those amounts against the chart population and requires them to add up
+before writing the report. Keep supplier documents and evidence out of Git.
