@@ -176,6 +176,7 @@ function ReasonStatusPill({ status }: { status?: SectionStatus | "resolved" | Di
       resolved: "Resolved",
       shipment: "Awaiting shipment",
       decision: "Pending decision",
+      ram: "Waiting For Ram To Resolve",
       verification: "Resolved · Pending verification",
     }[status]}
   </span>;
