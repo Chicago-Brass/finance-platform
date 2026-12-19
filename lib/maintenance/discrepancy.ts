@@ -6,6 +6,7 @@ export type DiscrepancyReason = {
   description: string;
   count: number;
   cents: number;
+  resolved?: boolean;
 };
 
 export type DiscrepancySection = {

@@ -29,7 +29,7 @@ for (const period of report === "ledger" ? ["ytd"] : ["ytd", "all"]) {
   for (const section of summary.periods[period]) {
     if (!safeSlug.test(section.id)) throw new Error("Invalid section identifier.");
     const expectedAmount = section.differenceCents ?? section.newCents ?? section.oldCents;
-    const reasonAmount = section.reasons.reduce((sum, reason) => sum + reason.cents, 0);
+    const reasonAmount = section.reasons.reduce((sum, reason) => reason.resolved ? sum : sum + reason.cents, 0);
     if (expectedAmount !== null && reasonAmount !== expectedAmount) throw new Error(`Unbalanced section: ${section.id}`);
     for (const reason of section.reasons) {
       if (!safeSlug.test(reason.id)) throw new Error("Invalid reason identifier.");

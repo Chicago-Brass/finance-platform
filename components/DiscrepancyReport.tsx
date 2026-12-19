@@ -106,7 +106,7 @@ export function DiscrepancyReport() {
           <tbody>{sections.map(row => <tr key={row.id} className="discrepancy-selectable"
             onClick={event => { if (!(event.target as HTMLElement).closest("button")) open(row.id, null); }}>
             <th scope="row"><button className="discrepancy-row-button" type="button" onClick={() => open(row.id, null)}>
-              {row.title}</button></th>
+              {row.title}</button>{row.differenceCents === 0 && row.reasons.some(reason => reason.resolved) && <ResolvedPill />}</th>
             {ledger && <td className="discrepancy-ledger-account">{row.mapping || "Unmapped"}</td>}
             <td>{money(row.oldCents)}</td><td>{money(row.newCents)}</td><td>{money(row.differenceCents)}</td>
           </tr>)}</tbody>
@@ -119,6 +119,10 @@ export function DiscrepancyReport() {
       : <SectionDrawer key={section.id} section={section} leftLabel={leftLabel} rightLabel={rightLabel}
           onSelect={row => open(section.id, row.id)} onClose={() => close(true)} />)}
   </section>;
+}
+
+function ResolvedPill() {
+  return <span className="discrepancy-resolved">Resolved</span>;
 }
 
 function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
@@ -144,7 +148,7 @@ function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
           <tbody>{section.reasons.map(reason => <tr key={reason.id} className={reason.count ? "discrepancy-selectable" : undefined}
             onClick={reason.count ? event => { if (!(event.target as HTMLElement).closest("button")) onSelect(reason); } : undefined}>
             <th scope="row">{reason.count ? <button type="button" className="discrepancy-row-button" onClick={() => onSelect(reason)}>
-              {reason.label}</button> : reason.label}
+              {reason.label}</button> : reason.label}{reason.resolved && <ResolvedPill />}
               <span className="discrepancy-reason-description">{reason.description}</span></th>
             <td>{reason.count ? number(reason.count) : "-"}</td><td>{money(reason.cents)}</td>
           </tr>)}</tbody>
@@ -183,15 +187,16 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
       closeLabel="Back to section" onClose={onClose} />
     <div className="discrepancy-drawer-body">
       <div className="discrepancy-drawer-summary">
+        {reason.resolved && <ResolvedPill />}
         <p id="discrepancy-records-description">{reason.description}</p>
-        <strong>{money(reason.cents)} · {number(reason.count)} {reason.count === 1 ? "record" : "records"}</strong>
+        <strong>{reason.resolved && "Original difference "}{money(reason.cents)} · {number(reason.count)} {reason.count === 1 ? "record" : "records"}</strong>
       </div>
       {query.pending && <p role="status">Loading records…</p>}
       {query.error && <p role="alert">These records could not be loaded. <Button onClick={query.retry}>Retry</Button></p>}
       {query.data && <div className="discrepancy-drawer-table">
         <SidebarTable className="discrepancy-record-table"><thead><tr>
           <th scope="col">Record</th><th scope="col">Date</th>
-          <th scope="col" className="num">Difference</th><th scope="col">Audit</th>
+          <th scope="col" className="num">{reason.resolved ? "Original difference" : "Difference"}</th><th scope="col">Audit</th>
         </tr></thead><tbody>{query.data.records.map(record => <tr key={`${record.side}-${record.table}-${record.id}`}>
           <td><span className="discrepancy-record-name" title={`${record.label} · ${record.side} · ${record.kind}`}>
             {record.label}</span></td>
