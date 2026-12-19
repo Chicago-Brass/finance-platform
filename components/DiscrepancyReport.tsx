@@ -27,7 +27,10 @@ type SectionStatus = "fully-resolved" | "partially-resolved";
 
 function sectionStatus(section: DiscrepancySection): SectionStatus | undefined {
   const { reasons } = section;
-  if (!reasons.length || reasons.some(reason => !reason.resolved && !reason.pending)) return;
+  if (!reasons.length) {
+    return section.reviewed && section.differenceCents === 0 ? "fully-resolved" : undefined;
+  }
+  if (reasons.some(reason => !reason.resolved && !reason.pending)) return;
   return reasons.every(reason => reason.resolved || reason.pending === "verification")
     ? "fully-resolved"
     : "partially-resolved";
