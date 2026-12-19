@@ -23,8 +23,17 @@ const number = (count: number) => count.toLocaleString("en-US");
 const periods = [{ value: "ytd", label: "Year to date" }, { value: "all", label: "All time" }] as const;
 const airtableRecord = (table: string, id: string) => `https://airtable.com/app0Q1UMEdUeWl538/${table}/${id}`;
 
-function isResolvedSection(section: DiscrepancySection) {
-  return section.differenceCents === 0 && section.reasons.length > 0 && section.reasons.every(reason => reason.resolved);
+type SectionStatus = "fully-resolved" | "partially-resolved";
+
+function sectionStatus(section: DiscrepancySection): SectionStatus | undefined {
+  if (!section.reasons.some(reason => reason.resolved)) return;
+  return section.differenceCents === 0 && section.reasons.every(reason => reason.resolved && !reason.pending)
+    ? "fully-resolved" : "partially-resolved";
+}
+
+function reasonOrder(reason: DiscrepancyReason) {
+  if (reason.resolved) return reason.pending ? 2 : 3;
+  return reason.pending ? 1 : 0;
 }
 
 export function DiscrepancyReport() {
@@ -38,7 +47,6 @@ export function DiscrepancyReport() {
   const rightLabel = ledger ? "Ledger" : "New";
   const snapshot = useReportQuery<DiscrepancySnapshot>(ledger ? `${api}?report=ledger` : api);
   const sections = snapshot.data?.periods[period];
-  const orderedSections = sections && [...sections].sort((a, b) => Number(isResolvedSection(a)) - Number(isResolvedSection(b)));
   const section = sections?.find(row => row.id === params.get("section"));
   const reason = section?.reasons.find(row => row.id === params.get("reason") && row.count > 0);
 
@@ -105,16 +113,19 @@ export function DiscrepancyReport() {
       </div>
       {snapshot.pending && <p role="status">Loading comparison…</p>}
       {snapshot.error && <p role="alert">The comparison could not be loaded. <Button onClick={snapshot.retry}>Retry</Button></p>}
-      {orderedSections && <div className="discrepancy-overview">
+      {sections && <div className="discrepancy-overview">
         <table className="discrepancy-table">
           <thead><tr><th scope="col">Section</th>{ledger && <th scope="col" className="discrepancy-ledger-account">Ledger account</th>}<th scope="col">{leftLabel}</th><th scope="col">{rightLabel}</th><th scope="col">Difference</th></tr></thead>
-          <tbody>{orderedSections.map(row => <tr key={row.id} className={isResolvedSection(row) ? "discrepancy-selectable discrepancy-row-resolved" : "discrepancy-selectable"}
-            onClick={event => { if (!(event.target as HTMLElement).closest("button")) open(row.id, null); }}>
-            <th scope="row"><button className="discrepancy-row-button" type="button" onClick={() => open(row.id, null)}>
-              {row.title}</button>{isResolvedSection(row) && <ReasonStatusPill status="resolved" />}</th>
-            {ledger && <td className="discrepancy-ledger-account">{row.mapping || "Unmapped"}</td>}
-            <td>{money(row.oldCents)}</td><td>{money(row.newCents)}</td><td>{money(row.differenceCents)}</td>
-          </tr>)}</tbody>
+          <tbody>{sections.map(row => {
+            const status = sectionStatus(row);
+            return <tr key={row.id} className={status === "fully-resolved" ? "discrepancy-selectable discrepancy-row-resolved" : "discrepancy-selectable"}
+              onClick={event => { if (!(event.target as HTMLElement).closest("button")) open(row.id, null); }}>
+              <th scope="row"><button className="discrepancy-row-button" type="button" onClick={() => open(row.id, null)}>
+                {row.title}</button><ReasonStatusPill status={status} /></th>
+              {ledger && <td className="discrepancy-ledger-account">{row.mapping || "Unmapped"}</td>}
+              <td>{money(row.oldCents)}</td><td>{money(row.newCents)}</td><td>{money(row.differenceCents)}</td>
+            </tr>;
+          })}</tbody>
         </table>
       </div>}
     </div>
@@ -126,10 +137,17 @@ export function DiscrepancyReport() {
   </section>;
 }
 
-function ReasonStatusPill({ status }: { status?: "resolved" | DiscrepancyReason["pending"] }) {
+function ReasonStatusPill({ status }: { status?: SectionStatus | "resolved" | DiscrepancyReason["pending"] }) {
   if (!status) return null;
   return <span className={`discrepancy-pill discrepancy-pill-${status}`}>
-    {{ resolved: "Resolved", shipment: "Awaiting shipment", decision: "Pending decision", verification: "Resolved · Pending verification" }[status]}
+    {{
+      "fully-resolved": "Fully resolved",
+      "partially-resolved": "Partially resolved",
+      resolved: "Resolved",
+      shipment: "Awaiting shipment",
+      decision: "Pending decision",
+      verification: "Resolved · Pending verification",
+    }[status]}
   </span>;
 }
 
@@ -137,7 +155,7 @@ function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
   section: DiscrepancySection; leftLabel: string; rightLabel: string;
   onSelect: (reason: DiscrepancyReason) => void; onClose: () => void;
 }) {
-  const reasons = [...section.reasons].sort((a, b) => Number(Boolean(a.resolved)) - Number(Boolean(b.resolved)));
+  const reasons = [...section.reasons].sort((a, b) => reasonOrder(a) - reasonOrder(b));
   const balances = [
     { label: leftLabel, value: section.oldCents },
     { label: rightLabel, value: section.newCents },
