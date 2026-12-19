@@ -1,3 +1,4 @@
+import { FREIGHT_IN_AIRTABLE_ACCOUNT, ownsFreightLine } from "../_shared/vendor-freight.ts";
 import { buildPlan } from './plan.ts';
 import { customerAllocation, repeatedMtaLinks } from './customer-allocations.ts';
 import { calculateCommitments } from './commitments.ts';
@@ -41,7 +42,6 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     finMirrors.set(po, finMirrors.has(po) ? null : id);
   }
   const excluded = new Set(['rec361wUM7OpTkzaj', 'recMGdA8JrxuxAFeS', 'recV3DduaAU8fibUC', 'rec09TLJJNYBZozcV']);
-  const freightAccount = 'recTt7QryOOrXejhg';
   const byPo = new Map(), poBills = new Map(), bills = new Map(), commitments = new Map(), excludedBills = new Map();
   const allBills = index([...data.ap, ...data.bills]);
   const allExpectedBills = new Map();
@@ -101,13 +101,17 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     const day = date(source.fldGR6gQtFWyhcXXl ?? source.fldXJoZAnIqZEogOy);
     if (!day || day > through || source.fldXwodwAuXLJt5rP !== 'AP - Product' || source.fld9e6yDIv0PtBDV0 !== 'AP' ||
         source.fldbovm1ab4HOZDBe || source.fldzBwCXyQQMSTf7p || source.fld2YNpvvqweloE6S === 'Voided' || source.fldYZBfXWpNCWd0sg) continue;
-    const invoiceItems = (source.fldF0uqCMkPgwuIes ?? []).map(id => invoiceLines.get(id));
+    const invoiceItems = unique(source.fldF0uqCMkPgwuIes ?? []).map(id => invoiceLines.get(id));
     const actualItems = invoiceItems.filter(row => row?.fldchdpL3w2aXfm4P === 'Non-Discount' &&
       row.fldU0H6S3D9uAFwBs !== 'Expired' && !row.fldwr0Pfp8OHsNj5N?.some(id => excluded.has(id)));
     const gross = cents(source.fldfXz4ZPzcTJfoy6) + actualItems.reduce((sum, row) => sum + cents(row.fldDQEYI5WrVMmmMU), 0);
     if (gross <= 0) continue;
-    const explicitFreight = actualItems.filter(row => row.fldwr0Pfp8OHsNj5N?.includes(freightAccount))
-      .reduce((sum, row) => sum + cents(row.fldDQEYI5WrVMmmMU), 0);
+    const freightItems = actualItems.filter(row => row.fldwr0Pfp8OHsNj5N?.includes(FREIGHT_IN_AIRTABLE_ACCOUNT));
+    if (freightItems.some(row => !ownsFreightLine(id, row.fldZpOBUbuVJbuaOG ?? []))) {
+      if (within(day)) excludedBills.set(id, { gross, reason: 'A freight invoice line must belong to exactly one bill.' });
+      continue;
+    }
+    const explicitFreight = freightItems.reduce((sum, row) => sum + cents(row.fldDQEYI5WrVMmmMU), 0);
     const finLinks = source.fldcIaoLYHgegP17m ?? [];
     const poLinks = unique(finLinks.map(finId => fin.get(finId)?.fldSjPb6jFHcEFx0E).filter(Boolean));
     if (within(day)) allExpectedBills.set(id, gross);
@@ -138,7 +142,7 @@ export function planAirtableInventory(data, { documents = [], normalPurchases = 
     }, 0));
     const matchesPo = [merchandise, extended].some(total =>
       gross === total + plannedFreight || gross === total + poLines[0].poExtras);
-    const freight = explicitFreight || (finLinks.length === 1 && matchesPo &&
+    const freight = freightItems.length ? explicitFreight : (finLinks.length === 1 && matchesPo &&
       primary.length === 1 && primary[0] === id && other.every(otherId => otherId === id) ? plannedFreight : 0);
     if (freight < 0 || freight > gross) {
       if (within(day)) excludedBills.set(id, { gross, reason: 'Freight exceeds invoice' });

@@ -684,12 +684,18 @@ test('product bill splits verified freight without changing gross payable', asyn
  po.fields[F.PURCHASE_ORDER_FIELDS.invoices] = links(INVOICE, 'other');
  assert.deepEqual(await pairs(), [['004.010','211.100',100]]);
  fields[I.lineFreight] = 12;
+ const freight = f.put(T.lines, 'freight-line', {
+   [F.LINE_FIELDS.amount]: 12, [F.LINE_FIELDS.accounts]: links('recTt7QryOOrXejhg'), [F.LINE_FIELDS.invoices]: links(INVOICE),
+ });
+ fields[I.lines] = links('freight-line');
  assert.deepEqual(await pairs(), [['004.010','211.100',88],['922.000','211.100',12]]);
  fields[I.amount] = -97;
  fields[I.discountTotal] = 3;
  fields[I.lineFreight] = -12;
+ freight.fields[F.LINE_FIELDS.amount] = -12;
  assert.deepEqual(await pairs(), [['004.010','211.100',-88],['922.000','211.100',-12]]);
  fields[I.lineFreight] = -101;
+ freight.fields[F.LINE_FIELDS.amount] = -101;
  await assert.rejects(pairs, /fit within its gross amount/);
 });
 

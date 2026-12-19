@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { expenseWorkerFields } from "../definitions.ts";
+import { expenseWorkerFields, paymentWorkerFields } from "../definitions.ts";
 import { productBill, productBillForSettlement, productDiscounts, productPayment, productSettlement, splitProductCost } from "./product-branches.ts";
 
 test("a vendor payment uses the booked stock bill and its freight", async () => {
@@ -111,14 +111,19 @@ test("recorded mixed-branch discount follows merchandise and keeps the freight p
 test("bill-specific freight is counted once and shared PO freight is never inferred across bills", async () => {
   const { INVOICE_FIELDS: I, TABLES: T } = expenseWorkerFields;
   const record = (id, fields) => ({ id, value: field => fields[field], text: field => fields[field] ?? "" });
+  const L = paymentWorkerFields.LINE_FIELDS;
+  let freightAmount = 0, freightOwners = [{ id: "final" }];
   const bill = (id, amount, lineFreight, purchaseOrders = [{ id: "po" }]) => record(id, {
-    [I.amount]: amount, [I.lineFreight]: lineFreight, [I.poFreight]: 834.76,
+    [I.lines]: lineFreight ? [{ id: "freight" }] : [], [I.amount]: amount, [I.lineFreight]: lineFreight, [I.poFreight]: 834.76,
     [I.poTotal]: 9642.26, [I.purchaseOrders]: purchaseOrders,
   });
   let owners = [{ id: "deposit" }, { id: "final" }];
   let otherOwners = [];
   const client = {
-    async readRecords(table) {
+    async readRecords(table, ids) {
+      if (table === T.lines) return ids.map(id => record(id, {
+        [L.accounts]: [{ id: "recTt7QryOOrXejhg" }], [L.invoices]: freightOwners, [L.amount]: freightAmount,
+      }));
       return table === T.purchaseOrders ? [record("po", {
         fldMH4h278hsKVkLB: owners, fldA783xxyAAIqBYE: otherOwners,
       })] : [];
@@ -126,10 +131,16 @@ test("bill-specific freight is counted once and shared PO freight is never infer
     async readSourceRecords() { return []; },
   };
   const deposit = await productBill(client, bill("deposit", 4403.75, 0));
+  freightAmount = 834.76;
   const final = await productBill(client, bill("final", 5238.51, 834.76));
   assert.deepEqual([deposit.freight, final.freight], [0, 83476]);
   assert.equal(deposit.cost[0].cents + final.cost[0].cents, 880750);
   assert.equal((await productBill(client, bill("final", 5238.51, 0))).freight, 0);
+  freightOwners = [{ id: "deposit" }, { id: "final" }];
+  await assert.rejects(productBill(client, bill("final", 5238.51, 834.76)), /exactly one bill/);
+  await assert.rejects(productBill(client, bill("deposit", 4403.75, 834.76)), /exactly one bill/);
+  freightOwners = [{ id: "final" }];
+  await assert.rejects(productBill(client, bill("final", 5238.51, 834.77)), /does not match/);
 
   // A second bill through either reciprocal field disqualifies the PO rollup.
   owners = [{ id: "final" }];
@@ -140,7 +151,9 @@ test("bill-specific freight is counted once and shared PO freight is never infer
   assert.equal((await productBill(client, bill("final", 9642.26, 0))).freight, 83476);
   assert.equal((await productBill(client, bill("final", 9642.27, 0))).freight, 0);
   assert.equal((await productBill(client, bill("final", 9642.26, 0, [{ id: "po" }, { id: "second-po" }]))).freight, 0);
+  freightAmount = -2;
   assert.equal((await productBill(client, bill("final", -10, -2, []))).freight, -200);
+  freightAmount = 11;
   await assert.rejects(productBill(client, bill("final", 10, 11)), /Billed freight must fit/);
 });
 

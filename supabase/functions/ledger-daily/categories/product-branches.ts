@@ -1,3 +1,4 @@
+import { FREIGHT_IN_AIRTABLE_ACCOUNT, ownsFreightLine } from "../../_shared/vendor-freight.ts";
 import type { AirtableClient, AirtableRecord } from "../airtable.ts";
 import { expenseWorkerFields, invoiceWorkerFields, paymentWorkerFields, POSTING_FIELDS } from "../definitions.ts";
 import type { ProductHistoryRow, ReadProductHistory } from "./product-history.ts";
@@ -94,9 +95,7 @@ function invoiceGross(invoice: AirtableRecord): number {
     units(invoice.value(I.discountTotal) ?? 0, 4, "Discount Lines Total")) / 10_000);
 }
 
-function billedProductFreight(invoice: AirtableRecord, gross: number, orders: AirtableRecord[]): number {
-  const direct = units(invoice.value(I.lineFreight) ?? 0, 2, "Freight from Lines");
-  if (direct) return direct;
+function singleBillPurchaseOrderFreight(invoice: AirtableRecord, gross: number, orders: AirtableRecord[]): number {
   const planned = units(invoice.value(I.poFreight) ?? 0, 2, "Purchase Order Freight");
   if (!planned || links(invoice, I.purchaseOrders).length !== 1 || orders.length !== 1 ||
       units(invoice.value(I.poTotal) ?? 0, 2, "Purchase Order Total") !== gross) return 0;
@@ -105,6 +104,25 @@ function billedProductFreight(invoice: AirtableRecord, gross: number, orders: Ai
   const primary = links(order, PO.invoices);
   return primary.length === 1 && primary[0] === invoice.id &&
     links(order, PO.otherInvoices).every(id => id === invoice.id) ? planned : 0;
+}
+
+export async function billedProductFreight(
+  client: AirtableClient, invoice: AirtableRecord, gross: number, orders: AirtableRecord[],
+): Promise<number> {
+  const reported = units(invoice.value(I.lineFreight) ?? 0, 2, "Freight from Lines");
+  const fallback = reported ? 0 : singleBillPurchaseOrderFreight(invoice, gross, orders);
+  if (!reported && !fallback) return 0;
+  const lineIds = unique(links(invoice, I.lines));
+  const rows = await client.readRecords(T.lines, lineIds, [L.accounts, L.invoices, L.amount], false);
+  if (rows.length !== lineIds.length) throw new Error("A linked invoice line could not be read for freight.");
+  const freight = rows.filter(line => links(line, L.accounts).includes(FREIGHT_IN_AIRTABLE_ACCOUNT));
+  if (freight.some(line => !ownsFreightLine(invoice.id, links(line, L.invoices)))) {
+    throw new Error("A freight invoice line must belong to exactly one bill.");
+  }
+  const lineAmount = units(freight.reduce((sum, line) =>
+    sum + units(line.value(L.amount), 4, "Freight invoice line amount"), 0) / 10_000);
+  if (lineAmount !== reported) throw new Error("Freight from Lines does not match the linked freight lines.");
+  return freight.length ? lineAmount : fallback;
 }
 
 export async function productBill(client: AirtableClient, invoice: AirtableRecord): Promise<ProductBill> {
@@ -120,7 +138,7 @@ export async function productBill(client: AirtableClient, invoice: AirtableRecor
     if (purchases.kind(invoice) === "mixed") throw new Error("Invoice must use separate bills for Display and other purchase orders.");
     return { cost: [{ branch: purchases.branch(invoice)[0] ?? null, cents: gross }], freight: 0, gross, net, display: true };
   }
-  const freight = billedProductFreight(invoice, gross, orders);
+  const freight = await billedProductFreight(client, invoice, gross, orders);
   if (freight && (Math.sign(freight) !== Math.sign(gross) || Math.abs(freight) > Math.abs(gross))) {
     throw new Error("Billed freight must fit within its gross amount.");
   }
