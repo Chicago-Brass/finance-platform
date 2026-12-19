@@ -15,7 +15,9 @@ export function reportRequests(path: string, maintenance: boolean): string[] {
     const tab = params.get("tab");
     urls = [maintenance && tab === "issues" ? "/api/maintenance/issues" : monitoringRequest(view, range)];
   } else if (page.pathname === "/discrepancy-reports") {
-    urls = [params.get("tab") === "ledger" ? "/api/maintenance/discrepancy?report=ledger" : "/api/maintenance/discrepancy"];
+    const airtable = "/api/maintenance/discrepancy";
+    const ledger = airtable + "?report=ledger";
+    urls = params.get("tab") === "ledger" ? [ledger, airtable] : [airtable, ledger];
   } else if (page.pathname === "/periods") {
     const { month, range } = initialPeriod(params, todayChicago());
     const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : params.has("review") ? "pending" : "posted";

@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { MouseEvent } from "react";
 import { formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
 import { AIRTABLE_CONVERTED, DISCREPANCY_PAGE_SIZE } from "@/lib/maintenance/discrepancy";
@@ -10,7 +9,7 @@ import type { DiscrepancyPeriod, DiscrepancyReason, DiscrepancyRecord, Discrepan
 import { Button } from "./Button";
 import { DetailDrawer, DrawerHeader } from "./DetailDrawer";
 import { SegmentedControl } from "./FilterControls";
-import { useReportQuery } from "./ReportData";
+import { useReportQuery, useReportRead } from "./ReportData";
 import { ReportIcon } from "./ReportIcons";
 import { SidebarTable } from "./SidebarTable";
 import { journalLedgerHref, safeAuditLink } from "./ledger-table-utils";
@@ -44,7 +43,8 @@ function reasonOrder(reason: DiscrepancyReason) {
 export function DiscrepancyReport() {
   const { params, update } = useDrawerUrl();
   const ledger = params.get("tab") === "ledger";
-  const router = useRouter();
+  const overviewScroll = useRef<HTMLDivElement>(null);
+  const read = useReportRead();
   const parents = useRef(new Map<string, string>());
   const period: DiscrepancyPeriod = !ledger && params.get("period") === "all" ? "all" : "ytd";
   const title = ledger ? "Ledger Discrepancy Report" : "Airtable Discrepancy Report";
@@ -68,8 +68,25 @@ export function DiscrepancyReport() {
       url.searchParams.set("section", legacy[1]);
       changed = true;
     }
-    if (changed) router.replace(url.pathname + url.search + url.hash, { scroll: false });
-  }, [ledger, params, router]);
+    if (changed) window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }, [ledger, params]);
+
+  useLayoutEffect(() => {
+    overviewScroll.current?.scrollTo(0, 0);
+  }, [ledger, period]);
+
+  function switchReport(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const url = new URL(event.currentTarget.href);
+    if (url.href !== window.location.href) window.history.pushState(null, "", url.pathname + url.search);
+  }
+
+  function warmReason(reason: DiscrepancyReason) {
+    if (section && snapshot.data && reason.count) {
+      void read(recordRequest(ledger, period, snapshot.data.version, section.id, reason.id, 1)).catch(() => {});
+    }
+  }
 
   function open(sectionId: string, reasonId: string | null) {
     const parent = window.location.href;
@@ -96,11 +113,11 @@ export function DiscrepancyReport() {
 
   const periodQuery = period === "all" ? "?period=all" : "";
   return <section className="discrepancy-workspace">
-    <nav className="discrepancy-tabs maintenance-tabs" aria-label="Discrepancy reports">
-      <Link href={`/discrepancy-reports${periodQuery}`} aria-current={ledger ? undefined : "page"}>Airtable Discrepancy Report</Link>
-      <Link href="/discrepancy-reports?tab=ledger" aria-current={ledger ? "page" : undefined}>Ledger Discrepancy Report</Link>
+    <nav className="discrepancy-tabs" aria-label="Discrepancy reports">
+      <a href={`/discrepancy-reports${periodQuery}`} onClick={switchReport} aria-current={ledger ? undefined : "page"}>Airtable Discrepancy Report</a>
+      <a href="/discrepancy-reports?tab=ledger" onClick={switchReport} aria-current={ledger ? "page" : undefined}>Ledger Discrepancy Report</a>
     </nav>
-    <div className="discrepancy-scroll">
+    <div className="discrepancy-scroll" ref={overviewScroll} data-report={ledger ? "ledger" : "airtable"}>
       <div className="discrepancy-intro">
         <div>
           <h1>{title}</h1>
@@ -116,8 +133,8 @@ export function DiscrepancyReport() {
         {snapshot.data && ledger && <strong>Year to date</strong>}
         {snapshot.data && <span>{period === "ytd" ? `${snapshot.data.year} · ` : ""}Snapshot {formatDate(snapshot.data.asOf)}</span>}
       </div>
-      {snapshot.pending && <p role="status">Loading comparison…</p>}
-      {snapshot.error && <p role="alert">The comparison could not be loaded. <Button onClick={snapshot.retry}>Retry</Button></p>}
+      {snapshot.pending && <p className="discrepancy-state" role="status">Loading comparison…</p>}
+      {snapshot.error && <p className="discrepancy-state" role="alert">The comparison could not be loaded. <Button onClick={snapshot.retry}>Retry</Button></p>}
       {sections && <div className="discrepancy-overview">
         <table className="discrepancy-table">
           <thead><tr><th scope="col">Section</th>{ledger && <th scope="col" className="discrepancy-ledger-account">Ledger account</th>}<th scope="col">{leftLabel}</th><th scope="col">{rightLabel}</th><th scope="col">Difference</th></tr></thead>
@@ -125,10 +142,13 @@ export function DiscrepancyReport() {
             const status = sectionStatus(row);
             return <tr key={row.id} className={status === "fully-resolved" ? "discrepancy-selectable discrepancy-row-resolved" : "discrepancy-selectable"}
               onClick={event => { if (!(event.target as HTMLElement).closest("button")) open(row.id, null); }}>
-              <th scope="row"><button className="discrepancy-row-button" type="button" onClick={() => open(row.id, null)}>
-                {row.title}</button><ReasonStatusPill status={status} /></th>
-              {ledger && <td className="discrepancy-ledger-account">{row.mapping || "Unmapped"}</td>}
-              <td>{money(row.oldCents)}</td><td>{money(row.newCents)}</td><td>{money(row.differenceCents)}</td>
+              <th scope="row"><div className="discrepancy-section-cell">
+                <button className="discrepancy-row-button" type="button" title={row.title} onClick={() => open(row.id, null)}>
+                  {row.title}</button>
+                <ReasonStatusPill status={status} />
+              </div></th>
+              {ledger && <td className="discrepancy-ledger-account" title={row.mapping || "Unmapped"}>{row.mapping || "Unmapped"}</td>}
+              <td>{money(row.oldCents)}</td><td>{money(row.newCents)}</td><td className="discrepancy-difference" data-matches={row.differenceCents === 0}>{money(row.differenceCents)}</td>
             </tr>;
           })}</tbody>
         </table>
@@ -138,7 +158,7 @@ export function DiscrepancyReport() {
       ? <RecordDrawer key={`${period}/${section.id}/${reason.id}`} section={section} reason={reason}
           period={period} version={snapshot.data.version} ledger={ledger} page={page} onPage={changePage} onClose={() => close(false)} />
       : <SectionDrawer key={section.id} section={section} leftLabel={leftLabel} rightLabel={rightLabel}
-          onSelect={row => open(section.id, row.id)} onClose={() => close(true)} />)}
+          onSelect={row => { warmReason(row); open(section.id, row.id); }} onIntent={warmReason} onClose={() => close(true)} />)}
   </section>;
 }
 
@@ -156,9 +176,9 @@ function ReasonStatusPill({ status }: { status?: SectionStatus | "resolved" | Di
   </span>;
 }
 
-function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
+function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onIntent, onClose }: {
   section: DiscrepancySection; leftLabel: string; rightLabel: string;
-  onSelect: (reason: DiscrepancyReason) => void; onClose: () => void;
+  onSelect: (reason: DiscrepancyReason) => void; onIntent: (reason: DiscrepancyReason) => void; onClose: () => void;
 }) {
   const reasons = [...section.reasons].sort((a, b) => reasonOrder(a) - reasonOrder(b));
   const balances = [
@@ -166,7 +186,7 @@ function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
     { label: rightLabel, value: section.newCents },
     { label: "Difference", value: section.differenceCents },
   ];
-  return <DetailDrawer titleId="discrepancy-section" descriptionId={section.note ? "discrepancy-section-description" : undefined} onClose={onClose}>
+  return <DetailDrawer className="discrepancy-drawer" titleId="discrepancy-section" descriptionId={section.note ? "discrepancy-section-description" : undefined} onClose={onClose}>
     <DrawerHeader titleId="discrepancy-section" title={section.title} closeLabel="Close section" onClose={onClose} />
     <div className="discrepancy-drawer-body">
       <dl className="discrepancy-balances">
@@ -179,7 +199,7 @@ function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
           <thead><tr><th scope="col">Reason</th><th scope="col">Records</th><th scope="col">Amount</th></tr></thead>
           <tbody>{reasons.map(reason => <tr key={reason.id} className={[reason.count && "discrepancy-selectable", reason.resolved && !reason.pending && "discrepancy-row-resolved"].filter(Boolean).join(" ")}
             onClick={reason.count ? event => { if (!(event.target as HTMLElement).closest("button")) onSelect(reason); } : undefined}>
-            <th scope="row">{reason.count ? <button type="button" className="discrepancy-row-button" onClick={() => onSelect(reason)}>
+            <th scope="row">{reason.count ? <button type="button" className="discrepancy-row-button" onFocus={() => onIntent(reason)} onClick={() => onSelect(reason)}>
               {reason.label}</button> : reason.label}<ReasonStatusPill status={reason.pending ?? (reason.resolved ? "resolved" : undefined)} />
               <span className="discrepancy-reason-description">{reason.description}</span></th>
             <td>{reason.count ? number(reason.count) : "-"}</td><td>{money(reason.cents)}</td>
@@ -206,15 +226,31 @@ function AuditLinks({ record, ledger }: { record: DiscrepancyRecord; ledger: boo
   </span>;
 }
 
+function recordRequest(ledger: boolean, period: DiscrepancyPeriod, version: string, section: string, reason: string, page: number) {
+  return `${api}?${new URLSearchParams({
+    ...(ledger ? { report: "ledger" } : {}), period, version, section, reason, page: String(page),
+  })}`;
+}
+
 function RecordDrawer({ section, reason, period, version, ledger, page, onPage, onClose }: {
   section: DiscrepancySection; reason: DiscrepancyReason; period: DiscrepancyPeriod; version: string;
   ledger: boolean; page: number; onPage: (page: number) => void; onClose: () => void;
 }) {
-  const query = useReportQuery<DiscrepancyRecordPage>(`${api}?${new URLSearchParams({
-    ...(ledger ? { report: "ledger" } : {}), period, version, section: section.id, reason: reason.id, page: String(page),
-  })}`);
+  const query = useReportQuery<DiscrepancyRecordPage>(recordRequest(ledger, period, version, section.id, reason.id, page));
+  const table = useRef<HTMLDivElement>(null);
+  const read = useReportRead();
   const pages = Math.ceil(reason.count / DISCREPANCY_PAGE_SIZE);
-  return <DetailDrawer titleId="discrepancy-records" descriptionId="discrepancy-records-description" onClose={onClose}>
+
+  useLayoutEffect(() => {
+    table.current?.scrollTo(0, 0);
+  }, [page]);
+
+  function warmPage(target: number) {
+    if (target < 1 || target > pages) return;
+    void read(recordRequest(ledger, period, version, section.id, reason.id, target)).catch(() => {});
+  }
+
+  return <DetailDrawer className="discrepancy-drawer discrepancy-record-drawer" titleId="discrepancy-records" descriptionId="discrepancy-records-description" onClose={onClose}>
     <DrawerHeader titleId="discrepancy-records" title={reason.label}
       eyebrow={<button type="button" className="discrepancy-back" onClick={onClose}>‹ {section.title}</button>}
       closeLabel="Back to section" onClose={onClose} />
@@ -224,9 +260,9 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
         <p id="discrepancy-records-description">{reason.description}</p>
         <strong>{reason.resolved && "Original difference "}{money(reason.cents)} · {number(reason.count)} {reason.count === 1 ? "record" : "records"}</strong>
       </div>
-      {query.pending && <p role="status">Loading records…</p>}
-      {query.error && <p role="alert">These records could not be loaded. <Button onClick={query.retry}>Retry</Button></p>}
-      {query.data && <div className="discrepancy-drawer-table">
+      {query.pending && <p className="discrepancy-state" role="status">Loading records…</p>}
+      {query.error && <p className="discrepancy-state" role="alert">These records could not be loaded. <Button onClick={query.retry}>Retry</Button></p>}
+      {query.data && <div className="discrepancy-drawer-table" ref={table}>
         <SidebarTable className="discrepancy-record-table"><thead><tr>
           <th scope="col">Record</th><th scope="col">Transaction #</th><th scope="col">Invoice #</th><th scope="col">Date</th>
           <th scope="col" className="num">{reason.resolved ? "Original difference" : "Difference"}</th><th scope="col">Audit</th>
@@ -241,9 +277,9 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
         </tr>)}</tbody></SidebarTable>
       </div>}
       {pages > 1 && <nav className="discrepancy-pagination" aria-label="Record pages">
-        <Button disabled={page === 1} onClick={() => onPage(page - 1)}>Previous</Button>
+        <Button disabled={page === 1} onPointerEnter={() => warmPage(page - 1)} onFocus={() => warmPage(page - 1)} onClick={() => onPage(page - 1)}>Previous</Button>
         <span aria-live="polite">Page {page} of {pages}</span>
-        <Button disabled={page === pages} onClick={() => onPage(page + 1)}>Next</Button>
+        <Button disabled={page === pages} onPointerEnter={() => warmPage(page + 1)} onFocus={() => warmPage(page + 1)} onClick={() => onPage(page + 1)}>Next</Button>
       </nav>}
     </div>
   </DetailDrawer>;
