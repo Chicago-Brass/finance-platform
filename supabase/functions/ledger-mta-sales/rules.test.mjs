@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fields, salesMilestones } from "./rules.mjs";
+import { coordinationMilestones, fields, freightMilestones, salesMilestones, transactionFields } from "./rules.mjs";
 
 const start = "2026-09-20";
 const end = "2026-12-18";
@@ -53,4 +53,30 @@ test("returns reduce the two sales totals using their signed extended price", ()
     ["converted", -125.37], ["delivered", -125.37],
   ]);
   assert.deepEqual(evaluate({ type: ["Return Transaction"], amount: 0 }).map(row => row.amount), [0, 0]);
+});
+
+test("delivered freight follows the item date, even when no product sale qualifies", () => {
+  const record = { id: "rec00000000000001", fields: {
+    [fields.delivered]: "2026-12-18", [fields.freight]: 10.125,
+    [fields.type]: ["Standard Transaction"], [fields.branch]: ["Chicago"],
+  } };
+  assert.deepEqual(salesMilestones(record, start, end), []);
+  assert.deepEqual(freightMilestones(record, start, end), [{
+    record_id: record.id, milestone: "delivered-freight", event_date: "2026-12-18", amount: 10.125, branch: "Chicago",
+  }]);
+  record.fields[fields.type] = ["Display Transaction"];
+  assert.deepEqual(freightMilestones(record, start, end), []);
+});
+
+test("coordination uses the complete delivery date and preserves signed fees", () => {
+  const record = { id: "rec00000000000001", fields: {
+    [transactionFields.delivered]: "2026-10-01", [transactionFields.amount]: -300,
+    [transactionFields.type]: "Standard Transaction", [transactionFields.branch]: ["Chicago", "Milwaukee"],
+  } };
+  assert.deepEqual(coordinationMilestones(record, start, end), [{
+    record_id: record.id, milestone: "delivered-coordination", event_date: "2026-10-01", amount: -300, branch: null,
+  }]);
+  assert.deepEqual(coordinationMilestones(record, "2026-10-02", end), []);
+  record.fields[transactionFields.type] = "Return Transaction";
+  assert.deepEqual(coordinationMilestones(record, start, end), []);
 });

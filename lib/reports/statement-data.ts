@@ -5,6 +5,7 @@ import { getIncomeStatement, incomeStatementPeriods } from "./income-statement";
 import type { IncomeStatementOptions } from "./income-statement";
 import { cents, formatDate, monthEnd, monthStart } from "./report-utils";
 import type { AccountBalance, Period, Snapshot } from "./report-utils";
+import { salesMilestones, salesMilestoneKeys, type SalesMilestone } from "./sales-milestones";
 
 /**
  * Statement data is loaded once per data window: the Income Statement's start and end months, or the
@@ -16,13 +17,8 @@ export type IncomeGrain = IncomeStatementOptions["grain"];
 export type BalanceGrain = BalanceSheetOptions["grain"];
 export type IncomeRange = Pick<IncomeStatementOptions, "year" | "from" | "to" | "toYear" | "branch">;
 
-export const SALES_MILESTONE_LABELS = {
-  converted: "004.001 Product Revenue (Converted)",
-  delivered: "004.001 Product Revenue (Delivered)",
-} as const;
-
 export type IncomeStatementData = IncomeRange & { months: Snapshot[]; previous: AccountBalance[]; posted: number;
-  salesMilestones?: { month: string; milestone: "converted" | "delivered"; amount: string | number }[] };
+  salesMilestones?: { month: string; milestone: SalesMilestone; amount: string | number }[] };
 export type BalanceSheetData = { branch?: string; asOf: string; balances: Record<string, AccountBalance[]>; commitment?: { asOf: string; cents: number } | null; posted: number };
 
 /** One period per calendar month in the range. Quarters and years are sums of these. */
@@ -69,24 +65,25 @@ export function buildIncomeStatementView(data: IncomeStatementData, grain: Incom
     { ...options, year: data.year - 1, ...(data.toYear !== undefined ? { toYear: data.toYear - 1 } : {}), grain: "year" },
     [{ period: previousIncomePeriod(data), accounts: data.previous }], 0,
   ));
-  const product = report.lines.findIndex(line => line.id === "004.001");
-  const revenueTotal = report.lines.findIndex(line => line.id === "t-revenue");
-  const insertAt = product >= 0 ? product + 1 : revenueTotal;
-  const rows = data.salesMilestones;
-  if (rows && insertAt >= 0) {
+  if (data.salesMilestones) {
+    const rows = data.salesMilestones;
     const from = periods[0].from;
     const to = periods[periods.length - 1].to;
-    const depth = product >= 0 ? report.lines[product].depth + 1 : 1;
-    report.lines.splice(insertAt, 0, ...(["converted", "delivered"] as const).map(milestone => {
-      const code = milestone === "converted" ? "004.001C" : "004.001D";
+    for (const milestone of salesMilestoneKeys) {
+      const { account, suffix, label } = salesMilestones[milestone];
+      const parent = report.lines.findIndex(line => line.id === account);
+      let insertAt = parent >= 0 ? parent + 1 : report.lines.findIndex(line => line.id === "t-revenue");
+      if (parent >= 0) while (report.lines[insertAt]?.salesMilestone) insertAt++;
+      if (insertAt < 0) continue;
+      const depth = parent >= 0 ? report.lines[parent].depth + 1 : 1;
       const relevant = rows.filter(row => row.milestone === milestone);
       const total = (start: string, end: string) => relevant
         .filter(row => row.month >= start && row.month <= end)
         .reduce((sum, row) => sum + Number(row.amount), 0);
       const values = Object.fromEntries(periods.map(period => [period.key, total(period.from, period.to)]));
       values.total = total(from, to);
-      return { id: code, label: SALES_MILESTONE_LABELS[milestone], kind: "account" as const, depth, values, salesMilestone: milestone };
-    }));
+      report.lines.splice(insertAt, 0, { id: account + suffix, label, kind: "account", depth, values, salesMilestone: milestone });
+    }
   }
   return { options, report, analytics };
 }

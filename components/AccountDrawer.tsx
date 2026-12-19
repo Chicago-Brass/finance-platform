@@ -19,7 +19,7 @@ import { journalLedgerHref, journalLedgerUrl, safeAuditLink } from "./ledger-tab
 import { DrawerHeader, DetailDrawer, DrawerExportButton } from "./DetailDrawer";
 
 export type DrillTarget = { code: string; label: string; context?: string; lineId?: string;
-  salesMilestone?: "converted" | "delivered"; total?: number };
+  salesMilestone?: import("@/lib/reports/sales-milestones").SalesMilestone; total?: number };
 const lineId = (line: AccountActivityLine) => line.id;
 const money = (amountCents: number) => formatReportAmount(amountCents / 100);
 const percent = (value: number | null) => value == null ? "N/A" : `${value > 0 ? "+" : ""}${(value * 100).toFixed(1)}%`;

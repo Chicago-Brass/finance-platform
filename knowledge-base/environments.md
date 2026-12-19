@@ -114,7 +114,7 @@ operation. A successful cron tick only confirms dispatch logic ran; after 11 PM 
 Edge response, completed checkpoint, posted journals and Airtable writeback. A cron 200 response
 can still contain per-source errors. Preserve the existing webhook authentication and RLS.
 
-## Converted and delivered sales sync
+## Converted and delivered revenue sync
 
 The production-only `ledger-mta-sales-sync` dispatcher starts an Airtable FIN MTA scan during the
 11 PM Chicago hour and resumes unfinished scans every minute. Sync Ledger starts the same scan on
@@ -125,8 +125,13 @@ the FIN MTA Extended Price and appear by conversion or delivery date. Standard, 
 transactions qualify. Returns use their signed Airtable Extended Price to reduce sales. Delivery also requires a conversion date and Order or Delivered status. Each milestone uses its own date for the reporting window. The
 Converted Sales rule treats Return Reason separately from Transaction Type and does not filter on it.
 
-Each reporting row links to its MTA and its history. A finance or admin user can reverse a milestone
-from the detail page. Sync honors that reversal until the user allows resync. The reporting store
-feeds just these two rows, so ledger and statement totals continue to come from the financial journals.
+Coordination Fees Charged (Delivered) sums FIN Transactions.Coordination by Completely Delivered Date.
+Freight Charged to Clients (Delivered) sums FIN MTAs.Freight per MTA by Delivered Date. Both exclude
+display and return transactions, preserve signed source adjustments, and have independent reporting
+IDs 004.002D and 004.003D. The worker stages the Transactions scan after the MTA scan, then publishes
+the complete set together.
+
+Each reporting row links to its Airtable source and its history. A finance or admin user can reverse a milestone
+from the detail page. Sync honors that reversal until the user allows resync. Posted revenue, statement totals, and the general ledger continue to come from the financial journals.
 Develop runs can replay Airtable read snapshots through the rule calculator and the develop database
 without using production credentials or writing to FIN.

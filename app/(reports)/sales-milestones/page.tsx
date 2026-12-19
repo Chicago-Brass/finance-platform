@@ -5,9 +5,7 @@ import { todayChicago } from "@/lib/dates";
 import { formatReportAmount } from "@/lib/format";
 import { branchParam, NO_BRANCH, OVERHEAD_BRANCHES } from "@/lib/reports/branch";
 import { ledgerRead } from "@/lib/reports/report-session";
-import { SALES_MILESTONE_LABELS } from "@/lib/reports/statement-data";
-
-const source = "https://airtable.com/app0Q1UMEdUeWl538/tblDhJAJFVYBQ4plD";
+import { isSalesMilestone, salesMilestones, salesMilestoneSourceUrl } from "@/lib/reports/sales-milestones";
 const dateValue = /^\d{4}-\d{2}-\d{2}$/;
 const sourceId = /^rec[A-Za-z0-9]{14}$/;
 const pageSize = 100;
@@ -16,7 +14,7 @@ async function changeReversal(form: FormData) {
   "use server";
   const id = String(form.get("record"));
   const milestone = String(form.get("milestone"));
-  if (!sourceId.test(id) || !["converted", "delivered"].includes(milestone)) throw new Error("Invalid sales record.");
+  if (!sourceId.test(id) || !isSalesMilestone(milestone)) throw new Error("Invalid sales record.");
   await ledgerRead(async client => {
     const { error } = await client.rpc("set_mta_sales_reversal", {
       p_record_id: id, p_milestone: milestone, p_reverse: form.get("action") === "reverse",
@@ -32,7 +30,7 @@ export default async function SalesMilestonePage({ searchParams }: { searchParam
   const today = todayChicago();
   const from = params.from && dateValue.test(params.from) ? params.from : `${today.slice(0, 4)}-01-01`;
   const to = params.to && dateValue.test(params.to) ? params.to : today;
-  const milestone = params.milestone === "delivered" ? "delivered" : "converted";
+  const milestone = isSalesMilestone(params.milestone) ? params.milestone : "converted";
   const branch = branchParam(params.branch);
   const page = Math.max(1, Math.min(10000, Number.parseInt(params.page ?? "1", 10) || 1));
   const record = params.record && sourceId.test(params.record) ? params.record : undefined;
@@ -59,15 +57,15 @@ export default async function SalesMilestonePage({ searchParams }: { searchParam
     <section className="report-card">
       <header className="report-status">
         <a href="/income-statement">Income Statement</a>
-        <h1>{SALES_MILESTONE_LABELS[milestone]}</h1>
+        <h1>{salesMilestones[milestone].label}</h1>
         <p>{from} to {to} · {branch ?? "Consolidated"}</p>
       </header>
       <div className="table-wrap">
         <DataTable className="report-table">
-          <thead><tr>{["Date", "MTA", "Branch", "Reporting debit", "Status", "Action"].map(label => <ColumnHeader key={label}>{label}</ColumnHeader>)}</tr></thead>
+          <thead><tr>{["Date", salesMilestones[milestone].recordLabel, "Branch", "Amount", "Status", "Action"].map(label => <ColumnHeader key={label}>{label}</ColumnHeader>)}</tr></thead>
           <tbody>{(result.data ?? []).map(row => <tr key={row.record_id}>
             <td>{row.event_date}</td>
-            <td><a href={`${source}/${row.record_id}`} target="_blank" rel="noreferrer">{row.record_id}</a></td>
+            <td><a href={salesMilestoneSourceUrl(milestone, row.record_id)} target="_blank" rel="noreferrer">{row.record_id}</a></td>
             <td>{row.branch ?? "Unassigned"}</td>
             <td>{formatReportAmount(Number(row.amount))}</td>
             <td>{row.status}</td>

@@ -2,6 +2,7 @@
 
 import { useId, type ReactNode } from "react";
 import { formatReportAmount } from "@/lib/format";
+import { salesMilestones, salesMilestoneSourceUrl, type SalesMilestone } from "@/lib/reports/sales-milestones";
 import { formatDate } from "@/lib/reports/report-utils";
 import { branchLabel } from "@/lib/reports/branch";
 import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
@@ -16,12 +17,12 @@ import { useSidebarFilters, useSidebarRecords } from "./useSidebarRecords";
 
 type SalesRecord = { record_id: string; event_date: string; branch: string | null; amount: number | string };
 const recordId = (row: SalesRecord) => row.record_id;
-const sourceUrl = (id: string) => `https://airtable.com/app0Q1UMEdUeWl538/tblDhJAJFVYBQ4plD/${encodeURIComponent(id)}`;
 
 export function SalesMilestoneDrawer({ target, milestone, range: { from, to, branch }, onClose, children }: {
-  target: DrillTarget; milestone: "converted" | "delivered"; range: DrillRange; onClose: () => void; children?: ReactNode;
+  target: DrillTarget; milestone: SalesMilestone; range: DrillRange; onClose: () => void; children?: ReactNode;
 }) {
   const id = useId();
+  const { recordLabel } = salesMilestones[milestone];
   const { filters, setFilters } = useSidebarFilters();
   const params = new URLSearchParams({ milestone, from, to, ...(branch ? { branch } : {}) });
   const list = useSidebarRecords<SalesRecord>({ url: appendSidebarFilters(`/api/reports/sales-milestones?${params}`, filters), getId: recordId });
@@ -31,10 +32,10 @@ export function SalesMilestoneDrawer({ target, milestone, range: { from, to, bra
       closeLabel="Close account details" onClose={onClose}>
       <DrawerExportButton disabled={!list.total || list.exporting} onClick={() => list.exportRecords(records =>
         downloadTableExcel(target.label, [period, branchLabel(branch), filters.query, filters.month], [
-          { label: "Date", width: 15, date: true }, { label: "MTA", width: 26 },
+          { label: "Date", width: 15, date: true }, { label: recordLabel, width: 26 },
           { label: "Branch", width: 18 }, { label: "Amount", width: 16, currency: true },
           { label: "Airtable", width: 18, linkLabel: "Open Airtable" },
-        ], records.map(row => [row.event_date, row.record_id, branchLabel(row.branch ?? "no-branch"), Number(row.amount), sourceUrl(row.record_id)]))
+        ], records.map(row => [row.event_date, row.record_id, branchLabel(row.branch ?? "no-branch"), Number(row.amount), salesMilestoneSourceUrl(milestone, row.record_id)]))
       )} />
       {children}
     </DrawerHeader>
@@ -46,15 +47,15 @@ export function SalesMilestoneDrawer({ target, milestone, range: { from, to, bra
           <div className="drill-tile is-result">Sales total<strong>{formatReportAmount(target.total ?? 0)}</strong></div>
         </div>
       </section>
-      <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} searchPlaceholder="MTA record ID" />
+      <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} searchPlaceholder={`${recordLabel} record ID`} />
       <div className="sidebar-record-status"><a className="drill-entry-link" href={`/sales-milestones?${params}`}>View history and manage records</a></div>
       {list.records.length > 0 && <div className="drill-lines">
         <SidebarTable aria-label="Sales milestone records">
-          <thead><tr><ColumnHeader scope="col">Date</ColumnHeader><ColumnHeader scope="col">MTA</ColumnHeader>
+          <thead><tr><ColumnHeader scope="col">Date</ColumnHeader><ColumnHeader scope="col">{recordLabel}</ColumnHeader>
             <ColumnHeader scope="col">Branch</ColumnHeader><ColumnHeader scope="col" className="num">Amount</ColumnHeader></tr></thead>
           <tbody>{list.records.map(row => <tr key={row.record_id}>
             <td>{formatDate(row.event_date)}</td>
-            <td><a className="drill-entry-link" href={sourceUrl(row.record_id)} target="_blank" rel="noopener noreferrer">{row.record_id}</a></td>
+            <td><a className="drill-entry-link" href={salesMilestoneSourceUrl(milestone, row.record_id)} target="_blank" rel="noopener noreferrer">{row.record_id}</a></td>
             <td>{branchLabel(row.branch ?? "no-branch")}</td><td className="num">{formatReportAmount(Number(row.amount))}</td>
           </tr>)}</tbody>
         </SidebarTable>

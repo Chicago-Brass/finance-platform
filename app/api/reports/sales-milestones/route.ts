@@ -3,6 +3,7 @@ import { rangeMonths } from "@/lib/reports/account-activity";
 import { branchParam, NO_BRANCH, OVERHEAD_BRANCHES } from "@/lib/reports/branch";
 import { ledgerRead, reportUser } from "@/lib/reports/report-session";
 import { parseSidebarFilters } from "@/lib/reports/sidebar-records";
+import { isSalesMilestone } from "@/lib/reports/sales-milestones";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
   const branch = branchParam(params.get("branch"));
   const after = params.get("after") ?? "0";
   const offset = Number(after);
-  if ((milestone !== "converted" && milestone !== "delivered") || !from || !to || from > to ||
+  if (!isSalesMilestone(milestone) || !from || !to || from > to ||
       Date.parse(to) - Date.parse(from) > 3700 * 86400000 ||
       (params.has("branch") && !branch) || !/^\d+$/.test(after) || !Number.isSafeInteger(offset) || offset > 1_000_000) {
     return Response.json({ error: "Choose a valid sales milestone and period." }, { status: 400, headers });
