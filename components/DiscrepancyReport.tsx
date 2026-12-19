@@ -102,11 +102,12 @@ export function DiscrepancyReport() {
       {snapshot.error && <p role="alert">The comparison could not be loaded. <Button onClick={snapshot.retry}>Retry</Button></p>}
       {sections && <div className="discrepancy-overview">
         <table className="discrepancy-table">
-          <thead><tr><th scope="col">Section</th><th scope="col">{leftLabel}</th><th scope="col">{rightLabel}</th><th scope="col">Difference</th></tr></thead>
+          <thead><tr><th scope="col">Section</th>{ledger && <th scope="col" className="discrepancy-ledger-account">Ledger account</th>}<th scope="col">{leftLabel}</th><th scope="col">{rightLabel}</th><th scope="col">Difference</th></tr></thead>
           <tbody>{sections.map(row => <tr key={row.id} className="discrepancy-selectable"
             onClick={event => { if (!(event.target as HTMLElement).closest("button")) open(row.id, null); }}>
             <th scope="row"><button className="discrepancy-row-button" type="button" onClick={() => open(row.id, null)}>
               {row.title}</button></th>
+            {ledger && <td className="discrepancy-ledger-account">{row.mapping || "Unmapped"}</td>}
             <td>{money(row.oldCents)}</td><td>{money(row.newCents)}</td><td>{money(row.differenceCents)}</td>
           </tr>)}</tbody>
         </table>
