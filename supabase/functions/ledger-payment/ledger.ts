@@ -1,3 +1,4 @@
+import { postedDepositFees, subtractPrepostedFees, verifyDepositFeeCutover } from "../_shared/deposit-fee-cutover.ts";
 import { verifyCustomerSettlement, type CustomerSettlement } from "../_shared/customer-credit.ts";
 // FIN journal service: Airtable supplies final debit/credit pairs; this service validates and writes them atomically.
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
@@ -59,6 +60,7 @@ export interface LedgerPaymentEvent {
   prepayLogRecordId?: string;
   shippingRecordId?: string;
   depositInvoiceAmountCents?: number;
+  depositFeeCutoverJournalId?: string;
   manualJournalRecordId?: string;
   loanRecordId?: string;
   source?: LedgerSource;
@@ -278,6 +280,19 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
       throw new PostingError("This loan has a posted opening balance. Review that journal before posting new funding.", "23505");
     if (sourceCalculatedDeposit) {
       await lockLedgerSource(tx, { tableId: INVOICE_TABLE, recordId: sourceCalculatedDeposit });
+      const fee = await postedDepositFees(tx, sourceCalculatedDeposit);
+      if (options.approvalRequestId) {
+        await verifyDepositFeeCutover(tx, event, options.approvalEntryDate ?? event.entryDate);
+      } else {
+        if (event.depositFeeCutoverJournalId !== undefined)
+          throw new PostingError("A shipment cannot provide its own 2026 deposit fee adjustment.");
+        if (fee) {
+          if (event.entryDate < fee.date) throw new PostingError("Shipment predates the linked 2026 deposit fee release.");
+          const category = event.categories[0];
+          const postings = subtractPrepostedFees(category.postings, BigInt(fee.coordination), BigInt(fee.freight));
+          event = { ...event, depositFeeCutoverJournalId: fee.id, categories: [{ ...category, postings }] };
+        }
+      }
       const prefix = JSON.stringify([sourceCalculatedDeposit]).slice(0, -1) + ",";
       const [legacy] = await tx`select exists (
         select 1 from public.journal_entries

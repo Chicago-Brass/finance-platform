@@ -1,3 +1,4 @@
+import { verifyDepositFeeCutover } from "../_shared/deposit-fee-cutover.ts";
 import { verifyCustomerSettlement } from "../_shared/customer-credit.ts";
 import { postCappedShipment, verifyPendingShipment } from "../_shared/shipping-deposit.ts";
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
@@ -197,6 +198,8 @@ export async function reviewRequest(
           await verifyCustomerSettlement(tx, lookup.source_record_id, settlement, entryDate);
         if (request.kind === "posting" && request.payload.shippingRecordId && request.payload.depositInvoiceAmountCents !== undefined)
           await verifyPendingShipment(tx, request.payload as LedgerPaymentEvent);
+        if (request.kind === "posting" && request.payload.shippingRecordId && request.payload.depositInvoiceAmountCents === undefined)
+          await verifyDepositFeeCutover(tx, request.payload as LedgerPaymentEvent, entryDate);
         const promoted = await tx`update public.journal_entries set status='posted',entry_date=${entryDate}::date
           where posting_request_id=${requestId}::uuid and id=any(${request.journal_ids}::uuid[])
             and status='pending' returning id::text`;

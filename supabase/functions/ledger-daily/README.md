@@ -22,6 +22,16 @@ Callers can avoid that extra hop with `x-region: us-west-2`, or
 lock and source transactions still execute once. A lost forwarding response is not automatically
 retried. Retry the same payload and run key, as with other uncertain webhook responses.
 
+### 2026 deposit fee releases
+
+The Finance-approved 2026 fee releases use invoice-linked journals with external references
+`2026-deposit-fees/<deposit record ID>`. Each journal transfers freight and coordination from
+Customer Deposits on the Airtable reporting date. The current shipment writer reads the linked
+journal under the deposit lock and deducts the already released fee from the generated split.
+Merchandise still uses the original deposit cap less the original fees. A pending shipment verifies
+that its linked release is still posted before approval. Use the current shipment calculation for
+these deposits.
+
 ## Signed vendor returns
 
 Negative product bills linked to a Return PO need a match to the corresponding vendor

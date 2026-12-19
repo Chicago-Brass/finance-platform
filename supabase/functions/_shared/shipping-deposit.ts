@@ -1,6 +1,7 @@
 // Compatibility for deposit-capped shipment requests saved before the Airtable-history calculation.
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import { postPayment, type LedgerPaymentEvent, type PostingResult, PostingError } from "../ledger-payment/ledger.ts";
+import { postedDepositFees } from "./deposit-fee-cutover.ts";
 import { lockLedgerSource } from "./period-review.ts";
 
 async function remainingDeposit(tx: TransactionSql, invoiceId: string, depositCents: number): Promise<number> {
@@ -33,6 +34,8 @@ export async function postCappedShipment(sql: Sql, event: LedgerPaymentEvent,
     await tx`set local statement_timeout='10s'`;
     await lockLedgerSource(tx, event.source!);
     await lockLedgerSource(tx, {tableId:"tbldQXuqNEp8G5pfs",recordId:invoiceId});
+    if (await postedDepositFees(tx, invoiceId))
+      throw new PostingError("Use the current shipment rule for this deposit with a 2026 fee release.");
     const previous = await tx<{ source_entry_key: string; cents: string }[]>`select e.source_entry_key,(sum(l.debit)*100)::bigint::text as cents
       from ledger_private.current_airtable_journals(${event.source!.tableId},${event.shippingRecordId!}) e join public.journal_lines l on l.entry_id=e.id and l.account_code='221.100'
       where e.source_system='airtable' and e.source_table=${event.source!.tableId} and e.source_record_id=${event.shippingRecordId!}
@@ -57,6 +60,8 @@ export async function verifyPendingShipment(tx: TransactionSql, event: LedgerPay
   const [invoiceId, shippedCents] = JSON.parse(category.entryKey!);
   const depositCents = invoiceDepositCents(event);
   await lockLedgerSource(tx, {tableId:"tbldQXuqNEp8G5pfs",recordId:invoiceId});
+  if (await postedDepositFees(tx, invoiceId))
+    throw new PostingError("Use the current shipment rule for this deposit with a 2026 fee release.");
   const cents = shippedCents < 0 ? shippedCents : Math.min(shippedCents, await remainingDeposit(tx, invoiceId, depositCents));
   if ((cents / 100).toFixed(2) !== category.postings[0].amount)
     throw new PostingError("Deposit availability changed. Review this pending request before approving its amount.", "23505");
