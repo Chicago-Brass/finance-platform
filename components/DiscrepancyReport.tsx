@@ -158,16 +158,17 @@ function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
   </DetailDrawer>;
 }
 
-function AuditLinks({ record }: { record: DiscrepancyRecord }) {
+function AuditLinks({ record, ledger }: { record: DiscrepancyRecord; ledger: boolean }) {
   const direct = safeAuditLink(record.sourceUrl ?? null) ?? (record.table ? airtableRecord(record.table, record.id) : undefined);
   const counterpart = record.counterpart ? airtableRecord(record.counterpart.table, record.counterpart.id) : undefined;
+  const counterpartLabel = ledger ? "Open supporting Airtable record" : `Open ${record.side === "OLD" ? "NEW" : "OLD"} counterpart`;
   const journal = record.entry && record.date ? journalLedgerHref(record.entry, record.date) : undefined;
   return <span className="discrepancy-audit-links">
     {direct && <a className="drill-source" title="Open Airtable record" href={direct} target="_blank" rel="noopener noreferrer"
       aria-label={`Open Airtable record for ${record.label}`}><ReportIcon name="externalLink" /></a>}
     {counterpart && <a className="drill-source" href={counterpart} target="_blank" rel="noopener noreferrer"
-      title={`Open ${record.side === "OLD" ? "NEW" : "OLD"} counterpart`}
-      aria-label={`Open ${record.side === "OLD" ? "NEW" : "OLD"} counterpart for ${record.label}`}><ReportIcon name="externalLink" /></a>}
+      title={counterpartLabel}
+      aria-label={`${counterpartLabel} for ${record.label}`}><ReportIcon name="externalLink" /></a>}
     {journal && <a href={journal} target="_blank" rel="noopener noreferrer" aria-label={`Open ledger journal ${record.entry}`}>Journal</a>}
     {!direct && !counterpart && !journal && "-"}
   </span>;
@@ -202,7 +203,7 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
             {record.label}</span></td>
           <td>{record.date ? formatDate(record.date) : "-"}</td>
           <td className="num" title={`${record.side} amount ${money(record.sourceCents)}`}>{money(record.cents)}</td>
-          <td><AuditLinks record={record} /></td>
+          <td><AuditLinks record={record} ledger={ledger} /></td>
         </tr>)}</tbody></SidebarTable>
       </div>}
       {pages > 1 && <nav className="discrepancy-pagination" aria-label="Record pages">
