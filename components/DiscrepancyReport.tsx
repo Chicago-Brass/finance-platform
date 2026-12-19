@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
+import { createClient } from "@/lib/supabase/client";
 import { AIRTABLE_CONVERTED, DISCREPANCY_PAGE_SIZE } from "@/lib/maintenance/discrepancy";
 import type { DiscrepancyPeriod, DiscrepancyReason, DiscrepancyRecord, DiscrepancyRecordPage, DiscrepancySection, DiscrepancySnapshot } from "@/lib/maintenance/discrepancy";
 import { Button } from "./Button";
@@ -235,6 +236,61 @@ function recordRequest(ledger: boolean, period: DiscrepancyPeriod, version: stri
   })}`;
 }
 
+function IssueNote({ report, section, reason }: { report: "ledger" | "converted"; section: string; reason: string }) {
+  const [note, setNote] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [status, setStatus] = useState("");
+  const saved = useRef("");
+  const queue = useRef(Promise.resolve());
+  const revision = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const { data, error } = await createClient().from("discrepancy_issue_notes").select("note")
+          .eq("report", report).eq("section", section).eq("reason", reason).maybeSingle();
+        if (error) throw error;
+        if (!active) return;
+        saved.current = data?.note ?? "";
+        setNote(saved.current);
+        setLoaded(true);
+      } catch {
+        if (active) setStatus("Note could not be loaded. Reopen the issue to retry.");
+      }
+    }
+    void load();
+    return () => { active = false; };
+  }, [report, section, reason]);
+
+  function save(value: string) {
+    const version = ++revision.current;
+    queue.current = queue.current.then(async () => {
+      if (value === saved.current) {
+        if (version === revision.current) setStatus("");
+        return;
+      }
+      if (version === revision.current) setStatus("Saving…");
+      try {
+        const { error } = await createClient().from("discrepancy_issue_notes")
+          .upsert({ report, section, reason, note: value }, { onConflict: "report,section,reason" });
+        if (error) throw error;
+        saved.current = value;
+        if (version === revision.current) setStatus("Saved");
+      } catch {
+        if (version === revision.current) setStatus("Note could not be saved. Leave the field to retry.");
+      }
+    });
+  }
+
+  return <div className="discrepancy-issue-note">
+    <label>Note<textarea rows={3} maxLength={4000} value={note} disabled={!loaded} placeholder={loaded ? "Add a note…" : "Loading note…"}
+      onChange={event => { revision.current++; setNote(event.target.value); setStatus(""); }}
+      onBlur={event => save(event.currentTarget.value)} /></label>
+    {status && <small role="status">{status}</small>}
+  </div>;
+}
+
 function RecordDrawer({ section, reason, period, version, ledger, page, onPage, onClose }: {
   section: DiscrepancySection; reason: DiscrepancyReason; period: DiscrepancyPeriod; version: string;
   ledger: boolean; page: number; onPage: (page: number) => void; onClose: () => void;
@@ -261,6 +317,7 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
       <div className="discrepancy-drawer-summary">
         {ledger && <ReasonStatusPill status={reason.pending ?? (reason.resolved ? "resolved" : undefined)} />}
         <p id="discrepancy-records-description">{reason.description}</p>
+        <IssueNote key={`${ledger}/${section.id}/${reason.id}`} report={ledger ? "ledger" : "converted"} section={section.id} reason={reason.id} />
         <strong>{ledger && reason.resolved && "Original difference "}{money(reason.cents)} · {number(reason.count)} {reason.count === 1 ? "record" : "records"}</strong>
       </div>
       {query.pending && <p className="discrepancy-state" role="status">Loading records…</p>}

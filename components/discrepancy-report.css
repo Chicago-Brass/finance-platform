@@ -203,3 +203,16 @@
 @media (max-width: 66rem) {
   .discrepancy-overview:has(.discrepancy-ledger-account) { overflow-x: auto; overscroll-behavior-x: contain; }
 }
+.discrepancy-issue-note { margin: 8px 0; }
+.discrepancy-issue-note label { display: grid; gap: 4px; }
+.discrepancy-issue-note textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  padding: 8px;
+  border: 1px solid #cbd6df;
+  border-radius: 8px;
+  background: white;
+}
+.discrepancy-issue-note textarea:focus { outline: 1px solid #326385; outline-offset: -1px; border-color: #326385; }
