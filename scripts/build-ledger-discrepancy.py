@@ -204,7 +204,7 @@ LEDGER_EXPLANATIONS = {
 
 AIRTABLE_EXPLANATIONS = {
     "sales": ("Converted items missing from the Finance snapshot",
-        "The Airtable card includes the listed items based on their conversion dates. Finance has no matching active converted-sales entry for them in this snapshot. The dates and item links are in the drilldown."),
+        "The Airtable card includes the listed items based on their conversion dates. Finance had no matching active converted-sales entry at the snapshot cut-off. This shows the gap at that date. The item links and conversion dates are below."),
     "payroll": ("13th-month payroll lines without a matching journal",
         "Airtable adds the listed accrual amounts from invoice lines. No matching Finance posting was found for these lines. These accruals go through direct journals, so this difference does not show a failed payroll automation."),
     "occupancy": ("Occupancy bill without a matching posting",
@@ -282,6 +282,12 @@ def ledger_reason(section, row):
     entry = row["entry"]
     code = row["account_code"]
     rule_id = entry.get("rule_code") or ""
+    if section == "freight-in" and rule_id == "STK-04A":
+        bill = data["new-ap"].get(entry.get("source_record_id"))
+        if bill and bill.get("Freight") == 0 and source["is_any"](bill, "PO Status", "Confirmed", "Fully Received"):
+            return ("billed-freight-zero-in-airtable", "Freight posted on bills that show zero in Airtable",
+                    "Finance posted positive freight to these bills. Each bill meets the purchase order status filter, "
+                    "but its Airtable Freight field is zero. The chart reads that field, so it omits these posted amounts.")
     custom = LEDGER_EXPLANATIONS.get((section, rule_id))
     if custom:
         return (f"ledger-{code.replace('.', '-')}-{rule_id.lower()}", *custom)
