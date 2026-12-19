@@ -12,6 +12,8 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlparse
 
+from discrepancy_references import DiscrepancyReferences
+
 os.umask(0o077)
 airtable, ledger, output, as_of, version, *evidence_paths = sys.argv[1:]
 ledger, output = Path(ledger), Path(output)
@@ -43,6 +45,7 @@ accounts = {row["code"]: row["name"] for row in read("statement-accounts")}
 rules = {row["rule_code"]: row for row in read("statement-rules")}
 tables = source["TABLES"]
 data = source["data"]
+references = DiscrepancyReferences(data, lines)
 ledger_dates = [line["entry"]["entry_date"] for line in lines]
 ledger_start = min(ledger_dates)
 
@@ -59,7 +62,7 @@ mapping = {
     "cogs": (["004.010"], "004.010 Cost of Goods Sold", "Airtable uses item conversion dates and excludes returns and display transactions. Finance uses journal dates. The rows below show identified stock credits and the remaining net cost difference."),
     "freight-in": (["922.000"], "922.000 Freight In, excluding operating expenses", "Airtable uses the Freight field on AP invoices with a Confirmed or Fully Received PO. A shared order can repeat its full freight on several bills. Finance excludes bills assigned to Operating Expenses here."),
     "freight-out": (["004.003"], "004.003 Freight Charged to Clients", "Both sides measure customer freight. Airtable assigns it to converted items. Finance recognizes it on posted invoices and shipments. Amounts are grouped by transaction. Carrier costs in 004.013 have no matching NEW card and are excluded."),
-    "discounts": (["004.011"], "004.011 Purchase Discounts & Rebates", "Both sides show discounts as reductions. Airtable counts coded discount lines by paid date. Finance also includes rebates posted from whole invoices."),
+    "discounts": (["004.011"], "004.011 Purchase Discounts & Rebates", "Both sides show discounts as reductions. Airtable counts applied discount lines coded to 004.011 by paid date. Finance also includes rebates posted from whole invoices."),
     "payroll": (payroll, "Personnel · 005 payroll accounts and 525.300 Workers Compensation", "Airtable counts qualifying invoice lines. Finance also includes insurance posted directly from bills. Workers Compensation appears separately below."),
     "workers-comp": (["525.300"], "525.300 Workers Compensation", ""),
     "occupancy": (["006.001", "006.002", "006.003", "006.004"], "006.001–006.004 · Rent, Utilities, Safety & Security, and Cleaning", "Display Library is a separate line in this comparison."),
@@ -729,6 +732,8 @@ for section_id, title, _, new_rows, cards, _, limited_year in source["sections"]
             continue
         entries.append({"id": reason_id, "label": label, "description": description, "count": len(records), "cents": cents})
         records.sort(key=lambda row: (-abs(row["cents"]), row["id"]))
+        for record in records:
+            references.attach(record)
         for start in range(0, len(records), 250):
             save(output / version / "ytd" / section_id / reason_id / f"{start // 250 + 1}.json", {"records": records[start:start + 250]})
     entries.sort(key=lambda row: (row["id"] in {"cogs-unresolved", "unresolved-net"}, -abs(row["cents"]), row["id"]))

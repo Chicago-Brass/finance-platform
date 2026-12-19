@@ -7,7 +7,7 @@ export type DiscrepancyReason = {
   count: number;
   cents: number;
   resolved?: boolean;
-  pending?: "shipment";
+  pending?: "shipment" | "decision" | "verification";
 };
 
 export type DiscrepancySection = {
@@ -39,6 +39,8 @@ export type DiscrepancyRecord = {
   table?: string;
   sourceUrl?: string;
   entry?: number;
+  transactionNumbers?: string[];
+  invoiceNumbers?: string[];
   counterpart?: { id: string; table: string };
 };
 

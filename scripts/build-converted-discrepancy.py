@@ -11,6 +11,8 @@ from collections import defaultdict
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from pathlib import Path
 
+from discrepancy_references import DiscrepancyReferences
+
 os.umask(0o077)
 extract_dir, output_dir = map(Path, sys.argv[1:3])
 as_of = sys.argv[3]
@@ -86,6 +88,8 @@ for source in TABLES:
             if row["id"] in records:
                 records[row["id"]].update(row["fields"])
     data[source] = records
+
+references = DiscrepancyReferences(data)
 
 accounts = {r["id"]: r["fields"] for r in load("coa")}
 new_mta_keys = {}
@@ -237,9 +241,10 @@ add("freight-out", "Freight & Handling Out", records("old-mta", old_mta, "Freigh
     "Both chart amounts come from Airtable’s item-level freight. The filters differ by status, returns and display items.")
 add("discounts", "Purchased Discounts & Rebate",
     records("old-ap", invoice_date, "Discounts/Rebates ", lambda f: has(f, "Payment Date (from Payments - NEW)") and f.get("PAID IN AX?") == "NOT PAID IN AX", old_ap_key),
-    records("new-lines", "Paid Date", "Line Amount ", lambda f: f.get("Line Type") == "Discount" and has(f, "Paid Date") and matches_account(f, account_old, "004.011", "913000"),
+    records("new-lines", "Paid Date", "Line Amount ", lambda f: f.get("Line Type") == "Discount" and f.get("Discount Line Status") == "Applied"
+            and has(f, "Paid Date") and matches_account(f, account_old, "004.011", "913000"),
             lambda i, f: first(f, "Linked Invoice") or i),
-    "OLD uses the legacy Discounts/Rebates formula. For product invoices it uses the regular discount taken and leaves out the separate Manual Discount Amount. FIN migrated applied vendor credits, rewards and rebates from that field into discount lines, along with ordinary early-payment discounts. OLD uses Invoice Date and NEW uses Paid Date for YTD. The table keeps Airtable’s signs, so use the absolute-dollar comparison to see the increase in discounts.")
+    "OLD uses the legacy Discounts/Rebates formula. For product invoices it uses the regular discount taken and leaves out the separate Manual Discount Amount. FIN migrated applied vendor credits, rewards and rebates from that field into discount lines, along with ordinary early-payment discounts. OLD uses Invoice Date. NEW uses Paid Date and includes only applied discounts. The table keeps Airtable’s signs, so use the absolute-dollar comparison to see the increase in discounts.")
 add("payroll", "Payroll and Other Expenses",
     records("old-payroll", invoice_date, "Amount", lambda f: has(f, invoice_date), legacy_payroll_invoice_date),
     records("new-lines", invoice_date, "Line Amount ", lambda f: (has(f, "Employee") and number(f, "Line Amount ") >= 0) or matches_account(f, account_old, "005.004", "005.301", "005.006", "525300"), new_payroll_invoice_date),
@@ -360,6 +365,7 @@ def link_record(row, side, cents, is_comparison, reason, key):
         peers = fin_discount_lines[key]
         if len(peers) == 1:
             record["counterpart"] = {"id": peers[0][0], "table": TABLES["new-lines"][0]}
+    references.attach(record)
     return record
 
 legacy_invoices_by_fin = defaultdict(list)

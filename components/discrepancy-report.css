@@ -22,6 +22,8 @@
 .discrepancy-table tbody tr + tr { border-top: 1px solid var(--rule); }
 .discrepancy-selectable { cursor: pointer; }
 .discrepancy-selectable:hover, .discrepancy-selectable:focus-within { background: #f4f7fa; }
+.discrepancy-row-resolved { background: #edf7ef; }
+.discrepancy-row-resolved.discrepancy-selectable:is(:hover, :focus-within) { background: #e1f2e5; }
 .discrepancy-row-button { border: 0; padding: 0; background: none; color: var(--steel); font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: .15em; }
 .discrepancy-reason-description { color: var(--ink-2); font-weight: 400; display: block; margin-top: .2rem; }
 .discrepancy-drawer-body { padding: .85rem; display: flex; gap: .75rem; flex-direction: column; min-height: 0; flex: 1 1 0; }
@@ -33,9 +35,12 @@
 .discrepancy-balances dd { margin: .2rem 0 0; color: var(--navy); font-weight: 700; }
 .discrepancy-drawer-summary p { margin: 0 0 .25rem; }
 .discrepancy-drawer-table { min-height: 0; overflow: auto; overscroll-behavior: contain; flex: 1; }
-.discrepancy-record-table th:first-child { width: 50%; }
-.discrepancy-record-table th:nth-child(2) { width: 18%; }
-.discrepancy-record-table th:last-child { width: 14%; }
+.discrepancy-record-table { min-width: 44rem; }
+.discrepancy-record-table th:first-child { width: 31%; }
+.discrepancy-record-table th:nth-child(2) { width: 13%; }
+.discrepancy-record-table th:nth-child(3) { width: 17%; }
+.discrepancy-record-table th:nth-child(4) { width: 12%; }
+.discrepancy-record-table th:last-child { width: 10%; }
 .discrepancy-record-table :is(th, td) { height: auto; white-space: nowrap; }
 .discrepancy-record-name { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .discrepancy-audit-links { display: flex; align-items: center; gap: .4rem; }
@@ -44,10 +49,9 @@
 @media (max-width: 590px) {
   .discrepancy-table :is(th, td) { padding: .5rem; }
   .discrepancy-overview .discrepancy-table { min-width: 28rem; }
-  .discrepancy-record-table { min-width: 32rem; }
 }
 
 .discrepancy-pill { display: inline-block; margin-inline-start: .45rem; padding: .1rem .45rem; border-radius: 999px; font-size: .8em; font-weight: 650; }
-.discrepancy-pill-resolved { background: #e3f4e8; color: #215735; }
-.discrepancy-pill-shipment { background: #fff0d2; color: #704500; }
+.discrepancy-pill-resolved, .discrepancy-pill-verification { background: #e3f4e8; color: #215735; }
+.discrepancy-pill-shipment, .discrepancy-pill-decision { background: #fff0d2; color: #704500; }
 .discrepancy-drawer-summary .discrepancy-pill { margin: 0 0 .3rem; }

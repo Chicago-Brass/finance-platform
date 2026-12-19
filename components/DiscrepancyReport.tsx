@@ -23,6 +23,10 @@ const number = (count: number) => count.toLocaleString("en-US");
 const periods = [{ value: "ytd", label: "Year to date" }, { value: "all", label: "All time" }] as const;
 const airtableRecord = (table: string, id: string) => `https://airtable.com/app0Q1UMEdUeWl538/${table}/${id}`;
 
+function isResolvedSection(section: DiscrepancySection) {
+  return section.differenceCents === 0 && section.reasons.length > 0 && section.reasons.every(reason => reason.resolved);
+}
+
 export function DiscrepancyReport() {
   const { params, update } = useDrawerUrl();
   const ledger = params.get("tab") === "ledger";
@@ -34,6 +38,7 @@ export function DiscrepancyReport() {
   const rightLabel = ledger ? "Ledger" : "New";
   const snapshot = useReportQuery<DiscrepancySnapshot>(ledger ? `${api}?report=ledger` : api);
   const sections = snapshot.data?.periods[period];
+  const orderedSections = sections && [...sections].sort((a, b) => Number(isResolvedSection(a)) - Number(isResolvedSection(b)));
   const section = sections?.find(row => row.id === params.get("section"));
   const reason = section?.reasons.find(row => row.id === params.get("reason") && row.count > 0);
 
@@ -100,13 +105,13 @@ export function DiscrepancyReport() {
       </div>
       {snapshot.pending && <p role="status">Loading comparison…</p>}
       {snapshot.error && <p role="alert">The comparison could not be loaded. <Button onClick={snapshot.retry}>Retry</Button></p>}
-      {sections && <div className="discrepancy-overview">
+      {orderedSections && <div className="discrepancy-overview">
         <table className="discrepancy-table">
           <thead><tr><th scope="col">Section</th>{ledger && <th scope="col" className="discrepancy-ledger-account">Ledger account</th>}<th scope="col">{leftLabel}</th><th scope="col">{rightLabel}</th><th scope="col">Difference</th></tr></thead>
-          <tbody>{sections.map(row => <tr key={row.id} className="discrepancy-selectable"
+          <tbody>{orderedSections.map(row => <tr key={row.id} className={isResolvedSection(row) ? "discrepancy-selectable discrepancy-row-resolved" : "discrepancy-selectable"}
             onClick={event => { if (!(event.target as HTMLElement).closest("button")) open(row.id, null); }}>
             <th scope="row"><button className="discrepancy-row-button" type="button" onClick={() => open(row.id, null)}>
-              {row.title}</button>{row.differenceCents === 0 && row.reasons.some(reason => reason.resolved) && <ReasonStatusPill status="resolved" />}</th>
+              {row.title}</button>{isResolvedSection(row) && <ReasonStatusPill status="resolved" />}</th>
             {ledger && <td className="discrepancy-ledger-account">{row.mapping || "Unmapped"}</td>}
             <td>{money(row.oldCents)}</td><td>{money(row.newCents)}</td><td>{money(row.differenceCents)}</td>
           </tr>)}</tbody>
@@ -121,10 +126,10 @@ export function DiscrepancyReport() {
   </section>;
 }
 
-function ReasonStatusPill({ status }: { status?: "resolved" | "shipment" }) {
+function ReasonStatusPill({ status }: { status?: "resolved" | DiscrepancyReason["pending"] }) {
   if (!status) return null;
   return <span className={`discrepancy-pill discrepancy-pill-${status}`}>
-    {status === "resolved" ? "Resolved" : "Awaiting shipment"}
+    {{ resolved: "Resolved", shipment: "Awaiting shipment", decision: "Pending decision", verification: "Resolved · Pending verification" }[status]}
   </span>;
 }
 
@@ -132,6 +137,7 @@ function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
   section: DiscrepancySection; leftLabel: string; rightLabel: string;
   onSelect: (reason: DiscrepancyReason) => void; onClose: () => void;
 }) {
+  const reasons = [...section.reasons].sort((a, b) => Number(Boolean(a.resolved)) - Number(Boolean(b.resolved)));
   const balances = [
     { label: leftLabel, value: section.oldCents },
     { label: rightLabel, value: section.newCents },
@@ -148,10 +154,10 @@ function SectionDrawer({ section, leftLabel, rightLabel, onSelect, onClose }: {
       <div className="discrepancy-drawer-table">
         {section.reasons.length ? <table className="discrepancy-table">
           <thead><tr><th scope="col">Reason</th><th scope="col">Records</th><th scope="col">Amount</th></tr></thead>
-          <tbody>{section.reasons.map(reason => <tr key={reason.id} className={reason.count ? "discrepancy-selectable" : undefined}
+          <tbody>{reasons.map(reason => <tr key={reason.id} className={[reason.count && "discrepancy-selectable", reason.resolved && "discrepancy-row-resolved"].filter(Boolean).join(" ")}
             onClick={reason.count ? event => { if (!(event.target as HTMLElement).closest("button")) onSelect(reason); } : undefined}>
             <th scope="row">{reason.count ? <button type="button" className="discrepancy-row-button" onClick={() => onSelect(reason)}>
-              {reason.label}</button> : reason.label}<ReasonStatusPill status={reason.resolved ? "resolved" : reason.pending} />
+              {reason.label}</button> : reason.label}<ReasonStatusPill status={reason.pending ?? (reason.resolved ? "resolved" : undefined)} />
               <span className="discrepancy-reason-description">{reason.description}</span></th>
             <td>{reason.count ? number(reason.count) : "-"}</td><td>{money(reason.cents)}</td>
           </tr>)}</tbody>
@@ -191,7 +197,7 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
       closeLabel="Back to section" onClose={onClose} />
     <div className="discrepancy-drawer-body">
       <div className="discrepancy-drawer-summary">
-        <ReasonStatusPill status={reason.resolved ? "resolved" : reason.pending} />
+        <ReasonStatusPill status={reason.pending ?? (reason.resolved ? "resolved" : undefined)} />
         <p id="discrepancy-records-description">{reason.description}</p>
         <strong>{reason.resolved && "Original difference "}{money(reason.cents)} · {number(reason.count)} {reason.count === 1 ? "record" : "records"}</strong>
       </div>
@@ -199,11 +205,13 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
       {query.error && <p role="alert">These records could not be loaded. <Button onClick={query.retry}>Retry</Button></p>}
       {query.data && <div className="discrepancy-drawer-table">
         <SidebarTable className="discrepancy-record-table"><thead><tr>
-          <th scope="col">Record</th><th scope="col">Date</th>
+          <th scope="col">Record</th><th scope="col">Transaction #</th><th scope="col">Invoice #</th><th scope="col">Date</th>
           <th scope="col" className="num">{reason.resolved ? "Original difference" : "Difference"}</th><th scope="col">Audit</th>
         </tr></thead><tbody>{query.data.records.map(record => <tr key={`${record.side}-${record.table}-${record.id}`}>
           <td><span className="discrepancy-record-name" title={`${record.label} · ${record.side} · ${record.kind}`}>
             {record.label}</span></td>
+          <td title={record.transactionNumbers?.join(", ")}>{record.transactionNumbers?.join(", ")}</td>
+          <td title={record.invoiceNumbers?.join(", ")}>{record.invoiceNumbers?.join(", ")}</td>
           <td>{record.date ? formatDate(record.date) : "-"}</td>
           <td className="num" title={`${record.side} amount ${money(record.sourceCents)}`}>{money(record.cents)}</td>
           <td><AuditLinks record={record} ledger={ledger} /></td>

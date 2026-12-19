@@ -33,7 +33,7 @@ const accounts = [
 ];
 await Promise.all([
   extract("statement-lines", () => client.from("journal_lines")
-    .select("id,account_code,debit,credit,notes,audit_link,airtable_record_id,airtable_record_ids,invoice_ref,entry:journal_entries!inner(entry_number,entry_date,status,source_record_name,reference_number,description,audit_link,source_record_id,rule_code)")
+    .select("id,account_code,debit,credit,notes,audit_link,airtable_record_id,airtable_record_ids,invoice_ref,order_ref,entry:journal_entries!inner(entry_number,entry_date,status,source_record_name,reference_number,description,audit_link,source_record_id,rule_code)")
     .eq("entry.status", "posted").in("account_code", accounts).order("id")),
   extract("statement-converted", () => client.from("mta_sales_milestones")
     .select("record_id,event_date,amount,status").eq("milestone", "converted").eq("status", "active").order("record_id")),
