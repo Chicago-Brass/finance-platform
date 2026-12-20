@@ -180,3 +180,15 @@ test('reversals display their REV number and the original journal number', () =>
   assert.match(html,/Journal entry R000235/);
   assert.match(html,/Reverses 000234/);
 });
+
+test('Payment source opens its owner and preserves both invoice links', () => {
+  const {JournalEntryDetails} = loader()('JournalEntryDrawer.tsx');
+  const base = 'https://airtable.com/app0Q1UMEdUeWl538/';
+  const ids = ['recA1234567890123', 'recB1234567890123'];
+  const payment = {...entry, source_table: 'tblR61NG9i0giid28', source_record_id: 'recC1234567890123',
+    audit_link: base + 'tbldQXuqNEp8G5pfs/' + ids[1],
+    lines: entry.lines.slice(0, 2).map((row, i) => ({...row, audit_link: null, invoice_ref: [ids[i]]}))};
+  const html = renderToStaticMarkup(React.createElement(JournalEntryDetails, {entry: payment}));
+  assert.ok(html.includes(base + payment.source_table + '/' + payment.source_record_id));
+  for (const id of ids) assert.ok(html.includes(base + 'tbldQXuqNEp8G5pfs/' + id));
+});
