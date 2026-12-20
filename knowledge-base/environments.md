@@ -135,3 +135,19 @@ Each reporting row links to its Airtable source and its history. A finance or ad
 from the detail page. Sync honors that reversal until the user allows resync. Posted revenue, statement totals, and the general ledger continue to come from the financial journals.
 Develop runs can replay Airtable read snapshots through the rule calculator and the develop database
 without using production credentials or writing to FIN.
+
+### Invoice-date comparisons
+
+The Income Statement shows Freight In (922.000) and Purchase Discounts & Rebates
+(004.011) as Delivered comparisons under cost of goods sold. The read-only
+`delivered_cost_lines` view uses posted debits less credits by stored branch and
+line ID. The original FIN bill's source date determines the month, including for
+payment discounts. The rows do not enter profit calculations or change payable
+balances. The journal rules and payment eligibility checks still use their original dates.
+
+For bills predating the journal history, populate `report_invoice_dates` with
+verified FIN Invoices.Invoice Date keyed by invoice ID. The sales sync checks for
+missing dates at the start of each phase and reads up to 75 invoice dates per
+check. Develop has no scheduled FIN access. Check for unresolved links with
+`select line_id, record_id from public.delivered_cost_lines where event_date is null`.
+A missing or ambiguous invoice link needs review. No payment-date fallback is used.

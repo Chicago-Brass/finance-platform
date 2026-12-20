@@ -5,7 +5,7 @@ import { getIncomeStatement, incomeStatementPeriods } from "./income-statement";
 import type { IncomeStatementOptions } from "./income-statement";
 import { cents, formatDate, monthEnd, monthStart } from "./report-utils";
 import type { AccountBalance, Period, Snapshot } from "./report-utils";
-import { salesMilestones, salesMilestoneKeys, type SalesMilestone } from "./sales-milestones";
+import { isInvoiceCost, salesMilestones, salesMilestoneKeys, type SalesMilestone } from "./sales-milestones";
 
 /**
  * Statement data is loaded once per data window: the Income Statement's start and end months, or the
@@ -72,7 +72,7 @@ export function buildIncomeStatementView(data: IncomeStatementData, grain: Incom
     for (const milestone of salesMilestoneKeys) {
       const { account, suffix, label } = salesMilestones[milestone];
       const parent = report.lines.findIndex(line => line.id === account);
-      let insertAt = parent >= 0 ? parent + 1 : report.lines.findIndex(line => line.id === "t-revenue");
+      let insertAt = parent >= 0 ? parent + 1 : report.lines.findIndex(line => line.id === (isInvoiceCost(milestone) ? "t-cogs" : "t-revenue"));
       if (parent >= 0) while (report.lines[insertAt]?.salesMilestone) insertAt++;
       if (insertAt < 0) continue;
       const depth = parent >= 0 ? report.lines[parent].depth + 1 : 1;

@@ -55,3 +55,15 @@ export function coordinationMilestones({ id, fields: data }, from, to) {
   if (excludedFeeTypes.has(data[transactionFields.type])) return [];
   return deliveredFee(id, "delivered-coordination", data[transactionFields.delivered]?.slice(0, 10), data[transactionFields.amount], data[transactionFields.branch], from, to);
 }
+
+// Only needed for posted lines whose original invoice predates the journal history.
+export function invoiceDates(records, ids) {
+  const requested = new Set(ids);
+  const dates = records.map(({id, fields}) => {
+    const date = fields["Invoice Date"]?.slice(0, 10);
+    if (!requested.delete(id) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid FIN invoice date.");
+    return { invoice_id: id, invoice_date: date };
+  });
+  if (requested.size) throw new Error("Missing FIN invoice.");
+  return dates;
+}

@@ -5,7 +5,7 @@ import { todayChicago } from "@/lib/dates";
 import { formatReportAmount } from "@/lib/format";
 import { branchParam, NO_BRANCH, OVERHEAD_BRANCHES } from "@/lib/reports/branch";
 import { ledgerRead } from "@/lib/reports/report-session";
-import { isSalesMilestone, salesMilestones, salesMilestoneSourceUrl } from "@/lib/reports/sales-milestones";
+import { isInvoiceCost, isSalesMilestone, salesMilestones, salesMilestoneSourceUrl } from "@/lib/reports/sales-milestones";
 const dateValue = /^\d{4}-\d{2}-\d{2}$/;
 const sourceId = /^rec[A-Za-z0-9]{14}$/;
 const pageSize = 100;
@@ -14,7 +14,7 @@ async function changeReversal(form: FormData) {
   "use server";
   const id = String(form.get("record"));
   const milestone = String(form.get("milestone"));
-  if (!sourceId.test(id) || !isSalesMilestone(milestone)) throw new Error("Invalid sales record.");
+  if (!sourceId.test(id) || !isSalesMilestone(milestone) || isInvoiceCost(milestone)) throw new Error("Invalid sales record.");
   await ledgerRead(async client => {
     const { error } = await client.rpc("set_mta_sales_reversal", {
       p_record_id: id, p_milestone: milestone, p_reverse: form.get("action") === "reverse",
@@ -30,7 +30,7 @@ export default async function SalesMilestonePage({ searchParams }: { searchParam
   const today = todayChicago();
   const from = params.from && dateValue.test(params.from) ? params.from : `${today.slice(0, 4)}-01-01`;
   const to = params.to && dateValue.test(params.to) ? params.to : today;
-  const milestone = isSalesMilestone(params.milestone) ? params.milestone : "converted";
+  const milestone = isSalesMilestone(params.milestone) && !isInvoiceCost(params.milestone) ? params.milestone : "converted";
   const branch = branchParam(params.branch);
   const page = Math.max(1, Math.min(10000, Number.parseInt(params.page ?? "1", 10) || 1));
   const record = params.record && sourceId.test(params.record) ? params.record : undefined;

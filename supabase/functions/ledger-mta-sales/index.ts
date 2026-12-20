@@ -1,5 +1,5 @@
 import postgres from "npm:postgres@3.4.9";
-import { base, coordinationMilestones, fields, freightMilestones, salesMilestones, table, transactionFields, transactionTable } from "./rules.mjs";
+import { invoiceDates, base, coordinationMilestones, fields, freightMilestones, salesMilestones, table, transactionFields, transactionTable } from "./rules.mjs";
 
 const dbUrl = Deno.env.get("SUPABASE_DB_URL");
 const sql = dbUrl ? postgres(dbUrl, { prepare: false, max: 1, idle_timeout: 10, ssl: { rejectUnauthorized: true } }) : null;
@@ -34,6 +34,32 @@ Deno.serve(async request => {
           insert into ledger_private.mta_sales_scans(date_from, date_to, phase) values (${from}::date, ${today}::date, 'items')
           returning id, date_from::text, date_to::text, cursor, phase
         `;
+      }
+
+      // Resolve at most one page of historical invoices per tick. Never use a payment
+      // date as a fallback, and keep a FIN lookup failure isolated from the sales scan.
+      if (!scan.cursor) {
+        const missing = await tx<{record_id: string}[]>`
+          select distinct record_id from public.delivered_cost_lines
+          where event_date is null and record_id ~ '^rec[A-Za-z0-9]{14}$'
+          order by record_id limit 75
+        `;
+        if (missing.length) {
+          const ids = missing.map(row => row.record_id);
+          const url = new URL(`https://api.airtable.com/v0/${base}/tbldQXuqNEp8G5pfs`);
+          url.searchParams.set("fields[]", "Invoice Date");
+          url.searchParams.set("filterByFormula", "OR(" + ids.map(id => `RECORD_ID()='${id}'`).join(",") + ")");
+          const dates = await fetch(url, { headers: { Authorization: `Bearer ${airtableToken}` }, signal: AbortSignal.timeout(10000) })
+            .then(async response => {
+              if (!response.ok) throw new Error("FIN invoice read failed.");
+              return invoiceDates((await response.json()).records, ids);
+            }).catch(() => { console.error("Delivered invoice dates still missing."); return []; });
+          if (dates.length) await tx`
+            insert into public.report_invoice_dates(invoice_id, invoice_date)
+            select invoice_id, invoice_date from jsonb_to_recordset(${tx.json(dates)}) as item(invoice_id text, invoice_date date)
+            on conflict (invoice_id) do nothing
+          `;
+        }
       }
 
       // A scan begun by the previous worker has no phase or staged freight.

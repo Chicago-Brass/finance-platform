@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { coordinationMilestones, fields, freightMilestones, salesMilestones, transactionFields } from "./rules.mjs";
+import { invoiceDates, coordinationMilestones, fields, freightMilestones, salesMilestones, transactionFields } from "./rules.mjs";
 
 const start = "2026-09-20";
 const end = "2026-12-18";
@@ -79,4 +79,12 @@ test("coordination uses the complete delivery date and preserves signed fees", (
   assert.deepEqual(coordinationMilestones(record, "2026-10-02", end), []);
   record.fields[transactionFields.type] = "Return Transaction";
   assert.deepEqual(coordinationMilestones(record, start, end), []);
+});
+
+test("historical invoice dates use FIN invoice dates only", () => {
+  const bill = {id:"A", fields:{"Invoice Date":"2025-12-17", "Paid Date":"2026-01-03"}};
+  assert.deepEqual(invoiceDates([bill], ["A"]), [{invoice_id:"A", invoice_date:"2025-12-17"}]);
+  assert.throws(() => invoiceDates([], ["A"]));
+  assert.throws(() => invoiceDates([bill, bill], ["A"]));
+  assert.throws(() => invoiceDates([{id:"A", fields:{"Paid Date":"2026-01-03"}}], ["A"]));
 });
