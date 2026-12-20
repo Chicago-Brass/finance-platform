@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deliveredDiscount, readDeliveredDiscounts, invoiceDates, coordinationMilestones, fields, freightMilestones, salesMilestones, transactionFields } from "./rules.mjs";
+import { cogsMilestones, deliveredDiscount, readDeliveredDiscounts, invoiceDates, coordinationMilestones, fields, freightMilestones, salesMilestones, transactionFields } from "./rules.mjs";
 
 const start = "2026-09-20";
 const end = "2026-12-18";
@@ -109,4 +109,17 @@ test("Never publish a partial discount scan when the next page fails", async t =
   t.mock.method(globalThis, "fetch", async url => url.searchParams.has("offset")
     ? new Response(null, { status: 429 }) : Response.json({ records: [], offset: "next" }));
   await assert.rejects(readDeliveredDiscounts("test"), /429/);
+});
+
+test("2026 Delivered COGS includes unbilled MTAs and signed returns without requiring conversion", () => {
+  const cost = (type, value, date = "2026-10-01") => cogsMilestones({ id: "item", fields: {
+    [fields.type]: type, [fields.cost]: value, [fields.delivered]: date, [fields.branch]: ["Chicago"],
+  } }, "2025-01-01", "2026-12-31");
+  assert.deepEqual(cost(["Return Transaction"], -2.125), [{ record_id: "item", milestone: "delivered-cogs",
+    amount: -2.125, event_date: "2026-10-01", branch: "Chicago" }]);
+  assert.equal(cost([], 12)[0].amount, 12);
+  assert.equal(cost([], 0)[0].amount, 0);
+  assert.deepEqual(cost(["Standard Transaction", "Display Transaction"], 12), []);
+  assert.deepEqual(cost([], 12, null), []);
+  assert.deepEqual(cost([], 12, "2025-12-31"), []);
 });

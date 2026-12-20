@@ -6,6 +6,7 @@ export const fields = {
   status: "fld9CPwkdfROfucvm",
   type: "fldTM9dQBSpcme0v4",
   amount: "fldElYiiX73vjQxDC",
+  cost: "fldraM5YVuATktU3m",
   freight: "fldJqOLGjAwvJ94aF",
   branch: "fldio1eQK3rm26DJW",
 };
@@ -40,20 +41,27 @@ export function salesMilestones(record, from, to) {
   return rows;
 }
 
-function deliveredFee(recordId, milestone, date, amount, branches, from, to) {
-  if (!date || date < from || date > to || typeof amount !== "number" || !Number.isFinite(amount) || amount === 0) return [];
+function deliveredAmount(recordId, milestone, date, amount, branches, from, to) {
+  if (!date || date < from || date > to || typeof amount !== "number" || !Number.isFinite(amount) || (amount === 0 && milestone !== "delivered-cogs")) return [];
   return [{ record_id: recordId, milestone, event_date: date, amount, branch: branches?.length === 1 ? branches[0] : null }];
+}
+
+// FIN Delivered COGS uses signed Extended Cost, regardless of billing or sales status.
+export function cogsMilestones({ id, fields: data }, from, to) {
+  const date = data[fields.delivered]?.slice(0, 10);
+  if (!date?.startsWith("2026-") || data[fields.type]?.includes("Display Transaction")) return [];
+  return deliveredAmount(id, "delivered-cogs", date, data[fields.cost], data[fields.branch], from, to);
 }
 
 export function freightMilestones({ id, fields: data }, from, to) {
   const types = data[fields.type] ?? [];
   if (types.some(type => excludedFeeTypes.has(type))) return [];
-  return deliveredFee(id, "delivered-freight", data[fields.delivered]?.slice(0, 10), data[fields.freight], data[fields.branch], from, to);
+  return deliveredAmount(id, "delivered-freight", data[fields.delivered]?.slice(0, 10), data[fields.freight], data[fields.branch], from, to);
 }
 
 export function coordinationMilestones({ id, fields: data }, from, to) {
   if (excludedFeeTypes.has(data[transactionFields.type])) return [];
-  return deliveredFee(id, "delivered-coordination", data[transactionFields.delivered]?.slice(0, 10), data[transactionFields.amount], data[transactionFields.branch], from, to);
+  return deliveredAmount(id, "delivered-coordination", data[transactionFields.delivered]?.slice(0, 10), data[transactionFields.amount], data[transactionFields.branch], from, to);
 }
 
 // Only needed for posted lines whose original invoice predates the journal history.

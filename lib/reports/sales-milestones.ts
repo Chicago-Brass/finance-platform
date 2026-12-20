@@ -3,6 +3,7 @@ export const salesMilestones = {
   delivered: { account: "004.001", suffix: "D", label: "004.001 Product Revenue (Delivered)", table: "tblDhJAJFVYBQ4plD", recordLabel: "MTA" },
   "delivered-coordination": { account: "004.002", suffix: "D", label: "004.002 Coordination Fees Charged (Delivered)", table: "tblKAChQnBIblK2gS", recordLabel: "Transaction" },
   "delivered-freight": { account: "004.003", suffix: "D", label: "004.003 Freight Charged to Clients (Delivered)", table: "tblDhJAJFVYBQ4plD", recordLabel: "MTA" },
+  "delivered-cogs": { account: "004.010", suffix: "D", label: "004.010 Cost of Goods Sold (Delivered)", table: "tblDhJAJFVYBQ4plD", recordLabel: "MTA" },
   "delivered-freight-in": { account: "922.000", suffix: "D", label: "922.000 Freight In (Delivered)", table: "tbldQXuqNEp8G5pfs", recordLabel: "Invoice" },
   "delivered-discounts": { account: "004.011", suffix: "D", label: "004.011 Purchase Discounts & Rebates (Delivered)", table: "tbldQXuqNEp8G5pfs", recordLabel: "Invoice" },
 } as const;

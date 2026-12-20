@@ -71,8 +71,9 @@ export function buildIncomeStatementView(data: IncomeStatementData, grain: Incom
     const to = periods[periods.length - 1].to;
     for (const milestone of salesMilestoneKeys) {
       const { account, suffix, label } = salesMilestones[milestone];
+      if (milestone === "delivered-cogs" && (to < "2026-01-01" || from > "2026-12-31")) continue;
       const parent = report.lines.findIndex(line => line.id === account);
-      let insertAt = parent >= 0 ? parent + 1 : report.lines.findIndex(line => line.id === (isInvoiceCost(milestone) ? "t-cogs" : "t-revenue"));
+      let insertAt = parent >= 0 ? parent + 1 : report.lines.findIndex(line => line.id === (isInvoiceCost(milestone) || milestone === "delivered-cogs" ? "t-cogs" : "t-revenue"));
       if (parent >= 0) while (report.lines[insertAt]?.salesMilestone) insertAt++;
       if (insertAt < 0) continue;
       const depth = parent >= 0 ? report.lines[parent].depth + 1 : 1;

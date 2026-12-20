@@ -138,6 +138,11 @@ without using production credentials or writing to FIN.
 
 ### Invoice-date comparisons
 
+For 2026 the Income Statement compares posted 004.010 with Delivered COGS.
+The existing MTA scan reads FIN Extended Cost by Delivered Date, with no invoice,
+converted date or order status requirement. Exclude Display Transaction and retain
+signed returns once. The comparison has no effect on posted COGS or profit.
+
 The Income Statement shows Freight In (922.000) and Purchase Discounts & Rebates
 (004.011) as Delivered comparisons under cost of goods sold. The read-only
 `delivered_cost_lines` view uses posted debits less credits by stored branch and

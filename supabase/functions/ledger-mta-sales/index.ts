@@ -1,5 +1,5 @@
 import postgres from "npm:postgres@3.4.9";
-import { readDeliveredDiscounts, invoiceDates, base, coordinationMilestones, fields, freightMilestones, salesMilestones, table, transactionFields, transactionTable } from "./rules.mjs";
+import { cogsMilestones, readDeliveredDiscounts, invoiceDates, base, coordinationMilestones, fields, freightMilestones, salesMilestones, table, transactionFields, transactionTable } from "./rules.mjs";
 
 const dbUrl = Deno.env.get("SUPABASE_DB_URL");
 const sql = dbUrl ? postgres(dbUrl, { prepare: false, max: 1, idle_timeout: 10, ssl: { rejectUnauthorized: true } }) : null;
@@ -98,7 +98,8 @@ Deno.serve(async request => {
         const data = await response.json();
         const items = data.records.flatMap((record: Parameters<typeof salesMilestones>[0]) => transactions
           ? coordinationMilestones(record, scan.date_from, scan.date_to)
-          : [...salesMilestones(record, scan.date_from, scan.date_to), ...freightMilestones(record, scan.date_from, scan.date_to)]);
+          : [...salesMilestones(record, scan.date_from, scan.date_to), ...freightMilestones(record, scan.date_from, scan.date_to),
+             ...cogsMilestones(record, scan.date_from, scan.date_to)]);
         if (items.length) await tx`
           insert into ledger_private.mta_sales_scan_items(scan_id, record_id, milestone, event_date, branch, amount)
           select ${scan.id}, record_id, milestone, event_date, branch, amount
