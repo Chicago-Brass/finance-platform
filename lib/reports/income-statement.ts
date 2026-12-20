@@ -2,7 +2,7 @@ import { branchLabel, branchParam } from "./branch";
 import { todayChicago } from "../dates";
 import type { Report, ReportCheck, ReportLine } from "./types";
 import { accountGroup, amountLine, formatDate, monthEnd, monthStart, one, periodHeading, section, subtractAmounts, sumAmounts } from "./report-utils";
-import type { Period, Snapshot } from "./report-utils";
+import type { Amounts, Period, Snapshot } from "./report-utils";
 
 export type IncomeStatementOptions = { branch?: string; year: number; from: number; to: number; toYear?: number; periodError?: string; grain: "month" | "quarter" | "year"; summary: boolean };
 
@@ -54,32 +54,33 @@ export function incomeStatementPeriods(options: IncomeStatementOptions): Period[
   return result;
 }
 
-export function getIncomeStatement(options: IncomeStatementOptions, snapshots: Snapshot[], posted: number): Report {
+export function getIncomeStatement(options: IncomeStatementOptions, snapshots: Snapshot[], posted: number, overrides?: ReadonlyMap<string, Amounts>): Report {
   const accounts = snapshots[snapshots.length - 1].accounts;
   const includeTotal = snapshots.length > 1;
   const keys = snapshots.map(snapshot => snapshot.period.key).concat(includeTotal ? ["total"] : []);
   const expense = accounts.filter(row => row.account_type === "expense");
   const revenue = accounts.filter(row => row.account_type === "revenue");
-  const group = (id: string, label: string, rows: typeof accounts, creditPositive: boolean, depth = 0) => accountGroup(id, label, rows, snapshots, { creditPositive, summary: options.summary, depth, includeTotal });
+  const group = (id: string, label: string, rows: typeof accounts, creditPositive: boolean, depth = 0) => accountGroup(id, label, rows, snapshots, { creditPositive, summary: options.summary, depth, includeTotal, overrides });
   const sales = group("revenue", "Revenue", revenue.filter(row => row.account_subtype !== "other_income"), true);
-  const cogs = group("cogs", "Cost of goods sold", expense.filter(row => row.account_number !== "007.003" && ["cogs", "contra_cogs"].includes(row.account_subtype ?? "")), false);
-  const operating = expense.filter(row => !["cogs", "contra_cogs", "income_tax", "other_expense"].includes(row.account_subtype ?? "") && row.account_number !== "007.003");
+  const cogs = group("cogs", "Cost of goods sold", expense.filter(row => ["cogs", "contra_cogs"].includes(row.account_subtype ?? "")), false);
+  const operating = expense.filter(row => !["cogs", "contra_cogs", "income_tax", "other_expense"].includes(row.account_subtype ?? ""));
   const salesTaxCodes = new Set(["007.008", "007.009", "007.010"]);
   const salesTaxes = operating.filter(row => salesTaxCodes.has(row.account_number));
+  const finance = operating.filter(row => row.account_subtype !== "payroll" && row.account_number.startsWith("007.") && !salesTaxCodes.has(row.account_number))
+    .sort((a, b) => a.account_number.localeCompare(b.account_number));
   const operatingGroups = [
     group("personnel", "Personnel", operating.filter(row => row.account_subtype === "payroll"), false, 1),
     group("occupancy", "Occupancy", operating.filter(row => row.account_subtype !== "payroll" && row.account_number.startsWith("006.")), false, 1),
-    group("finance", "Finance and administrative", operating.filter(row => row.account_subtype !== "payroll" && row.account_number.startsWith("007.") && !salesTaxCodes.has(row.account_number)), false, 1),
+    group("finance", "Finance and administrative", finance, false, 1),
     ...(salesTaxes.length ? [group("sales-tax-expense", "Sales tax expense", salesTaxes, false, 1)] : []),
     group("technology", "Technology", operating.filter(row => row.account_subtype !== "payroll" && row.account_number.startsWith("008.")), false, 1),
     group("other-operating", "General operating", operating.filter(row => row.account_subtype !== "payroll" && !["006.", "007.", "008."].some(prefix => row.account_number.startsWith(prefix))), false, 1),
   ];
   const other = group("other", "Other income (expense)", [
-    ...expense.filter(row => row.account_number === "007.003"),
     ...revenue.filter(row => row.account_subtype === "other_income"),
-    ...expense.filter(row => row.account_number !== "007.003" && row.account_subtype === "other_expense"),
+    ...expense.filter(row => row.account_subtype === "other_expense"),
   ], true);
-  const taxes = group("tax", "Income taxes", expense.filter(row => row.account_number !== "007.003" && row.account_subtype === "income_tax"), false);
+  const taxes = group("tax", "Income taxes", expense.filter(row => row.account_subtype === "income_tax"), false);
   const grossProfit = subtractAmounts(keys, sales.total, cogs.total);
   const operatingExpenses = sumAmounts(keys, ...operatingGroups.map(item => item.total));
   const operatingIncome = subtractAmounts(keys, grossProfit, operatingExpenses);

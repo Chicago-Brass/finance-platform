@@ -9,7 +9,7 @@ catalog and posted balances; it does not copy workbook amounts or restore branch
 | --- | --- |
 | Income Statement | Revenue, cost of goods sold, gross profit, operating expenses, operating income, other income (expense), pretax income |
 | Operating expenses | Personnel, Occupancy, Finance and administrative, Technology, General operating |
-| Other income (expense) | One net group for other revenue, interest expense and other-expense accounts; expense debits reduce the total |
+| Other income (expense) | Other revenue less other expenses. Interest Expense appears after bank fees in Finance and administrative. |
 | Current assets | Cash, trade receivables net of allowance, other receivables, inventory, prepayments |
 | Property and equipment | Separate cost and accumulated-depreciation groups, followed by the net subtotal |
 | Other assets | Deposits and remaining asset accounts |

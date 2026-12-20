@@ -225,7 +225,10 @@ test('Statement shells keep header, exports and all controls visible before data
     assert.match(markup, new RegExp(`>${title}</h1>`));
     assert.match(markup, /dashboard-control-bar filter-control-bar statement-control-bar/);
     assert.match(markup, /mobile-filter-toggle" aria-expanded="false" aria-controls="([^"]+)"[\s\S]*<div id="\1" class="dashboard-control-bar/);
-    assert.ok(markup.includes('Consolidated · ' + (options.grain === 'single' ? 'As of' : 'Monthly') + ' · Details'));
+    assert.ok(markup.includes('Consolidated · ' + (options.grain === 'single' ? 'As of' : 'Delivered · Monthly') + ' · Details'));
+    if (title === 'Income Statement') {
+      assert.match(markup, /Branch[\s\S]+aria-label="Basis"[\s\S]+aria-pressed="true"[^>]*>Delivered<[\s\S]+>Original<[\s\S]+aria-label="View"/);
+    } else assert.doesNotMatch(markup, /aria-label="Basis"/);
     assert.match(markup, /aria-label="View"/);
     assert.match(markup, /aria-label="Display"/);
     assert.match(markup, />Search accounts<\/label>/);

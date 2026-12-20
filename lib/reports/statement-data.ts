@@ -5,7 +5,7 @@ import { getIncomeStatement, incomeStatementPeriods } from "./income-statement";
 import type { IncomeStatementOptions } from "./income-statement";
 import { cents, formatDate, monthEnd, monthStart } from "./report-utils";
 import type { AccountBalance, Period, Snapshot } from "./report-utils";
-import { isInvoiceCost, salesMilestones, salesMilestoneKeys, type SalesMilestone } from "./sales-milestones";
+import { salesMilestones, salesMilestoneKeys, type SalesMilestone } from "./sales-milestones";
 
 /**
  * Statement data is loaded once per data window: the Income Statement's start and end months, or the
@@ -57,33 +57,42 @@ export function combineMonths(months: Snapshot[], periods: Period[]): Snapshot[]
   });
 }
 
-export function buildIncomeStatementView(data: IncomeStatementData, grain: IncomeGrain, summary: boolean) {
+export function supportsDelivered(range: IncomeRange) {
+  return range.year === 2026 && (range.toYear ?? range.year) === 2026;
+}
+
+// Aggregate before rounding so a full year of fractional MTA prices matches the source.
+const money = new Intl.NumberFormat("en-US", { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function deliveredAmounts(rows: NonNullable<IncomeStatementData["salesMilestones"]>, periods: Period[]) {
+  const amounts = new Map<string, Record<string, number>>();
+  for (const key of salesMilestoneKeys) {
+    if (key === "converted") continue;
+    const relevant = rows.filter(row => row.milestone === key);
+    const total = (from: string, to: string) => cents(money.format(relevant.reduce((sum, row) =>
+      row.month >= from && row.month <= to ? sum + Number(row.amount) : sum, 0)));
+    const values = Object.fromEntries(periods.map(p => [p.key, total(p.from, p.to)]));
+    if (periods.length > 1) values.total = total(periods[0].from, periods[periods.length - 1].to);
+    amounts.set(salesMilestones[key].account, values);
+  }
+  return amounts;
+}
+
+export function buildIncomeStatementView(data: IncomeStatementData, grain: IncomeGrain, summary: boolean, delivered = true) {
   const options: IncomeStatementOptions = { year: data.year, from: data.from, to: data.to, ...(data.toYear !== undefined ? { toYear: data.toYear } : {}), branch: data.branch, grain, summary };
   const periods = incomeStatementPeriods(options);
-  const report = getIncomeStatement(options, combineMonths(data.months, periods), data.posted);
+  const overrides = delivered && supportsDelivered(data) && data.salesMilestones
+    ? deliveredAmounts(data.salesMilestones, periods) : undefined;
+  const report = getIncomeStatement(options, combineMonths(data.months, periods), data.posted, overrides);
   const analytics = getIncomeAnalytics(report, getIncomeStatement(
     { ...options, year: data.year - 1, ...(data.toYear !== undefined ? { toYear: data.toYear - 1 } : {}), grain: "year" },
     [{ period: previousIncomePeriod(data), accounts: data.previous }], 0,
   ));
-  if (data.salesMilestones) {
-    const rows = data.salesMilestones;
-    const from = periods[0].from;
-    const to = periods[periods.length - 1].to;
-    for (const milestone of salesMilestoneKeys) {
-      const { account, suffix, label } = salesMilestones[milestone];
-      if (milestone === "delivered-cogs" && (to < "2026-01-01" || from > "2026-12-31")) continue;
-      const parent = report.lines.findIndex(line => line.id === account);
-      let insertAt = parent >= 0 ? parent + 1 : report.lines.findIndex(line => line.id === (isInvoiceCost(milestone) || milestone === "delivered-cogs" ? "t-cogs" : "t-revenue"));
-      if (parent >= 0) while (report.lines[insertAt]?.salesMilestone) insertAt++;
-      if (insertAt < 0) continue;
-      const depth = parent >= 0 ? report.lines[parent].depth + 1 : 1;
-      const relevant = rows.filter(row => row.milestone === milestone);
-      const total = (start: string, end: string) => relevant
-        .filter(row => row.month >= start && row.month <= end)
-        .reduce((sum, row) => sum + Number(row.amount), 0);
-      const values = Object.fromEntries(periods.map(period => [period.key, total(period.from, period.to)]));
-      values.total = total(from, to);
-      report.lines.splice(insertAt, 0, { id: account + suffix, label, kind: "account", depth, values, salesMilestone: milestone });
+  if (overrides) {
+    report.basis = "Delivered - other accounts at posted amounts";
+    analytics.movement.comparisonLabel += " (Original)";
+    for (const line of report.lines) {
+      if (!line.accountCode || !overrides.has(line.accountCode)) continue;
+      line.salesMilestone = salesMilestoneKeys.find(key => key !== "converted" && salesMilestones[key].account === line.accountCode);
     }
   }
   return { options, report, analytics };
