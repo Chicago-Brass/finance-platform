@@ -2,7 +2,7 @@
 
 import { useId, type ReactNode } from "react";
 import { formatReportAmount } from "@/lib/format";
-import { isInvoiceCost, salesMilestones, salesMilestoneSourceUrl, type SalesMilestone } from "@/lib/reports/sales-milestones";
+import { isDeliveredCost, salesMilestones, salesMilestoneSourceUrl, type SalesMilestone } from "@/lib/reports/sales-milestones";
 import { formatDate } from "@/lib/reports/report-utils";
 import { branchLabel } from "@/lib/reports/branch";
 import { appendSidebarFilters } from "@/lib/reports/sidebar-records";
@@ -22,8 +22,9 @@ export function SalesMilestoneDrawer({ target, milestone, range: { from, to, bra
   target: DrillTarget; milestone: SalesMilestone; range: DrillRange; onClose: () => void; children?: ReactNode;
 }) {
   const id = useId();
-  const cost = isInvoiceCost(milestone);
-  const dateLabel = cost ? "Invoice date" : milestone === "delivered-cogs" ? "Delivered date" : "Date";
+  const cost = isDeliveredCost(milestone);
+  const inventory = milestone === "delivered-inventory";
+  const dateLabel = inventory ? "Activity date" : cost ? "Invoice date" : milestone === "delivered-cogs" ? "Delivered date" : "Date";
   const { recordLabel } = salesMilestones[milestone];
   const { filters, setFilters } = useSidebarFilters();
   const params = new URLSearchParams({ milestone, from, to, ...(branch ? { branch } : {}) });
@@ -46,7 +47,7 @@ export function SalesMilestoneDrawer({ target, milestone, range: { from, to, bra
         <div className="drill-tiles">
           <div className="drill-tile">Period<strong>{period}</strong></div>
           <div className="drill-tile">Branch<strong>{branchLabel(branch)}</strong></div>
-          <div className="drill-tile is-result">{milestone === "delivered-discounts" && from <= "2026-12-31" && to >= "2026-01-01" ? "Total by invoice date" : cost ? "Posted total by invoice date" : milestone === "delivered-cogs" ? "Delivered cost" : "Sales total"}<strong>{formatReportAmount(target.total ?? 0)}</strong></div>
+          <div className="drill-tile is-result">{inventory ? "Net inventory adjustment" : milestone === "delivered-discounts" && from <= "2026-12-31" && to >= "2026-01-01" ? "Total by invoice date" : cost ? "Posted total by invoice date" : milestone === "delivered-cogs" ? "Delivered cost" : "Sales total"}<strong>{formatReportAmount(target.total ?? 0)}</strong></div>
         </div>
       </section>
       <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} searchPlaceholder={`${recordLabel} record ID`} />

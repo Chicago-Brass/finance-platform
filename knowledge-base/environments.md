@@ -121,10 +121,17 @@ The production-only `ledger-mta-sales-sync` dispatcher starts an Airtable FIN MT
 demand. Each scan publishes the year's findings together after all Airtable pages are read.
 
 For ranges within 2026, the Income Statement defaults to Delivered. The Basis control
-switches the six mapped account values, drawers, totals, analytics and exports together.
+switches the seven mapped account values, drawers, totals, analytics and exports together.
 Original uses posted amounts throughout. Other ranges and the prior-year comparison
 use Original. Both modes keep one row per account. Converted remains available in
 the source history but is hidden from the statement.
+
+Delivered 009.102 replaces posted activity only for 2026. The sales sync reads OPS PO lines.
+Dated Inventory Adjustment lines reduce expense by Quantity times Original Cost (Main)
+on Inventory Adjusted, including dedicated restocks. Warehouse disposals increase expense
+on Stock Disposed Date, excluding Reference MTA for Returns. Additions use Overhead
+and disposals use the storage branch except Milwaukee journal 39. Customer disposals
+remain in 004.012. This comparison does not post inventory or change opening balances.
 
 Product Revenue milestones 004.001C and 004.001D use
 the FIN MTA Extended Price and appear by conversion or delivery date. Standard, Replacement and Return

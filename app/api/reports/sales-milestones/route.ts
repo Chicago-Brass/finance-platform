@@ -3,7 +3,7 @@ import { rangeMonths } from "@/lib/reports/account-activity";
 import { branchParam, NO_BRANCH, OVERHEAD_BRANCHES } from "@/lib/reports/branch";
 import { ledgerRead, reportUser } from "@/lib/reports/report-session";
 import { parseSidebarFilters } from "@/lib/reports/sidebar-records";
-import { isInvoiceCost, isSalesMilestone } from "@/lib/reports/sales-milestones";
+import { isDeliveredCost, isSalesMilestone } from "@/lib/reports/sales-milestones";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     const { query, month } = parseSidebarFilters(params);
     const options = { months: rangeMonths(from, to).map(item => ({ value: item.key, label: item.name })) };
     return await ledgerRead(async client => {
-      const cost = isInvoiceCost(milestone);
+      const cost = isDeliveredCost(milestone);
       const source = cost
         ? client.from("delivered_cost_lines").select("record_id,event_date,branch,amount,line_id", { count: "exact" })
         : client.from("mta_sales_milestones").select("record_id,event_date,branch,amount", { count: "exact" }).eq("status", "active");

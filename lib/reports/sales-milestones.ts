@@ -1,3 +1,4 @@
+import { OPS_BASE, OPS_LINE } from "../../supabase/functions/_shared/ops-po-line";
 import { FIN, FIN_BASE } from "../../supabase/functions/_shared/fin-tables";
 
 export const salesMilestones = {
@@ -8,10 +9,15 @@ export const salesMilestones = {
   "delivered-cogs": { account: "004.010", suffix: "D", label: "004.010 Cost of Goods Sold (Delivered)", table: FIN.mtas, recordLabel: "MTA" },
   "delivered-freight-in": { account: "922.000", suffix: "D", label: "922.000 Freight In (Delivered)", table: FIN.invoices, recordLabel: "Invoice" },
   "delivered-discounts": { account: "004.011", suffix: "D", label: "004.011 Purchase Discounts & Rebates (Delivered)", table: FIN.invoices, recordLabel: "Invoice" },
+  "delivered-inventory": { account: "009.102", suffix: "D", label: "009.102 Inventory Adjustment (Delivered)", table: OPS_LINE, recordLabel: "PO line" },
 } as const;
 
 export function isInvoiceCost(milestone: SalesMilestone) {
   return salesMilestones[milestone].table === FIN.invoices;
+}
+
+export function isDeliveredCost(milestone: SalesMilestone) {
+  return isInvoiceCost(milestone) || milestone === "delivered-inventory";
 }
 
 export type SalesMilestone = keyof typeof salesMilestones;
@@ -26,5 +32,5 @@ export function isSalesMilestone(value: unknown): value is SalesMilestone {
 }
 
 export function salesMilestoneSourceUrl(milestone: SalesMilestone, recordId: string) {
-  return `https://airtable.com/${FIN_BASE}/${salesMilestones[milestone].table}/${encodeURIComponent(recordId)}`;
+  return `https://airtable.com/${milestone === "delivered-inventory" ? OPS_BASE : FIN_BASE}/${salesMilestones[milestone].table}/${encodeURIComponent(recordId)}`;
 }

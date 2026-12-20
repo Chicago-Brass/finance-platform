@@ -1,3 +1,4 @@
+import { readDeliveredInventory } from "./inventory.mjs";
 import postgres from "npm:postgres@3.4.9";
 import { FIN, FIN_BASE } from "../_shared/fin-tables.ts";
 import { readDeliveredDiscounts, invoiceDates, scanPhase } from "./rules.mjs";
@@ -103,7 +104,11 @@ Deno.serve(async request => {
             await tx`update ledger_private.mta_sales_scans set cursor = null, phase = 'transactions' where id = ${scan.id}`;
             return { done: false, scanId: scan.id };
           }
-          const discounts = await readDeliveredDiscounts(airtableToken);
+          const [discounts, inventory] = await Promise.all([
+            readDeliveredDiscounts(airtableToken),
+            readDeliveredInventory(Deno.env.get("AIRTABLE_PAT") ?? airtableToken),
+          ]);
+          await tx`select ledger_private.refresh_delivered_inventory(${tx.json(inventory)}::jsonb)`;
           await tx`select ledger_private.refresh_delivered_discounts(${tx.json(discounts)}::jsonb)`;
           await tx`select ledger_private.publish_mta_sales_scan(${scan.id})`;
           return { done: true, scanId: scan.id };
