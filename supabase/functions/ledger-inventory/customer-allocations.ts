@@ -10,6 +10,9 @@ export const CUSTOMER_MTA = {
   quantity: "fldHZ8qlXNldUYKLl", transaction: "fld3wDEBWG7ajWbxv",
   type: "fldQs9wL3mtaXSDC6", shipped: "fldfWjX1n4PIDUiV2",
 };
+// Only fixed validation messages may be shown in the maintenance dashboard.
+export class AllocationError extends Error {}
+
 export type InventorySource = { id: string; fields: Record<string, unknown> };
 
 export function customerMtaIds(fields: InventorySource["fields"]): string[] {
@@ -17,14 +20,14 @@ export function customerMtaIds(fields: InventorySource["fields"]): string[] {
     const raw = fields[field];
     const values = raw == null || raw === "" ? [] : [raw].flat();
     const translated = values.flatMap(value => {
-      if (typeof value !== "string") throw new Error("The PO line's Schedule MTA lookup is invalid.");
+      if (typeof value !== "string") throw new AllocationError("The PO line's Schedule MTA lookup is invalid.");
       const ids = value.split(",").map(id => id.trim()).filter(Boolean);
-      if (ids.some(id => !IDs.test(id))) throw new Error("The PO line has an invalid Schedule MTA ID.");
+      if (ids.some(id => !IDs.test(id))) throw new AllocationError("The PO line has an invalid Schedule MTA ID.");
       return ids;
     });
     const links = fields[OPS_MTA_LINKS[index]];
     if (Array.isArray(links) && new Set(translated).size < new Set(links).size)
-      throw new Error("The OPS line links to an MTA whose Schedule record ID is unavailable.");
+      throw new AllocationError("The OPS line links to an MTA whose Schedule record ID is unavailable.");
     return translated;
   });
   return [...new Set(sourceIds)];
@@ -52,26 +55,27 @@ export function customerAllocation(line: InventorySource, records: ReadonlyMap<s
   let assigned = 0, shipped = 0;
   for (const id of customerMtaIds(line.fields)) {
     const f = records.get(id);
-    if (!f) throw new Error("A linked Schedule MTA could not be read.");
+    if (!f) throw new AllocationError("A linked Schedule MTA could not be read.");
     const types = [f[CUSTOMER_MTA.type]].flat();
     if (types.includes("Return Transaction")) continue;
     const rawDates = asOf === undefined ? [] : [f[CUSTOMER_MTA.shipped]].flat().filter(date => date != null && date !== "");
     const dates = [...new Set(rawDates.map(date => typeof date === "string" ? date.slice(0, 10) : ""))];
     if (dates.length > 1 || dates.some(date => !validDate(date)))
-      throw new Error("A linked customer MTA has conflicting or invalid ship dates.");
+      throw new AllocationError("A linked customer MTA has conflicting or invalid ship dates.");
     if (shippedOnly && (!dates[0] || !asOf || dates[0] > asOf)) continue;
-    if (repeated?.has(id)) throw new Error("A customer MTA is linked to multiple PO lines without a verified split.");
+    if (repeated?.has(id)) throw new AllocationError("A customer MTA is linked to multiple PO lines without a verified split.");
     const job = f[CUSTOMER_MTA.transaction];
     const qty = f[CUSTOMER_MTA.quantity];
     const tenths = typeof qty === "number" ? Math.round(qty * 10) : NaN;
-    if (!Array.isArray(job) || job.length !== 1 || !job.every(id => typeof id === "string" && IDs.test(id)) ||
-        !Number.isSafeInteger(tenths) || tenths <= 0 || Math.abs(Number(qty) * 10 - tenths) > 1e-7)
-      throw new Error("A linked customer MTA has no verifiable transaction or quantity.");
+    if (!Array.isArray(job) || job.length !== 1 || !job.every(id => typeof id === "string" && IDs.test(id)))
+      throw new AllocationError("A linked customer MTA must have exactly one transaction.");
+    if (!Number.isSafeInteger(tenths) || tenths <= 0 || Math.abs(Number(qty) * 10 - tenths) > 1e-7)
+      throw new AllocationError("A linked customer MTA has no verifiable quantity.");
     assigned += tenths;
     if (asOf === undefined) continue;
     if (dates[0] && dates[0] <= asOf) shipped += tenths;
   }
-  if (!Number.isSafeInteger(assigned) || !Number.isSafeInteger(shipped)) throw new Error("MTA allocation exceeds safe precision.");
+  if (!Number.isSafeInteger(assigned) || !Number.isSafeInteger(shipped)) throw new AllocationError("MTA allocation exceeds safe precision.");
   return { assigned, shipped };
 }
 

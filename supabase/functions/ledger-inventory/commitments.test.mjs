@@ -73,3 +73,22 @@ test("only explicit withdrawal or cancellation clears a prior commitment", () =>
     assert.deepEqual(withdrawnOrders([po({ fld2Hl3xfBE8uEvgj: status })]), [id(0)]);
   assert.deepEqual(withdrawnOrders([po(), po({ fld2Hl3xfBE8uEvgj: undefined }), po({ fldwQapzS10261spQ: [] })]), []);
 });
+
+test("held commitments include a safe per-order reason without changing the preview or posting partial totals", () => {
+  const holds = [];
+  const result = calculateCommitments([po()], lines, [mta(5, 0, ["2026-12-15"]), mta(6, 2)], asOf,
+    (source, reason) => holds.push([source, reason]));
+  assert.deepEqual(holds, [[id(0), "A linked customer MTA has no verifiable quantity."]]);
+  assert.deepEqual(result, { candidates: [], held: [id(0)] });
+});
+
+test("missing unit costs and missing transaction links are distinct maintenance issues", () => {
+  const reasons = [];
+  const held = (_, reason) => reasons.push(reason);
+  calculateCommitments([po()], [line(1, { fldEMUpFMD4XupgTv: undefined }), lines[1]], [], asOf, held);
+  const missing = mta(5, 1, ["2026-12-15"]);
+  delete missing.fields.fld3wDEBWG7ajWbxv;
+  calculateCommitments([po()], lines, [missing, mta(6, 2)], asOf, held);
+  assert.deepEqual(reasons, ["The original PO line cost is missing or invalid.",
+    "A linked customer MTA must have exactly one transaction."]);
+});

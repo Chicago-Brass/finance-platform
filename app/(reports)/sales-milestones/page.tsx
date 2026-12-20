@@ -14,10 +14,12 @@ async function changeReversal(form: FormData) {
   "use server";
   const id = String(form.get("record"));
   const milestone = String(form.get("milestone"));
+  const action = form.get("action");
+  if (action !== "reverse" && action !== "restore") throw new Error("Invalid reporting action.");
   if (!sourceId.test(id) || !isSalesMilestone(milestone) || isInvoiceCost(milestone)) throw new Error("Invalid sales record.");
   await ledgerRead(async client => {
     const { error } = await client.rpc("set_mta_sales_reversal", {
-      p_record_id: id, p_milestone: milestone, p_reverse: form.get("action") === "reverse",
+      p_record_id: id, p_milestone: milestone, p_reverse: action === "reverse",
     });
     if (error) throw new Error(error.message);
   });

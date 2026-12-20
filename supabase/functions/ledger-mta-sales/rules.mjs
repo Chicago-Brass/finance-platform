@@ -1,5 +1,6 @@
-export const base = "app0Q1UMEdUeWl538";
-export const table = "tblDhJAJFVYBQ4plD";
+import { FIN, FIN_BASE } from "../_shared/fin-tables.ts";
+export const base = FIN_BASE;
+export const table = FIN.mtas;
 export const fields = {
   converted: "fldiaClvqzvPXb82e",
   delivered: "fldNbSLBGLbuutyGm",
@@ -10,7 +11,7 @@ export const fields = {
   freight: "fldJqOLGjAwvJ94aF",
   branch: "fldio1eQK3rm26DJW",
 };
-export const transactionTable = "tblKAChQnBIblK2gS";
+export const transactionTable = FIN.transactions;
 export const transactionFields = {
   delivered: "fldBuykGHWqZ6x46e",
   amount: "fldKUdjK9ASIASiFX",
@@ -91,7 +92,7 @@ export function deliveredDiscount(record) {
 }
 
 export async function readDeliveredDiscounts(token) {
-  const url = new URL(`https://api.airtable.com/v0/${base}/tblV26TC0f6CKDneL`);
+  const url = new URL(`https://api.airtable.com/v0/${base}/${FIN.lines}`);
   // Refresh all 2026 invoice dates, including previously open discounts.
   url.searchParams.set("filterByFormula", "AND({Line Type}='Discount',LEFT(ARRAYJOIN({Invoice Date}),4)='2026')");
   for (const field of ["Line Type","Discount Line Status","Linked Invoice","Invoice Date","Line Amount ","Branch"]) {
@@ -107,4 +108,32 @@ export async function readDeliveredDiscounts(token) {
     url.searchParams.set("offset", page.offset);
     await new Promise(resolve => setTimeout(resolve, 225));
   }
+}
+
+// Keep the source, selected fields and calculators together for each resumable phase.
+const phases = {
+  items: {
+    table, fields,
+    filter: from => `OR({Converted Date (Rollup)}>=DATETIME_PARSE('${from}'),{Delivered Date}>=DATETIME_PARSE('${from}'))`,
+    rules: [salesMilestones, freightMilestones, cogsMilestones],
+  },
+  transactions: {
+    table: transactionTable, fields: transactionFields,
+    filter: from => `AND({Coordination}, {Completely Delivered Date}>=DATETIME_PARSE('${from}'))`,
+    rules: [coordinationMilestones],
+  },
+};
+
+export function scanPhase(phase, from, to) {
+  if (!Object.hasOwn(phases, phase)) throw new Error("Unknown reporting phase.");
+  const source = phases[phase];
+  const url = new URL(`https://api.airtable.com/v0/${base}/${source.table}`);
+  url.searchParams.set("returnFieldsByFieldId", "true");
+  url.searchParams.set("pageSize", "100");
+  for (const field of Object.values(source.fields)) url.searchParams.append("fields[]", field);
+  url.searchParams.set("filterByFormula", source.filter(from));
+  return {
+    url,
+    rows: records => records.flatMap(record => source.rules.flatMap(rule => rule(record, from, to))),
+  };
 }

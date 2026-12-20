@@ -13,3 +13,8 @@ grant usage on schema auth to anon, authenticated, service_role;
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(auth.jwt()->>'sub','')::uuid
 $$;
+
+-- The Converted discrepancy policy references the Storage service's bucket column.
+create schema if not exists storage;
+create table if not exists storage.objects (bucket_id text);
+alter table storage.objects enable row level security;

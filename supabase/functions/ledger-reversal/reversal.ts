@@ -2,8 +2,7 @@
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import { holdForReview, lockLedgerSource, history, recordPendingJournals, rejectPendingJournals } from "../_shared/period-review.ts";
 import { PostingError } from "../ledger-payment/errors.ts";
-import { LOAN_TABLE } from "../_shared/loan-record.ts";
-import { MANUAL_TABLE } from "../_shared/manual-journal.ts";
+import { isLedgerSource } from "../_shared/ledger-sources.ts";
 import { OPS_LINE } from "../_shared/ops-po-line.ts";
 import { RETURN_MTA_TABLE } from "../_shared/schedule-mta.ts";
 import { customerReturnRules } from "../ledger-inventory/customer-returns.ts";
@@ -41,9 +40,6 @@ export interface ReversalResult {
   results: { journalEntryId: string; reversalJournalEntryId: string; status: "reversed" | "already_reversed" }[];
 }
 
-const PAYMENTS = "tblR61NG9i0giid28";
-const INVOICES = "tbldQXuqNEp8G5pfs";
-const SOURCES = [LOAN_TABLE, PAYMENTS, INVOICES, "tblV26TC0f6CKDneL", "tblC0dbO5UMXzHma9", "tbl1LgiUYt7Gc492d", "tblrnXm1HN9y6HPxY", MANUAL_TABLE, OPS_LINE, RETURN_MTA_TABLE];
 const countRules = new Set<string>(Object.values(stockCountRules).map(rule => rule.code));
 
 const returnRules = new Set<string>(Object.values(customerReturnRules).map(rule => rule.code));
@@ -202,7 +198,7 @@ async function createReversal(tx: TransactionSql, originalId: string, date: stri
 
 function validateRequest(request: ReversalRequest): void {
   const source = request?.source;
-  if (!source || !SOURCES.includes(source.tableId) || typeof source.recordId !== "string" || !/^rec[A-Za-z0-9]{14}$/.test(source.recordId)) {
+  if (!source || !isLedgerSource(source.tableId, source.recordId)) {
     throw new PostingError("source must identify a supported Airtable ledger record.");
   }
   if (request.journalEntryId !== undefined && (!journalId(request.journalEntryId) || request.journalEntryIds !== undefined)) {

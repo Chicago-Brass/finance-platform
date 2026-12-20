@@ -1,27 +1,18 @@
 // Stable FIN table/field IDs. Field names for filterByFormula are resolved from the live schema.
-export { FIN_BASE } from "../_shared/ledger-links.ts";
-import { LOAN_TABLE, LOAN_LINK_FIELDS } from "../_shared/loan-record.ts";
-import { LINK_FIELDS, REVERSE_FIELDS } from "../_shared/ledger-links.ts";
-import { MANUAL_TABLE, MANUAL_FIELDS, INVOICE_MANUAL_FIELD } from "../_shared/manual-journal.ts";
+import { FIN } from "../_shared/fin-tables.ts";
+export { FIN_BASE } from "../_shared/fin-tables.ts";
+import { LOAN_TABLE } from "../_shared/loan-record.ts";
+import { POSTING_FIELDS } from "../_shared/ledger-sources.ts";
+export { POSTING_FIELDS };
+import { INVOICE_MANUAL_FIELD } from "../_shared/manual-journal.ts";
 export { MANUAL_TABLE, MANUAL_FIELDS, MANUAL_LINE_TABLE, MANUAL_LINE_FIELDS, INVOICE_MANUAL_FIELD } from "../_shared/manual-journal.ts";
-
-export const POSTING_FIELDS = {
-  [LOAN_TABLE]: LOAN_LINK_FIELDS,
-  [MANUAL_TABLE]: { reference: MANUAL_FIELDS.reference, ...REVERSE_FIELDS[MANUAL_TABLE] },
-  tblrnXm1HN9y6HPxY: { reference: LINK_FIELDS.tblrnXm1HN9y6HPxY.reference, ...REVERSE_FIELDS.tblrnXm1HN9y6HPxY },
-  tblR61NG9i0giid28: { reference: LINK_FIELDS.tblR61NG9i0giid28.reference, ...REVERSE_FIELDS.tblR61NG9i0giid28 },
-  tbldQXuqNEp8G5pfs: { reference: LINK_FIELDS.tbldQXuqNEp8G5pfs.reference, ...REVERSE_FIELDS.tbldQXuqNEp8G5pfs, cancelled: "fldbovm1ab4HOZDBe" },
-  tblV26TC0f6CKDneL: { reference: LINK_FIELDS.tblV26TC0f6CKDneL.reference, ...REVERSE_FIELDS.tblV26TC0f6CKDneL },
-  tbl1LgiUYt7Gc492d: { reference: LINK_FIELDS.tbl1LgiUYt7Gc492d.reference, ...REVERSE_FIELDS.tbl1LgiUYt7Gc492d, cancelled: "fldtR0eFChr1XDIoN" },
-  tblC0dbO5UMXzHma9: { reference: LINK_FIELDS.tblC0dbO5UMXzHma9.reference, ...REVERSE_FIELDS.tblC0dbO5UMXzHma9 },
-} as const;
 
 export const paymentSentFields = {
   "TABLES": {
-    "payments": "tblR61NG9i0giid28",
-    "invoices": "tbldQXuqNEp8G5pfs",
+    "payments": FIN.payments,
+    "invoices": FIN.invoices,
     "accounts": "tblJ2RF8vlOhNMBKR",
-    "lines": "tblV26TC0f6CKDneL"
+    "lines": FIN.lines
   },
   "PAYMENT_FIELDS": {
     "name": "fld0WzELo8ivaRfEb",
@@ -103,9 +94,9 @@ export const paymentSentFields = {
 
 export const paymentEventsFields = {
   "TABLES": {
-    "payments": "tblR61NG9i0giid28",
+    "payments": FIN.payments,
     "accounts": "tblJ2RF8vlOhNMBKR",
-    "invoices": "tbldQXuqNEp8G5pfs"
+    "invoices": FIN.invoices
   },
   "ACCOUNT_FIELDS": {
     "number": "fldTjgAITNrJVCCWq"
@@ -148,8 +139,8 @@ export const INVOICE_BRANCH_FIELDS = {
 
 export const expenseFields = {
   "TABLES": {
-    "invoices": "tbldQXuqNEp8G5pfs",
-    "lines": "tblV26TC0f6CKDneL",
+    "invoices": FIN.invoices,
+    "lines": FIN.lines,
     "accounts": "tblJ2RF8vlOhNMBKR"
   },
   "INVOICE_FIELDS": {
@@ -183,8 +174,8 @@ export const expenseFields = {
 
 export const paidExpenseFields = {
   "TABLES": {
-    "invoices": "tbldQXuqNEp8G5pfs",
-    "payments": "tblR61NG9i0giid28",
+    "invoices": FIN.invoices,
+    "payments": FIN.payments,
     "accounts": "tblJ2RF8vlOhNMBKR"
   },
   "INVOICE_FIELDS": {
@@ -231,7 +222,7 @@ export const prepayFields = {
     "invoices": "fldg3040Hc1Z6AQoe",
     "amount": "fld5NmFxp9Dhza6BK"
   },
-  "INVOICES": "tbldQXuqNEp8G5pfs",
+  "INVOICES": FIN.invoices,
   "BRANCH": "fldt5PjqGDrINUYT5"
 } as const;
 
@@ -262,7 +253,7 @@ export const expenseWorkerFields = {
 // Current Invoice Entry chart. Shipping links use the actual tables exposed by FIN.
 export const invoiceWorkerFields = {
   TABLES: { invoices: paymentSentFields.TABLES.invoices, accounts: paymentSentFields.TABLES.accounts, payments: paymentSentFields.TABLES.payments,
-    shipping: "tblrnXm1HN9y6HPxY", mtas: "tblDhJAJFVYBQ4plD", transactions: "tblKAChQnBIblK2gS" },
+    shipping: "tblrnXm1HN9y6HPxY", mtas: FIN.mtas, transactions: FIN.transactions },
   INVOICE_FIELDS: {
     ...LOAN_INVOICE_LINKS,
     manualJournals: INVOICE_MANUAL_FIELD,
