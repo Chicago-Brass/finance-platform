@@ -120,7 +120,13 @@ The production-only `ledger-mta-sales-sync` dispatcher starts an Airtable FIN MT
 11 PM Chicago hour and resumes unfinished scans every minute. Sync Ledger starts the same scan on
 demand. Each scan publishes the year's findings together after all Airtable pages are read.
 
-The Income Statement shows 004.001C and 004.001D below Product Revenue as reporting debits. They use
+For ranges within 2026, the Income Statement defaults to Delivered. The Basis control
+switches the six mapped account values, drawers, totals, analytics and exports together.
+Original uses posted amounts throughout. Other ranges and the prior-year comparison
+use Original. Both modes keep one row per account. Converted remains available in
+the source history but is hidden from the statement.
+
+Product Revenue milestones 004.001C and 004.001D use
 the FIN MTA Extended Price and appear by conversion or delivery date. Standard, Replacement and Return
 transactions qualify. Returns use their signed Airtable Extended Price to reduce sales. Delivery also requires a conversion date and Order or Delivered status. Each milestone uses its own date for the reporting window. The
 Converted Sales rule treats Return Reason separately from Transaction Type and does not filter on it.
@@ -132,19 +138,19 @@ IDs 004.002D and 004.003D. The worker stages the Transactions scan after the MTA
 the complete set together.
 
 Each reporting row links to its Airtable source and its history. A finance or admin user can reverse a milestone
-from the detail page. Sync honors that reversal until the user allows resync. Posted revenue, statement totals, and the general ledger continue to come from the financial journals.
+from the detail page. Sync honors that reversal until the user allows resync. Posted revenue and the general ledger continue to come from financial journals.
 Develop runs can replay Airtable read snapshots through the rule calculator and the develop database
 without using production credentials or writing to FIN.
 
 ### Invoice-date comparisons
 
-For 2026 the Income Statement compares posted 004.010 with Delivered COGS.
+In Delivered mode, 004.010 uses Delivered COGS.
 The existing MTA scan reads FIN Extended Cost by Delivered Date, with no invoice,
 converted date or order status requirement. Exclude Display Transaction and retain
-signed returns once. The comparison has no effect on posted COGS or profit.
+signed returns once. This changes displayed profit only in Delivered mode.
 
 The Income Statement shows Freight In (922.000) and Purchase Discounts & Rebates
-(004.011) as Delivered comparisons under cost of goods sold. The read-only
+(004.011) by invoice date in Delivered mode. The read-only
 `delivered_cost_lines` view uses posted debits less credits by stored branch and
 line ID. Only for 2026 invoice dates, the Delivered discount row also includes FIN Invoice Lines
 with Line Type Discount and Discount Line Status other than Expired, including Open
@@ -152,8 +158,7 @@ and unpaid lines. Each scan replaces the eligible set by line ID after all pages
 A posted PAY-10 line supplies its booked splits instead of also counting the FIN amount.
 Unposted discounts use the line branch or Overhead when unassigned. Standalone
 rebates remain sourced from posted invoices. The original FIN bill's source date determines the month, including for
-payment discounts. The rows do not enter profit calculations or change payable
-balances. The journal rules and payment eligibility checks still use their original dates.
+payment discounts. Delivered values affect reported profit without changing payable balances. The journal rules and payment eligibility checks still use their original dates.
 
 For bills predating the journal history, populate `report_invoice_dates` with
 verified FIN Invoices.Invoice Date keyed by invoice ID. The sales sync checks for

@@ -38,7 +38,7 @@ export function reportPdf(report: Report, rows: ReportLine[], context: string) {
     text(report.title.replace(/ \(summary\)$/, ""), margin, 36, 17, true);
     text(report.entity, width + margin, 36, 10, true, true);
     text(report.periodLabel, margin, 55, 10);
-    text("USD · Accrual basis", width + margin, 55, 9, false, true);
+    text(report.basis?.startsWith("Delivered") ? "USD · Delivered" : "USD · Accrual basis", width + margin, 55, 9, false, true);
     filterLines.forEach((line, i) => text(line, margin, 72 + i * 12, 10));
     if (bands > 1) text(`Column group ${band + 1} of ${bands}`, margin, bottom + 9, 9);
   };

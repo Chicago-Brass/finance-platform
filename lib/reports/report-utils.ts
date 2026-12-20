@@ -46,11 +46,13 @@ export function amountLine(id: string, label: string, values: Amounts, kind: Rep
 }
 export const section = (id: string, label: string, depth = 0, spaceBefore = true): ReportLine => ({ id, label, kind: "section", depth, values: {}, spaceBefore });
 
-export function accountGroup(id: string, label: string, accounts: AccountBalance[], snapshots: Snapshot[], options: { creditPositive: boolean; summary: boolean; depth?: number; includeTotal?: boolean }) {
+export function accountGroup(id: string, label: string, accounts: AccountBalance[], snapshots: Snapshot[], options: { creditPositive: boolean; summary: boolean; depth?: number; includeTotal?: boolean; overrides?: ReadonlyMap<string, Amounts> }) {
   const depth = options.depth ?? 0;
   const keys = snapshots.map(snapshot => snapshot.period.key);
   if (options.includeTotal) keys.push("total");
   const amounts = accounts.map(account => {
+    const replacement = options.overrides?.get(account.account_number);
+    if (replacement) return replacement;
     const values = Object.fromEntries(snapshots.map(snapshot => {
       const row = snapshot.accounts.find(item => item.account_number === account.account_number);
       return [snapshot.period.key, row ? accountCents(row, options.creditPositive) : 0];

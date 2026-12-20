@@ -67,7 +67,7 @@ sidebar filters. The visible record count follows the filters. Ranges:
 
 Amounts in the drawer follow the account's normal balance (debit-normal accounts count debits as
 positive), with debits and credits shown separately. A statement can present the same account
-with a different sign, such as interest below operating income. Search, month, offsetting-account
+with a different sign, such as expenses in Other income (expense). Search, month, offsetting-account
 and debit/credit filters apply in the database before pagination, including source, party and
 reference searches. Filter changes reset the cursor and scroll position and ignore stale responses
 without aborting a request shared by another consumer.
@@ -174,6 +174,11 @@ The migration changes read plans only; no journal records, amounts or permission
 
 ## Income Statement mapping
 
+For periods entirely within 2026, Delivered defaults to the reporting values for
+004.001, 004.002, 004.003, 004.010, 004.011 and 922.000. These replace the posted
+values before calculating profit. Original uses the posted ledger for every account.
+See [reporting sources](../knowledge-base/environments.md) for date and eligibility rules.
+
 Account codes/names come from the live chart of accounts. Accounts are not filtered by the active label.
 
 | Accounts | Report group | Amount direction |
@@ -182,15 +187,15 @@ Account codes/names come from the live chart of accounts. Accounts are not filte
 | Expense subtype cogs or contra_cogs | Cost of goods sold | Debits minus credits; purchase discounts reduce cost |
 | Expense subtype payroll | Personnel | Debits minus credits |
 | Other operating expense codes 006.* | Occupancy | Debits minus credits |
-| Other operating expense codes 007.*, except 007.003 | Finance and administrative | Debits minus credits |
+| 007.001 through 007.007 and other 007.* operating expenses excluding state sales tax | Finance and administrative | Debits minus credits |
 | Other operating expense codes 008.* | Technology | Debits minus credits |
 | Remaining operating expenses, including depreciation | General operating | Debits minus credits |
 | Revenue subtype other_income | Other income (expense) | Credits minus debits |
-| 007.003 Interest Expense and expense subtype other_expense | Other income (expense), below operating income | Credits minus debits, shown as a reduction |
+| Expense subtype other_expense | Other income (expense), below operating income | Credits minus debits, shown as a reduction |
 | Expense subtype income_tax | Income taxes | Debits minus credits |
 
 Gross profit = net revenue - net COGS. Operating income subtracts operating expenses.
-Pretax income adds net other income (expense), including signed interest expense. Net income subtracts income taxes.
+007.003 Interest Expense follows 007.002 Bank, Wire & FX Fees in Finance and administrative. Pretax income adds net other income (expense). Net income subtracts income taxes.
 Unknown subtypes remain in the relevant broad account-type group rather than being omitted.
 
 ## Balance Sheet mapping

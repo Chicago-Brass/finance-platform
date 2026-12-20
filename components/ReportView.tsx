@@ -55,7 +55,7 @@ export function drillTargets(report: Report): DrillTarget[] {
     if (line.kind === "section") section = line.label;
     else if (line.accountCode || line.commitment || line.salesMilestone) targets.push({
       code: line.accountCode ?? line.id, label: line.label, context: section ? `${report.title} · ${section}` : report.title,
-      ...(line.salesMilestone ? { salesMilestone: line.salesMilestone, total: line.values.total ?? 0 } : {}),
+      ...(line.salesMilestone ? { salesMilestone: line.salesMilestone, total: line.values.total ?? line.values[report.columns[0].key] ?? 0 } : {}),
     });
   }
   return targets;
