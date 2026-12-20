@@ -6,6 +6,7 @@ const rid = n => "rec" + String(n).padStart(14, "0");
 const day = "2026-12-05";
 const input = (outcome = "Add To Stock") => ({
   id: rid(1), transaction: rid(2), transactionType: "Return Transaction", item: rid(3),
+  ...(outcome === "For Disposal" && { disposalDecisionDate: day }),
   receivedDate: day, resolved: true, outcome, quantity: 15,
   ...(outcome === "Request Back to Vendor" && { vendorDisposition: { quantity: 15, branch: "Chicago", vendorNames: ["Test Vendor"] } }),
   ...(outcome === "Add To Stock" && { stockDisposition: { unitCostCents: 101, branch: "Chicago", vendorNames: [] } }),
@@ -28,6 +29,8 @@ test("restock and vendor routing restore cost under the return MTA, using the fi
 });
 test("customer disposal debits Returns Disposed Of against original COGS", () => {
   const dispose = planCustomerReturn(input("For Disposal")).event;
+  assert.equal(dispose.entryDate, day);
+  assert.throws(() => planCustomerReturn({ ...input("For Disposal"), disposalDecisionDate: undefined }), /Last Modified/);
   assert.equal(dispose.categories[0].ruleCode, "STK-10");
   assert.deepEqual(pairs(dispose), [["004.012", "004.010", "1.51"]]);
 });
@@ -231,7 +234,7 @@ test("STK-10 uses the resolved return MTA and verifies the linked disposal indep
   const source = {
     returns: [row(1, {
       fld3wDEBWG7ajWbxv: [rid(2)], fld9Azgp37tOlRAGK: "For Disposal", fldaGWW00TpeFLgRu: true,
-      fldGOESdXzjrFmPxQ: "Return Item", fldxMrPazbw0tt2jQ: [true], fldVGXv4qNnPqXclc: [day],
+      fldGOESdXzjrFmPxQ: "Return Item", fldeMVt4lK0lCwzWG: day, fldxMrPazbw0tt2jQ: [true], fldVGXv4qNnPqXclc: [day],
       fldHZ8qlXNldUYKLl: -2, fldmqQKV8BkRVqDcS: [rid(4)], fldlYs4e6iXippxXG: [rid(3)], fldRXVl0j8qUyuvMN: [rid(5)],
     })],
     transactions: [row(2, { fldaXDqn6jU5sHSdO: [rid(1)], fldZz3X8otDZ5yShV: "Return Transaction" })],

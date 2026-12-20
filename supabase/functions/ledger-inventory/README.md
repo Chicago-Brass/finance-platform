@@ -86,7 +86,7 @@ Multiple original costs require a complete quantity allocation. Retries preserve
 - STK-09 restores cost from COGS to Pending Return Processing after the linked Return PO reaches
   Fully Received. Ignore an unreceived placeholder without a PO if the fully received Return PO lines
   cover the return MTA quantity. The vendor credit is a later AP event.
-- STK-10 uses the resolved Schedule Return Item and For Disposal outcome. The OPS Return Item Handling value is ignored for disposals. It debits 004.012 Returns Disposed Of and credits 004.010 COGS using Original Cost Extended from the
+- STK-10 uses the resolved Schedule Return Item and For Disposal outcome. The OPS Return Item Handling value is ignored for disposals. Received Back Last Modified Date on the MTA sets the posting date. Stock Disposed Date still identifies the physical PO line for cost matching. It debits 004.012 Returns Disposed Of and credits 004.010 COGS using Original Cost Extended from the
   matching FIN PO lines. The linked OPS line must show Dispose Stock and an actual Stock Disposed Date.
 
 The replay reads Schedule and OPS via Airtable, then sends verified evidence to hosted develop.

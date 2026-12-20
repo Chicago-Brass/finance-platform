@@ -19,7 +19,7 @@ type Destination = {
 };
 export type CustomerReturn = {
   id: string; name?: string; transaction: string; transactionType: string; item: string;
-  receivedDate: string; resolved: boolean; outcome: Outcome; quantity: number;
+  receivedDate: string; disposalDecisionDate?: string; resolved: boolean; outcome: Outcome; quantity: number;
   originals: Original[]; destinations: Destination[]; disposalVendors?: string[];
   disposalCost?: { amountCents: number; finIds: string[] };
   stockDisposition?: { unitCostCents: number; branch?: string; vendorNames: string[]; po?: string };
@@ -45,7 +45,11 @@ export function planCustomerReturn(input: CustomerReturn, previous: ReadonlyMap<
     throw new Error("The linked vendor Return PO must be Fully Received.");
   if (vendorReturn && disposition?.quantity !== input.quantity)
     throw new Error("The vendor Return PO line quantity must match the return MTA quantity.");
-  const entryDate = [input.receivedDate, ...input.destinations.map(dest => dest.date)].sort().at(-1)!;
+  const entryDate = input.outcome === "For Disposal"
+    ? input.disposalDecisionDate
+    : [input.receivedDate, ...input.destinations.map(dest => dest.date)].sort().at(-1)!;
+  if (!entryDate || !validDate(entryDate))
+    throw new Error("A disposal requires Received Back Last Modified Date on the return MTA.");
   // A return without an original link uses the current MTA only after the Return PO matches.
   const fallback = vendorReturn && input.originals.length === 0 ? disposition : undefined;
   const stock = input.outcome === "Add To Stock" ? input.stockDisposition : undefined;

@@ -127,6 +127,7 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
       } : undefined;
       const input = { id: row.id, name: f[mta.name], transaction: transactionId, transactionType: transaction.fields[tx.type],
         item: one(links(row, mta.item)), receivedDate, resolved: f[mta.resolved] === true,
+        ...(disposal && { disposalDecisionDate: day(f[mta.selectedOn]) }),
         outcome: action, quantity: returnQuantity, originals: originalItems, destinations,
         ...(disposalVendors.length && { disposalVendors }),
         ...(stockDisposition && { stockDisposition }), ...(vendorDisposition && { vendorDisposition }),
