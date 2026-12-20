@@ -1,5 +1,6 @@
 "use client";
 
+import { FIN, FIN_BASE } from "@/supabase/functions/_shared/fin-tables";
 import { ColumnHeader } from "./DataTable";
 import { Button } from "./Button";
 import { SidebarTable } from "./SidebarTable";
@@ -95,7 +96,11 @@ export function JournalLines({ lines, selectedLineId, sourceUrl, total = lines.l
 }
 
 export function JournalEntryDetails({ entry, selectedLineId, linkedInvoices = [] }: { entry: JournalEntry; selectedLineId?: string; linkedInvoices?: string[] }) {
-  const sourceUrl = safeAuditLink(entry.audit_link);
+  // Older payment journals can carry an invoice URL as their audit link.
+  const sourceUrl = entry.source_system === "airtable" && entry.source_table === FIN.payments
+    && entry.source_record_id && /^rec[A-Za-z0-9]{14}$/.test(entry.source_record_id)
+    ? `https://airtable.com/${FIN_BASE}/${FIN.payments}/${entry.source_record_id}`
+    : safeAuditLink(entry.audit_link);
   const sourceName = entry.source_record_name?.trim();
   const transaction = entry.transaction_type?.trim();
   const description = entry.description?.trim();
