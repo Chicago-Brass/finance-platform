@@ -3,7 +3,7 @@ import type { AirtableClient } from "../ledger-daily/airtable.ts";
 import { OPS_BASE as OPS } from "../_shared/ops-po-line.ts";
 import { OPS_LINE, IDs, orderedCents, prorate, validDate, type AllocatedCommitment } from "./plan.ts";
 import { InventoryAttemptRun } from "./tracking.ts";
-import { CUSTOMER_MTA_SOURCE_FIELDS, customerAllocation, readCustomerMtas, repeatedMtaLinks, type InventorySource } from "./customer-allocations.ts";
+import { AllocationError, CUSTOMER_MTA_SOURCE_FIELDS, customerAllocation, readCustomerMtas, repeatedMtaLinks, type InventorySource } from "./customer-allocations.ts";
 
 const ORDERS = "tbluu8xLl2sH5K6Bl";
 const PO = { confirmed: "fldnOBGoogIDSpfOZ", type: "fldHPzffArRiUOPQq", status: "fld2Hl3xfBE8uEvgj",
@@ -12,7 +12,8 @@ const LINE = { po: "fld7nm9bfocUuT8td", type: "fldRazqEU2g0dMr07", quantity: "fl
   unitCost: "fldEMUpFMD4XupgTv", rounding: "fldob6YNdYhSm7uUu", returned: "fldLSM3z1FZcz2XJs" };
 const confirmed = ["Confirmed", "Partially Received", "Fully Received"];
 
-export function calculateCommitments(orders: InventorySource[], lines: InventorySource[], mtas: InventorySource[], asOf: string) {
+export function calculateCommitments(orders: InventorySource[], lines: InventorySource[], mtas: InventorySource[], asOf: string,
+    onHold?: (id: string, reason: string) => void) {
   const lineById = new Map(lines.map(line => [line.id, line]));
   const mtaById = new Map(mtas.map(mta => [mta.id, mta.fields]));
   const scope = new Set(orders.map(order => order.id));
@@ -36,7 +37,7 @@ export function calculateCommitments(orders: InventorySource[], lines: Inventory
         const l = line?.fields;
         const parents = l?.[LINE.po];
         if (!line || !l || !Array.isArray(parents) || parents.length !== 1 || parents[0] !== id)
-          throw new Error("The confirmed PO has a missing or unrelated line.");
+          throw new AllocationError("The confirmed PO has a missing or unrelated line.");
         if (l[LINE.type] === "Return Item" || l[LINE.type] === "Display Item" || l[LINE.returned]) continue;
 
         const q = Number(l[LINE.quantity] ?? 0);
@@ -44,9 +45,10 @@ export function calculateCommitments(orders: InventorySource[], lines: Inventory
         const ordered = Math.round(q * 10);
         const unitCost = l[LINE.unitCost];
         const cents = orderedCents(q, Number(unitCost), Number(l[LINE.rounding] ?? 0));
-        if (typeof unitCost !== "number" || !Number.isSafeInteger(ordered) || ordered <= 0 ||
-            !Number.isSafeInteger(cents) || cents < 0 || Math.abs(q * 10 - ordered) > 1e-7)
-          throw new Error("The MTA quantity or original PO line cost could not be verified.");
+        if (!Number.isSafeInteger(ordered) || ordered <= 0 || Math.abs(q * 10 - ordered) > 1e-7)
+          throw new AllocationError("The ordered PO line quantity could not be verified.");
+        if (typeof unitCost !== "number" || !Number.isSafeInteger(cents) || cents < 0)
+          throw new AllocationError("The original PO line cost is missing or invalid.");
         // A shipment cannot consume more than this PO line contributed.
         const shipped = Math.min(ordered, customerAllocation(line, mtaById, asOf, repeated, true).shipped);
         totals.quantity += ordered;
@@ -55,10 +57,11 @@ export function calculateCommitments(orders: InventorySource[], lines: Inventory
         totals.shippedCents += prorate(cents, shipped, ordered);
       }
       if (![totals.quantity, totals.cents, totals.shippedQuantity, totals.shippedCents].every(Number.isSafeInteger))
-        throw new Error("The PO commitment exceeds safe precision.");
+        throw new AllocationError("The PO commitment exceeds safe precision.");
       candidates.push(totals);
-    } catch {
+    } catch (error) {
       held.push(id);
+      onHold?.(id, error instanceof AllocationError ? error.message : "PO commitment validation failed.");
     }
   }
   return { candidates, held };
@@ -133,7 +136,9 @@ export async function syncCommitmentPage(sql: Sql, client: AirtableClient, sched
   });
   const raw = await client.readSourceRecords(OPS, OPS_LINE, lineIds, [...Object.values(LINE), ...CUSTOMER_MTA_SOURCE_FIELDS], false);
   const mtas = await readCustomerMtas(schedule, raw);
-  const { candidates, held } = calculateCommitments(orders, raw, mtas, asOf);
+  const review = new InventoryAttemptRun(suffix);
+  const { candidates, held } = calculateCommitments(orders, raw, mtas, asOf,
+    (id, reason) => review.commitment(id, reason));
   if (preview) return { status: "preview", candidates, held, hasMore: Boolean(offset), offset };
   return await sql.begin(async tx => {
     await tx`set local role service_role`;
@@ -159,8 +164,6 @@ export async function syncCommitmentPage(sql: Sql, client: AirtableClient, sched
     const run = new InventoryAttemptRun(suffix);
     for (const item of candidates) run.commitment(item.id);
     await run.save(tx, "succeeded");
-    const review = new InventoryAttemptRun(suffix);
-    for (const id of held) review.commitment(id);
     await review.save(tx, "failed");
     return { status: done ? "done" : "continue", posted: changed.length, reviewed: candidates.length, held: held.length };
   });

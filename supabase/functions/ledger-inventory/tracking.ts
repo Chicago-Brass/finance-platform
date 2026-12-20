@@ -10,7 +10,7 @@ const OPS_PO = "tbluu8xLl2sH5K6Bl";
 const FIN_PAYMENT = "tblR61NG9i0giid28";
 
 export class InventoryAttemptRun {
-  private attempts = new Map<string, { rule: string; table: string; source: string }>();
+  private attempts = new Map<string, { rule: string; table: string; source: string; reason?: string }>();
   private runKey: string;
 
   constructor(retryKey: unknown) {
@@ -20,8 +20,8 @@ export class InventoryAttemptRun {
     this.runKey = "inventory:" + (retryKey ?? crypto.randomUUID());
   }
 
-  private add(rule: string, table: string, source: string) {
-    this.attempts.set(`${rule}/${table}/${source}`, { rule, table, source });
+  private add(rule: string, table: string, source: string, reason?: string) {
+    this.attempts.set(`${rule}/${table}/${source}`, { rule, table, source, reason });
   }
 
   event(event: LedgerPaymentEvent) {
@@ -34,8 +34,8 @@ export class InventoryAttemptRun {
     }
   }
 
-  commitment(source: string) {
-    this.add("STK-01", OPS_PO, source);
+  commitment(source: string, reason?: string) {
+    this.add("STK-01", OPS_PO, source, reason);
   }
 
   async save(tx: TransactionSql, outcome: "succeeded" | "failed") {
@@ -45,9 +45,9 @@ export class InventoryAttemptRun {
       values (${this.runKey},'{"done":true,"mode":"inventory"}'::jsonb) on conflict(run_key) do nothing`;
     await tx`insert into public.ledger_rule_attempts(run_id,rule_code,source_table,source_record_id,outcome,error)
       select r.id,a.rule,a."table",a.source,${outcome},
-        ${outcome === "failed" ? "Inventory posting did not finish. Review the source and worker logs." : null}
+        case when ${outcome}::text = 'failed' then coalesce(a.reason, 'Inventory posting did not finish. Review the source and worker logs.') end
       from public.ledger_daily_runs r
-      cross join jsonb_to_recordset(${tx.json(attempts)}) a(rule text,"table" text,source text)
+      cross join jsonb_to_recordset(${tx.json(attempts)}) a(rule text,"table" text,source text,reason text)
       where r.run_key=${this.runKey}
       on conflict(run_id,rule_code,source_table,source_record_id) do update
       set outcome=excluded.outcome,error=excluded.error,occurred_at=excluded.occurred_at

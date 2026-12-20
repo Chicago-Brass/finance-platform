@@ -5,7 +5,7 @@ import { getIncomeStatement, incomeStatementPeriods } from "./income-statement";
 import type { IncomeStatementOptions } from "./income-statement";
 import { cents, formatDate, monthEnd, monthStart } from "./report-utils";
 import type { AccountBalance, Period, Snapshot } from "./report-utils";
-import { salesMilestones, salesMilestoneKeys, type SalesMilestone } from "./sales-milestones";
+import { deliveredByAccount, type SalesMilestone } from "./sales-milestones";
 
 /**
  * Statement data is loaded once per data window: the Income Statement's start and end months, or the
@@ -65,14 +65,13 @@ export function supportsDelivered(range: IncomeRange) {
 const money = new Intl.NumberFormat("en-US", { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function deliveredAmounts(rows: NonNullable<IncomeStatementData["salesMilestones"]>, periods: Period[]) {
   const amounts = new Map<string, Record<string, number>>();
-  for (const key of salesMilestoneKeys) {
-    if (key === "converted") continue;
+  for (const [account, key] of deliveredByAccount) {
     const relevant = rows.filter(row => row.milestone === key);
     const total = (from: string, to: string) => cents(money.format(relevant.reduce((sum, row) =>
       row.month >= from && row.month <= to ? sum + Number(row.amount) : sum, 0)));
     const values = Object.fromEntries(periods.map(p => [p.key, total(p.from, p.to)]));
     if (periods.length > 1) values.total = total(periods[0].from, periods[periods.length - 1].to);
-    amounts.set(salesMilestones[key].account, values);
+    amounts.set(account, values);
   }
   return amounts;
 }
@@ -92,7 +91,7 @@ export function buildIncomeStatementView(data: IncomeStatementData, grain: Incom
     analytics.movement.comparisonLabel += " (Original)";
     for (const line of report.lines) {
       if (!line.accountCode || !overrides.has(line.accountCode)) continue;
-      line.salesMilestone = salesMilestoneKeys.find(key => key !== "converted" && salesMilestones[key].account === line.accountCode);
+      line.salesMilestone = deliveredByAccount.get(line.accountCode);
     }
   }
   return { options, report, analytics };

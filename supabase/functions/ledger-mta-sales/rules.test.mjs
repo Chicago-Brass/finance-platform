@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cogsMilestones, deliveredDiscount, readDeliveredDiscounts, invoiceDates, coordinationMilestones, fields, freightMilestones, salesMilestones, transactionFields } from "./rules.mjs";
+import { scanPhase, cogsMilestones, deliveredDiscount, readDeliveredDiscounts, invoiceDates, coordinationMilestones, fields, freightMilestones, salesMilestones, transactionFields } from "./rules.mjs";
 
 const start = "2026-09-20";
 const end = "2026-12-18";
@@ -122,4 +122,24 @@ test("2026 Delivered COGS includes unbilled MTAs and signed returns without requ
   assert.deepEqual(cost(["Standard Transaction", "Display Transaction"], 12), []);
   assert.deepEqual(cost([], 12, null), []);
   assert.deepEqual(cost([], 12, "2025-12-31"), []);
+});
+
+test("scan phases keep transaction fees separate from MTA price, freight and cost", () => {
+  const items = scanPhase("items", start, end);
+  const transactions = scanPhase("transactions", start, end);
+  assert.throws(() => scanPhase("unexpected", start, end));
+  assert.equal(items.url.pathname, "/v0/app0Q1UMEdUeWl538/tblDhJAJFVYBQ4plD");
+  assert.equal(transactions.url.pathname, "/v0/app0Q1UMEdUeWl538/tblKAChQnBIblK2gS");
+  assert.deepEqual(items.url.searchParams.getAll("fields[]"), Object.values(fields));
+  assert.deepEqual(transactions.url.searchParams.getAll("fields[]"), Object.values(transactionFields));
+  const record = { id: "rec00000000000001", fields: {
+    [fields.type]: ["Standard Transaction"], [fields.status]: "Order",
+    [fields.converted]: start, [fields.delivered]: end, [fields.amount]: 90,
+    [fields.cost]: 42, [fields.freight]: 9,
+    [transactionFields.delivered]: end, [transactionFields.amount]: 11,
+  } };
+  assert.deepEqual(items.rows([record]).map(r => [r.milestone, r.amount]), [
+    ["converted", 90], ["delivered", 90], ["delivered-freight", 9], ["delivered-cogs", 42],
+  ]);
+  assert.deepEqual(transactions.rows([record]).map(r => [r.milestone, r.amount]), [["delivered-coordination", 11]]);
 });

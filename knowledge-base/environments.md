@@ -137,8 +137,16 @@ display and return transactions, preserve signed source adjustments, and have in
 IDs 004.002D and 004.003D. The worker stages the Transactions scan after the MTA scan, then publishes
 the complete set together.
 
-Each reporting row links to its Airtable source and its history. A finance or admin user can reverse a milestone
-from the detail page. Sync honors that reversal until the user allows resync. Posted revenue and the general ledger continue to come from financial journals.
+The MTA and Transaction rows link to their FIN records and reporting history. Finance and admin users
+can reverse an individual milestone. Sync preserves that exclusion until Allow resync makes it eligible
+for the next scan. This action never reverses a journal or changes an Airtable record. The two
+invoice-date comparisons link to FIN Invoices and have no milestone reversal. Journal reversals
+use the original owning source and its stored lines.
+
+Use `_shared/fin-tables.ts` for FIN reporting table IDs, `ledger-mta-sales/rules.mjs` for scan phases
+and calculators, and `lib/reports/sales-milestones.ts` for statement overrides and drawer links.
+Only tables in `supabase/functions/_shared/ledger-sources.ts` own journal writebacks.
+Schedule return MTAs and FIN reporting MTAs use separate bases and record IDs.
 Develop runs can replay Airtable read snapshots through the rule calculator and the develop database
 without using production credentials or writing to FIN.
 

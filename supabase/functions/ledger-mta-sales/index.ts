@@ -1,5 +1,6 @@
 import postgres from "npm:postgres@3.4.9";
-import { cogsMilestones, readDeliveredDiscounts, invoiceDates, base, coordinationMilestones, fields, freightMilestones, salesMilestones, table, transactionFields, transactionTable } from "./rules.mjs";
+import { FIN, FIN_BASE } from "../_shared/fin-tables.ts";
+import { readDeliveredDiscounts, invoiceDates, scanPhase } from "./rules.mjs";
 
 const dbUrl = Deno.env.get("SUPABASE_DB_URL");
 const sql = dbUrl ? postgres(dbUrl, { prepare: false, max: 1, idle_timeout: 10, ssl: { rejectUnauthorized: true } }) : null;
@@ -46,7 +47,7 @@ Deno.serve(async request => {
         `;
         if (missing.length) {
           const ids = missing.map(row => row.record_id);
-          const url = new URL(`https://api.airtable.com/v0/${base}/tbldQXuqNEp8G5pfs`);
+          const url = new URL(`https://api.airtable.com/v0/${FIN_BASE}/${FIN.invoices}`);
           url.searchParams.set("fields[]", "Invoice Date");
           url.searchParams.set("filterByFormula", "OR(" + ids.map(id => `RECORD_ID()='${id}'`).join(",") + ")");
           const dates = await fetch(url, { headers: { Authorization: `Bearer ${airtableToken}` }, signal: AbortSignal.timeout(10000) })
@@ -71,16 +72,8 @@ Deno.serve(async request => {
         cursor = null;
       }
       const transactions = phase === "transactions";
-      const sourceTable = transactions ? transactionTable : table;
-      const sourceFields = transactions ? transactionFields : fields;
+      const { url, rows } = scanPhase(phase, scan.date_from, scan.date_to);
       for (let page = 0; page < 12; page++) {
-        const url = new URL(`https://api.airtable.com/v0/${base}/${sourceTable}`);
-        url.searchParams.set("returnFieldsByFieldId", "true");
-        url.searchParams.set("pageSize", "100");
-        for (const field of Object.values(sourceFields)) url.searchParams.append("fields[]", field);
-        url.searchParams.set("filterByFormula", transactions
-          ? `AND({Coordination}, {Completely Delivered Date}>=DATETIME_PARSE('${scan.date_from}'))`
-          : `OR({Converted Date (Rollup)}>=DATETIME_PARSE('${scan.date_from}'),{Delivered Date}>=DATETIME_PARSE('${scan.date_from}'))`);
         if (cursor) url.searchParams.set("offset", cursor);
         const response = await fetch(url, { headers: { Authorization: `Bearer ${airtableToken}` }, signal: AbortSignal.timeout(15_000) });
         if (!response.ok) {
@@ -96,10 +89,7 @@ Deno.serve(async request => {
           throw new Error(`Airtable MTA read failed (${response.status}).`);
         }
         const data = await response.json();
-        const items = data.records.flatMap((record: Parameters<typeof salesMilestones>[0]) => transactions
-          ? coordinationMilestones(record, scan.date_from, scan.date_to)
-          : [...salesMilestones(record, scan.date_from, scan.date_to), ...freightMilestones(record, scan.date_from, scan.date_to),
-             ...cogsMilestones(record, scan.date_from, scan.date_to)]);
+        const items = rows(data.records);
         if (items.length) await tx`
           insert into ledger_private.mta_sales_scan_items(scan_id, record_id, milestone, event_date, branch, amount)
           select ${scan.id}, record_id, milestone, event_date, branch, amount

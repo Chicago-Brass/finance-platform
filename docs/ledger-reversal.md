@@ -1,15 +1,23 @@
 # FIN source-record reversal
 
 The dedicated `ledger-reversal` endpoint reverses the stored journals owned by one FIN record.
-It supports Payments, Invoices, Invoice Lines, Prepay Expenses Log, Depreciation Table, Shipping Records and Direct Journal Entries.
+It supports Payments, Invoices, Invoice Lines, Prepay Expenses Log, Depreciation Table, Shipping Records, Loan Records and Direct Journal Entries.
 It does not recalculate categories or amounts, or reverse linked records merely referenced by
 the source. Unchecking Reverse Ledger does nothing; restoration remains deferred.
 The endpoint routes authenticated calls to Oregon before opening its database transactions,
 using the same shared routing as posting. Existing native automation URLs need no changes.
 
+## Source coverage
+
+The shared source registry in `supabase/functions/_shared/ledger-sources.ts` supplies the daily
+posting controls, reference fields and reversal allowlist. OPS PO lines and Schedule return MTAs
+retain their inventory restrictions. FIN report-only milestones use separate history controls.
+Run `node airtable/check-ledger-reversal.cjs` to verify the standalone sender against all supported
+tables, including Loan Records. Check the saved script and trigger state in each base separately.
+
 ## Native automations
 
-The six Reverse Ledger automations and the manual Cancel Entry automation are ON and use
+The documented FIN automations below use
 `airtable/ledger-reversal.js`:
 
 | Owning table | Table ID | Automation |
@@ -46,7 +54,7 @@ Each of the six source tables has these fields:
 | Reverse Date | Manual date, no time | User date; native script stamps it once when blank |
 
 Exact field IDs live in the native script's `SOURCE_FIELDS` and
-[`_shared/ledger-links.ts`](../supabase/functions/_shared/ledger-links.ts) `LINK_FIELDS` maps.
+[`_shared/ledger-sources.ts`](../supabase/functions/_shared/ledger-sources.ts) `LINK_FIELDS` maps.
 Each posting object's `rule` is the category code, `key` is its account component (empty for
 a whole-category journal), `datetime` is the actual UTC posting timestamp, and `id` is the journal
 UUID. Original objects remain after reversal, so their categories stay marked as posted.

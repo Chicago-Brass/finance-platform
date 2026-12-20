@@ -1,38 +1,12 @@
-// Airtable posting cache shared by current webhooks and the future daily worker.
+// Airtable posting cache shared by webhooks and the daily worker.
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import { AMOUNT_SNAPSHOT_FIELDS, provenPostedAmount } from "./posted-amount-snapshot.ts";
 import { lockLedgerSource } from "./period-review.ts";
-import { LOAN_TABLE, LOAN_LINK_FIELDS } from "./loan-record.ts";
-import { MANUAL_TABLE, MANUAL_FIELDS } from "./manual-journal.ts";
-import { OPS_BASE, OPS_LINE, OPS_LINE_LEDGER } from "./ops-po-line.ts";
-
-import { RETURN_MTA_BASE, RETURN_MTA_TABLE, RETURN_MTA_LEDGER } from "./schedule-mta.ts";
-
-export const FIN_BASE = "app0Q1UMEdUeWl538";
-export const LINK_FIELDS = {
-  [OPS_LINE]: { reference: OPS_LINE_LEDGER.reference, base: OPS_BASE },
-  [RETURN_MTA_TABLE]: { reference: RETURN_MTA_LEDGER.reference, base: RETURN_MTA_BASE },
-  [LOAN_TABLE]: { reference: LOAN_LINK_FIELDS.reference },
-  [MANUAL_TABLE]: { reference: MANUAL_FIELDS.reference, posted: MANUAL_FIELDS.posted },
-  tblrnXm1HN9y6HPxY: { reference: "fldjKkpuYD0wdISuL" }, // Shipping Records
-  tblR61NG9i0giid28: { reference: "fldpPZv5Pj6cjqC2Z" }, // Payments
-  tbldQXuqNEp8G5pfs: { reference: "fld1j9TIbgYCLbBSX" }, // Invoices
-  tblV26TC0f6CKDneL: { reference: "fldk9ztOCDg1VIZx8" }, // Invoice Lines
-  tbl1LgiUYt7Gc492d: { reference: "fld95GSC4nPFhu1vp" }, // Prepay Expenses/Bad Debt
-  tblC0dbO5UMXzHma9: { reference: "fldpEeJxfQncYjD6j" }, // Depreciation Table
-} as const;
-export const REVERSE_FIELDS: Readonly<Record<string, {reverse: string; reverseDate: string}>> = {
-  [OPS_LINE]: {reverse: OPS_LINE_LEDGER.reverse, reverseDate: OPS_LINE_LEDGER.reverseDate},
-  [RETURN_MTA_TABLE]: {reverse: RETURN_MTA_LEDGER.reverse, reverseDate: RETURN_MTA_LEDGER.reverseDate},
-  [LOAN_TABLE]: {reverse: LOAN_LINK_FIELDS.reverse, reverseDate: LOAN_LINK_FIELDS.reverseDate},
-  [MANUAL_TABLE]: {reverse: MANUAL_FIELDS.cancelled, reverseDate: MANUAL_FIELDS.reverseDate},
-  tblrnXm1HN9y6HPxY: {reverse: "fld4Yt3NM58rdq8h7", reverseDate: "fldGuMWL4ZaEikHBW"},
-  tblR61NG9i0giid28: {reverse: "fldNtEQiswXd8mODj", reverseDate: "fldXItbQ15eokPT0P"},
-  tbldQXuqNEp8G5pfs: {reverse: "fldOZh1NZmJi9tqkb", reverseDate: "fld1SzFreZ84owLgq"},
-  tblV26TC0f6CKDneL: {reverse: "fldEN2QtqnbyNjjDW", reverseDate: "fld5t7Tr5qraHGWP8"},
-  tbl1LgiUYt7Gc492d: {reverse: "fldnTDkZ6w2HdA3g0", reverseDate: "fldqX6PQbMnOCbTWC"},
-  tblC0dbO5UMXzHma9: {reverse: "fld421jsytudCyW6u", reverseDate: "fldroh8valB06yEvQ"},
-};
+import { OPS_LINE, OPS_LINE_LEDGER } from "./ops-po-line.ts";
+import { RETURN_MTA_TABLE } from "./schedule-mta.ts";
+import { FIN, FIN_BASE } from "./fin-tables.ts";
+import { isLedgerSource, LINK_FIELDS } from "./ledger-sources.ts";
+export { LINK_FIELDS, FIN_BASE };
 
 export const postedKey = (rule: string) => "main:" + rule;
 type LedgerReferenceEntry = {
@@ -82,7 +56,7 @@ export function serializeLedgerReferences(
 export interface LedgerSource { tableId: string; recordId: string }
 export interface LedgerReference { rule: string; key: string; datetime: string; id: string }
 export interface LedgerLinks { postings: LedgerReference[]; journalEntryIds: string[]; reversalJournalEntryIds: string[] }
-const VENDOR_BILL = "tbldQXuqNEp8G5pfs";
+const VENDOR_BILL = FIN.invoices;
 interface WritebackFailure { operation: "PATCH" | "GET" | "DATABASE"; status: number | null; attempt: number; reason: "http" | "network" | "timeout" | "budget" | "invalid_response" | "mismatch" | "database"; databaseCode?: string }
 class AirtableRequestError extends Error {
   readonly details: WritebackFailure;
@@ -103,7 +77,7 @@ export class LedgerWritebackError extends Error {
   }
 }
 export function validateLinkSource(source: LedgerSource) {
-  if (!Object.hasOwn(LINK_FIELDS, source.tableId) || !/^rec[A-Za-z0-9]{14}$/.test(source.recordId)) throw new Error("Unsupported Airtable ledger source.");
+  if (!isLedgerSource(source.tableId, source.recordId)) throw new Error("Unsupported Airtable ledger source.");
 }
 
 async function ledgerLinkRows(tx: TransactionSql, source: LedgerSource) {
@@ -265,7 +239,6 @@ export async function syncLedgerLinks(sql: Sql, source: LedgerSource, token: str
     where c.source_table=${source.tableId} and c.source_record_id=${source.recordId}` : [];
     const resetReversal = cancellation?.older === true;
     const { reference } = fields;
-    const reverse = REVERSE_FIELDS[source.tableId];
     if (!links.journalEntryIds.length && !clearEmpty) return { links, rolledBack: false };
     const amountFields = captureAmount !== false && rows.length && rows.every(row => row.status === "posted" && !row.reversal_id)
       ? AMOUNT_SNAPSHOT_FIELDS[source.tableId] : undefined;
@@ -284,7 +257,7 @@ export async function syncLedgerLinks(sql: Sql, source: LedgerSource, token: str
       ...(amountFields && snapshot !== undefined ? { [amountFields.snapshot]: snapshot } : {}),
       [reference]: serializeLedgerReferences(rows, priorReference[reference]),
       ...("posted" in fields ? { [fields.posted]: links.journalEntryIds.length > 0 } : {}),
-      ...(resetReversal ? { [reverse.reverse]: false, [reverse.reverseDate]: null } : {}),
+      ...(resetReversal ? { [fields.reverse]: false, [fields.reverseDate]: null } : {}),
     };
     const verification = await writeAndRead(source, values, token, fetcher, deadline);
     const saved = verification.fields;

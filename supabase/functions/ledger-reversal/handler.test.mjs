@@ -22,3 +22,14 @@ test("reversal conflicts and unexpected failures do not report a successful reve
   assert.equal((await handleRequest(request(), environment, async () => { throw new PostingError("Reversal date differs.", "23505"); })).status, 409);
   assert.equal((await handleRequest(request(), environment, async () => { throw new Error(environment.databaseUrl); })).status, 503);
 });
+
+test("reversal accepts only registered journal sources and rejects reporting-only tables before SQL", async () => {
+  const { reverseJournals } = await import("./reversal.ts");
+  const { LINK_FIELDS } = await import("../_shared/ledger-sources.ts");
+  const sql = { begin() { throw Error("Reached transaction"); } };
+  const reverse = tableId => reverseJournals(sql, { ...event, source: { ...event.source, tableId } });
+  for (const id of Object.keys(LINK_FIELDS)) await assert.rejects(reverse(id), /Reached transaction/);
+  for (const id of ["tblDhJAJFVYBQ4plD", "tblKAChQnBIblK2gS", "constructor", [event.source.tableId]]) {
+    await assert.rejects(reverse(id), /supported Airtable ledger record/);
+  }
+});

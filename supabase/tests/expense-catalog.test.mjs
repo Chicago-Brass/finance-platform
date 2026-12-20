@@ -23,7 +23,7 @@ test('fresh migration plus seed retains the 29 Expense rules and removes black a
  assert(rows.every(row=>!deferred.includes(row.rule_code)));
  for(const row of rows){
   const chart=CHART[row.rule_code];assert(chart);
-  assert.equal(row.category,'expense');assert.equal(row.sort_order,chart.row + Number(chart.row>=12 && chart.row<=32),row.rule_code);
+  assert.equal(row.category,'expense');assert.equal(row.sort_order,chart.row + Number(chart.row>=12 && chart.row<=32 && row.rule_code!=='EXP-23'),row.rule_code);
   assert(row.trigger_name.trim().length>0,row.rule_code);
   if(row.when_to_post){
    assert(row.when_to_post.trim().length > 10,row.rule_code);
@@ -31,7 +31,7 @@ test('fresh migration plus seed retains the 29 Expense rules and removes black a
   assert.equal(row.active,!deferred.includes(row.rule_code));
  }
  const [{count}]=await sql`select count(*) from public.accounts where code='005.103'`;
- assert.equal(Number(count),0,'Deferred 13th-month classification must not create an unapproved destination account.');
+ assert.equal(Number(count),1,'Approved 13th Month Pay must remain available for manual accruals.');
 });
 
 test('the operating allowlist has postable debit-normal accounts and current enabled catalog mappings',async()=>{
@@ -59,9 +59,9 @@ test('the operating allowlist has postable debit-normal accounts and current ena
 });
 
 test('Expense account metadata has the approved legs per category, with current payroll/tax and selected-payment selectors',async()=>{
- const rows=await lineRows();assert.equal(rows.length,75);
+ const rows=await lineRows();assert.equal(rows.length,76);
  for(const code of new Set(rows.map(row=>row.rule_code))){
-  const pair=rows.filter(row=>row.rule_code===code);assert.equal(pair.length,({'EXP-06':4,'EXP-07':3,'EXP-10':6,'EXP-15':4,'EXP-33':4,'EXP-34':6,'EXP-35':4})[code]??2);
+  const pair=rows.filter(row=>row.rule_code===code);assert.equal(pair.length,({'EXP-06':4,'EXP-07':3,'EXP-10':6,'EXP-15':4,'EXP-23':3,'EXP-33':4,'EXP-34':6,'EXP-35':4})[code]??2);
   assert.deepEqual(pair.filter(r=>r.line_order===1).map(row=>row.side),['debit','credit']);assert(pair.filter(r=>r.line_order>1).every(r=>r.is_optional));
  }
  const row=(rule,side)=>rows.find(r=>r.rule_code===rule&&r.side===side);
@@ -69,6 +69,8 @@ test('Expense account metadata has the approved legs per category, with current 
  assert.equal(row('EXP-13','debit').account_selector,'income_tax_expense');assert.equal(row('EXP-13','credit').account_code,'211.100');
  assert.equal(row('EXP-15','debit').account_code,'004.010');assert.equal(row('EXP-15','credit').account_code,'211.100');
  assert.equal(row('EXP-23','debit').account_code,'241.300');assert.equal(row('EXP-23','credit').account_selector,'expense_payment_account');
+ assert.deepEqual(rows.filter(r=>r.rule_code==='EXP-23' && r.side==='debit').map(r=>r.account_code),['241.300','005.103']);
+ assert.deepEqual(rows.filter(r=>r.rule_code==='EXP-33' && r.side==='debit').map(r=>r.account_code),['007.008','007.009','007.010']);
  assert.equal(row('EXP-02','credit').account_selector,'credit_card');
  for(const code of ['EXP-14','EXP-16','EXP-17','EXP-18','EXP-19','EXP-20','EXP-21','EXP-26','EXP-27']){
   assert.equal(row(code,'debit').account_code,'211.100');assert.equal(row(code,'credit').account_selector,'expense_payment_account');
@@ -93,6 +95,8 @@ test('reapplying the Expense and current catalog migrations plus seed preserves 
  const before=await unrelated(),pairs=await lineRows();
  await sql.unsafe(migration);await sql.unsafe(taxSourceMigration);await sql.unsafe(cardSourceMigration);await sql.unsafe(catalogMigration);await sql.unsafe(seed);
  await sql.unsafe(fs.readFileSync(new URL('../migrations/20261216230500_restore_ledger_conformance_mappings.sql',import.meta.url),'utf8'));
+ await sql.unsafe(fs.readFileSync(new URL('../migrations/20261217203131_add_sales_tax_expense.sql',import.meta.url),'utf8'));
+ await sql.unsafe(fs.readFileSync(new URL('../migrations/20261217213630_align_tax_and_payroll_rule_catalog.sql',import.meta.url),'utf8'));
  assert.deepEqual(await unrelated(),before,'Replaying current chart metadata must preserve business metadata, enabled switches and journals.');
  assert.deepEqual(await lineRows(),pairs,'The old seed cannot restore obsolete Expense payroll/tax legs.');
  const removed=await sql`select rule_code,active,enabled from public.ledger_rules where rule_code in ('INV-01','INV-03','INV-04','INV-05','INV-06') order by rule_code`;

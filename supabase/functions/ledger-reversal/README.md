@@ -6,7 +6,7 @@ transaction. It copies stored lines, swaps debit/credit and preserves signed amo
 original records. No stored posting/reversal function is called or created.
 
 Supported FIN owners: Payments, Invoices, Invoice Lines, Prepay Expenses Log, Depreciation,
-Shipping Records and Direct Journal Entries. Linked records are not reversed merely because
+Shipping Records, Loan Records and Direct Journal Entries. Linked records are not reversed merely because
 the source references them.
 
 ```json
