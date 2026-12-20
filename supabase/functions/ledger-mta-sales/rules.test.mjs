@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { invoiceDates, coordinationMilestones, fields, freightMilestones, salesMilestones, transactionFields } from "./rules.mjs";
+import { deliveredDiscount, readDeliveredDiscounts, invoiceDates, coordinationMilestones, fields, freightMilestones, salesMilestones, transactionFields } from "./rules.mjs";
 
 const start = "2026-09-20";
 const end = "2026-12-18";
@@ -87,4 +87,26 @@ test("historical invoice dates use FIN invoice dates only", () => {
   assert.throws(() => invoiceDates([], ["A"]));
   assert.throws(() => invoiceDates([bill, bill], ["A"]));
   assert.throws(() => invoiceDates([{id:"A", fields:{"Paid Date":"2026-01-03"}}], ["A"]));
+});
+
+test("Delivered discounts include unpaid lines by invoice date and exclude only expired discounts", () => {
+  const fields = { "Line Type": "Discount", "Invoice Date": ["2026-12-04"],
+    "Linked Invoice": ["bill"], "Line Amount ": -33.29 };
+  for (const status of ["Open", "Applied", undefined]) {
+    const [line] = deliveredDiscount({ id: "line", fields: { ...fields, "Discount Line Status": status } });
+    assert.deepEqual(line, { source_id: "line", invoice_date: "2026-12-04", amount: -33.29,
+      invoice_id: "bill", branch: "Overhead", line_status: status ?? null });
+  }
+  for (const overrides of [{ "Invoice Date": ["2025-12-31"] }, { "Invoice Date": ["2027-01-01"] }, { "Discount Line Status": "Expired" }, { "Line Type": "Product" }]) {
+    assert.deepEqual(deliveredDiscount({ fields: { ...fields, ...overrides } }), []);
+  }
+  assert.deepEqual(deliveredDiscount({ fields: { "Line Type": "Discount" } }), []);
+  assert.throws(() => deliveredDiscount({ fields: { ...fields, "Linked Invoice": ["a","b"] } }));
+  assert.throws(() => deliveredDiscount({ fields: { ...fields, "Line Amount ": null } }));
+});
+
+test("Never publish a partial discount scan when the next page fails", async t => {
+  t.mock.method(globalThis, "fetch", async url => url.searchParams.has("offset")
+    ? new Response(null, { status: 429 }) : Response.json({ records: [], offset: "next" }));
+  await assert.rejects(readDeliveredDiscounts("test"), /429/);
 });

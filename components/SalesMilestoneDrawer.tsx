@@ -46,7 +46,7 @@ export function SalesMilestoneDrawer({ target, milestone, range: { from, to, bra
         <div className="drill-tiles">
           <div className="drill-tile">Period<strong>{period}</strong></div>
           <div className="drill-tile">Branch<strong>{branchLabel(branch)}</strong></div>
-          <div className="drill-tile is-result">{cost ? "Posted total by invoice date" : "Sales total"}<strong>{formatReportAmount(target.total ?? 0)}</strong></div>
+          <div className="drill-tile is-result">{milestone === "delivered-discounts" && from <= "2026-12-31" && to >= "2026-01-01" ? "Total by invoice date" : cost ? "Posted total by invoice date" : "Sales total"}<strong>{formatReportAmount(target.total ?? 0)}</strong></div>
         </div>
       </section>
       <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showSide={false} searchPlaceholder={`${recordLabel} record ID`} />

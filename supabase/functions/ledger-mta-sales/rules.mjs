@@ -67,3 +67,36 @@ export function invoiceDates(records, ids) {
   if (requested.size) throw new Error("Missing FIN invoice.");
   return dates;
 }
+
+// Delivered is an invoice-date comparison, independent of payment eligibility.
+export function deliveredDiscount(record) {
+  const f = record.fields;
+  if (f["Line Type"] !== "Discount" || f["Discount Line Status"] === "Expired") return [];
+  const invoices = f["Linked Invoice"], dates = f["Invoice Date"];
+  if (!invoices?.length && !dates?.length) return []; // Unlinked drafts have no reporting date.
+  const amount = f["Line Amount "];
+  if (invoices?.length !== 1 || dates?.length !== 1 || !Number.isFinite(amount) ||
+      !/^\d{4}-\d{2}-\d{2}/.test(dates[0])) throw new Error("Ambiguous or incomplete FIN discount line.");
+  if (!dates[0].startsWith("2026-")) return [];
+  return [{ source_id: record.id, invoice_id: invoices[0], invoice_date: dates[0].slice(0, 10),
+    amount, branch: f.Branch?.[0] || "Overhead", line_status: f["Discount Line Status"] ?? null }];
+}
+
+export async function readDeliveredDiscounts(token) {
+  const url = new URL(`https://api.airtable.com/v0/${base}/tblV26TC0f6CKDneL`);
+  // Refresh all 2026 invoice dates, including previously open discounts.
+  url.searchParams.set("filterByFormula", "AND({Line Type}='Discount',LEFT(ARRAYJOIN({Invoice Date}),4)='2026')");
+  for (const field of ["Line Type","Discount Line Status","Linked Invoice","Invoice Date","Line Amount ","Branch"]) {
+    url.searchParams.append("fields[]", field);
+  }
+  const rows = [];
+  for (;;) {
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`FIN discount scan failed (${response.status}).`);
+    const page = await response.json();
+    rows.push(...page.records.flatMap(deliveredDiscount));
+    if (!page.offset) return rows;
+    url.searchParams.set("offset", page.offset);
+    await new Promise(resolve => setTimeout(resolve, 225));
+  }
+}

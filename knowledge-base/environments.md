@@ -141,7 +141,12 @@ without using production credentials or writing to FIN.
 The Income Statement shows Freight In (922.000) and Purchase Discounts & Rebates
 (004.011) as Delivered comparisons under cost of goods sold. The read-only
 `delivered_cost_lines` view uses posted debits less credits by stored branch and
-line ID. The original FIN bill's source date determines the month, including for
+line ID. Only for 2026 invoice dates, the Delivered discount row also includes FIN Invoice Lines
+with Line Type Discount and Discount Line Status other than Expired, including Open
+and unpaid lines. Each scan replaces the eligible set by line ID after all pages succeed.
+A posted PAY-10 line supplies its booked splits instead of also counting the FIN amount.
+Unposted discounts use the line branch or Overhead when unassigned. Standalone
+rebates remain sourced from posted invoices. The original FIN bill's source date determines the month, including for
 payment discounts. The rows do not enter profit calculations or change payable
 balances. The journal rules and payment eligibility checks still use their original dates.
 

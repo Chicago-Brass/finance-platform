@@ -1,5 +1,5 @@
 import postgres from "npm:postgres@3.4.9";
-import { invoiceDates, base, coordinationMilestones, fields, freightMilestones, salesMilestones, table, transactionFields, transactionTable } from "./rules.mjs";
+import { readDeliveredDiscounts, invoiceDates, base, coordinationMilestones, fields, freightMilestones, salesMilestones, table, transactionFields, transactionTable } from "./rules.mjs";
 
 const dbUrl = Deno.env.get("SUPABASE_DB_URL");
 const sql = dbUrl ? postgres(dbUrl, { prepare: false, max: 1, idle_timeout: 10, ssl: { rejectUnauthorized: true } }) : null;
@@ -112,6 +112,8 @@ Deno.serve(async request => {
             await tx`update ledger_private.mta_sales_scans set cursor = null, phase = 'transactions' where id = ${scan.id}`;
             return { done: false, scanId: scan.id };
           }
+          const discounts = await readDeliveredDiscounts(airtableToken);
+          await tx`select ledger_private.refresh_delivered_discounts(${tx.json(discounts)}::jsonb)`;
           await tx`select ledger_private.publish_mta_sales_scan(${scan.id})`;
           return { done: true, scanId: scan.id };
         }
