@@ -856,7 +856,7 @@ const rules = [
     cat: "inventory",
     title: "Dispose of a customer return",
     source: "Schedule MTAs",
-    debit: "009.102 Inventory Adjustments",
+    debit: "004.012 Returns Disposed Of",
     credit: "004.010 Cost of Goods Sold",
     rev: true,
     ready: true,

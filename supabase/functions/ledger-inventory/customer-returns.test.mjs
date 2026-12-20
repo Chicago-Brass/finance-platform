@@ -26,10 +26,10 @@ test("restock and vendor routing restore cost under the return MTA, using the fi
   assert.deepEqual(pairs(stock), [["131.300", "004.010", "1.52"]]);
   assert.deepEqual(pairs(vendor), [["131.400", "004.010", "1.51"]]);
 });
-test("customer disposal debits inventory adjustments against original COGS", () => {
+test("customer disposal debits Returns Disposed Of against original COGS", () => {
   const dispose = planCustomerReturn(input("For Disposal")).event;
   assert.equal(dispose.categories[0].ruleCode, "STK-10");
-  assert.deepEqual(pairs(dispose), [["009.102", "004.010", "1.51"]]);
+  assert.deepEqual(pairs(dispose), [["004.012", "004.010", "1.51"]]);
 });
 test("a parent Return PO does not override a confirmed restock or disposal", () => {
   for (const [outcome, expectedRule] of [["Add To Stock", "STK-08"], ["For Disposal", "STK-10"]]) {
@@ -40,7 +40,7 @@ test("a parent Return PO does not override a confirmed restock or disposal", () 
 });
 test("restoring the remainder recovers exactly the original cost and over-returns are rejected", () => {
   const result = planCustomerReturn(input("For Disposal"), new Map([[rid(4), 15]]));
-  assert.deepEqual(pairs(result.event), [["009.102", "004.010", "1.50"]]);
+  assert.deepEqual(pairs(result.event), [["004.012", "004.010", "1.50"]]);
   assert.throws(() => planCustomerReturn(input("For Disposal"), new Map([[rid(4), 16]])), /exceed/);
 });
 test("multiple complete original MTAs preserve each branch and cost, while ambiguous partial leaves no journal", () => {
@@ -208,7 +208,7 @@ test("a disposal without an original vendor can display the current official ven
   record.originals[0].vendorNames = [];
   const event = planCustomerReturn(record).event;
   assert.deepEqual(event.categories[0].display.vendorNames, ["Official"]);
-  assert.deepEqual(pairs(event), [["009.102", "004.010", "1.51"]]);
+  assert.deepEqual(pairs(event), [["004.012", "004.010", "1.51"]]);
 });
 
 test("disposal uses the FIN extended total while preserving original quantity and branches", () => {
@@ -219,7 +219,7 @@ test("disposal uses the FIN extended total while preserving original quantity an
   ];
   value.disposalCost = { amountCents: 1001, finIds: [rid(9)] };
   const { event, allocations } = planCustomerReturn(value);
-  assert.deepEqual(pairs(event), [["009.102", "004.010", "6.67"], ["009.102", "004.010", "3.34"]]);
+  assert.deepEqual(pairs(event), [["004.012", "004.010", "6.67"], ["004.012", "004.010", "3.34"]]);
   assert.deepEqual(allocations.map(row => row.quantity), [10, 5]);
   assert.deepEqual(event.categories[0].postings.map(row => row.branch), ["Chicago", "Milwaukee"]);
   assert.ok(event.categories[0].postings.every(row => row.sourceRecordIds.includes(rid(9))));

@@ -68,13 +68,13 @@ mapping = {
     "occupancy": (["006.001", "006.002", "006.003", "006.004"], "006.001–006.004 · Rent, Utilities, Safety & Security, and Cleaning", "Display Library is a separate line in this comparison."),
     "operating-expenses": (operating, "Selected 007, 008 and 009 expenses, plus 151.200 and operating bills in 922.000",
         "This follows the accounts in the NEW Airtable category. Interest expense is shown as a positive cost. Shipping insurance also appears separately. Stock freight is counted only in Freight In."),
-    "trashed-product": (["004.012", "009.102"], "004.012 Returns Disposed Of and 009.102 customer and warehouse disposals",
-        "Finance includes the disposal postings in 009.102. Inventory count and other adjustment postings are shown in Inventory Adjustments instead."),
+    "trashed-product": (["004.012", "009.102"], "004.012 Returns Disposed Of and warehouse disposals from 009.102",
+        "For comparison with the Airtable disposal chart, this section combines customer returns in 004.012 with warehouse disposals in 009.102. The income statement keeps them separate."),
     "display-library": (["006.005"], "006.005 Display Library Replenishment", "Airtable uses display PO bill totals. Finance uses the amount posted to 006.005, including bills originally tagged 143.300."),
     "shipping-insurance": (["009.013"], "009.013 Shipping Insurance Premiums", ""),
     "misc-income": (["010.001"], "010.001 Miscellaneous Income", "Airtable counts non-product AR invoices by invoice date. Finance also includes card rewards."),
     "interest-dividends": (["010.003"], "010.003 Interest & Dividend Income", "Airtable uses the FIN invoice and invoice date. Finance shows all posted income on this account."),
-    "inventory-adjustments": (["009.102"], "009.102 Inventory Adjustments, excluding customer and warehouse disposals",
+    "inventory-adjustments": (["009.102"], "009.102 Inventory Adjustments, excluding warehouse disposals",
         "Airtable uses the original extended cost on adjusted PO lines. Finance uses signed postings after excluding disposals."),
     "depreciation": (["009.101"], "009.101 Depreciation Expense", "Airtable shows a schedule that includes future amounts in All time. Finance shows posted depreciation."),
 }
@@ -238,7 +238,7 @@ REMAINDER_EXPLANATIONS = {
 # Only group unmatched amounts that lack an independently demonstrated cause.
 UNRESOLVED_GROUPS = {
     "freight-in": {"shared-freight-unallocated", "product-bill-without-freight"},
-    "trashed-product": {"airtable-unmatched", "ledger-009-102-stk-10", "warehouse-disposal"},
+    "trashed-product": {"airtable-unmatched", "ledger-009-102-stk-10", "ledger-004-012-stk-10", "warehouse-disposal"},
 }
 
 

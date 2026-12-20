@@ -6,7 +6,7 @@ export { RETURN_MTA_BASE, RETURN_MTA_TABLE } from "../_shared/schedule-mta.ts";
 export const customerReturnRules = {
   "Add To Stock": { code: "STK-08", name: "Add returned customer goods to stock", debit: "131.300" },
   "Request Back to Vendor": { code: "STK-09", name: "Route returned customer goods back to the vendor", debit: "131.400" },
-  "For Disposal": { code: "STK-10", name: "Dispose of returned customer goods", debit: "009.102" },
+  "For Disposal": { code: "STK-10", name: "Dispose of returned customer goods", debit: "004.012" },
 } as const;
 
 type Outcome = keyof typeof customerReturnRules;
