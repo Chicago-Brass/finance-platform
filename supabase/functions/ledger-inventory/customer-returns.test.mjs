@@ -224,3 +224,30 @@ test("disposal uses the FIN extended total while preserving original quantity an
   assert.deepEqual(event.categories[0].postings.map(row => row.branch), ["Chicago", "Milwaukee"]);
   assert.ok(event.categories[0].postings.every(row => row.sourceRecordIds.includes(rid(9))));
 });
+
+test("STK-10 uses the resolved return MTA and verifies the linked disposal independently", async () => {
+  const { prepareCustomerReturns } = await import("./customer-return-source.mjs");
+  const row = (id, fields) => ({ id: rid(id), fields });
+  const source = {
+    returns: [row(1, {
+      fld3wDEBWG7ajWbxv: [rid(2)], fld9Azgp37tOlRAGK: "For Disposal", fldaGWW00TpeFLgRu: true,
+      fldGOESdXzjrFmPxQ: "Return Item", fldxMrPazbw0tt2jQ: [true], fldVGXv4qNnPqXclc: [day],
+      fldHZ8qlXNldUYKLl: -2, fldmqQKV8BkRVqDcS: [rid(4)], fldlYs4e6iXippxXG: [rid(3)], fldRXVl0j8qUyuvMN: [rid(5)],
+    })],
+    transactions: [row(2, { fldaXDqn6jU5sHSdO: [rid(1)], fldZz3X8otDZ5yShV: "Return Transaction" })],
+    originals: [row(4, { fldH3SEODWucOHrmM: [rid(1)], fldHZ8qlXNldUYKLl: 2,
+      fldcnKoxVAiqvTF0r: day, fldx28wU5LKDuLskf: 10, fldlYs4e6iXippxXG: [rid(3)] })],
+    mirrors: [row(5, { fldiGhXnLJGTJ0pDC: [rid(1)], fldl2VLRmAYt4BqHX: rid(7) })],
+    lines: [row(7, { fldPabsQCU720JJA8: true, fldpPlEQAO5pAQ2xY: day, fldMSFjEYFAPyvdFm: 2 })],
+    orders: [], vendors: [],
+  };
+  const ready = () => prepareCustomerReturns(source, day, day).ready;
+  assert.deepEqual(pairs(ready()[0].plan.event), [["004.012", "004.010", "20.00"]]);
+  source.lines[0].fields.fldLO5tEkjGPM9MT9 = "Add To Stock";
+  assert.equal(ready().length, 1);
+  source.returns[0].fields.fldGOESdXzjrFmPxQ = "Standard Item";
+  assert.equal(ready().length, 0);
+  source.returns[0].fields.fldGOESdXzjrFmPxQ = "Return Item";
+  source.lines[0].fields.fldPabsQCU720JJA8 = false;
+  assert.equal(ready().length, 0);
+});

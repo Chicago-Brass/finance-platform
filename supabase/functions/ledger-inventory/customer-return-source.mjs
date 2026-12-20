@@ -8,7 +8,7 @@ const TRANSACTIONS = "tblm091Iu5d3IPfaK", PO_MIRROR = "tblU59IITh1ncOA2w";
 const OPS_LINE = "tblWJa1fBZ5N3Gr2R", OPS_PO = "tbluu8xLl2sH5K6Bl", VENDOR = "tblPVl7P9QsZJZ6VV";
 const mta = {
   name: "fldfAUeCeUaxuaWFX", transaction: "fld3wDEBWG7ajWbxv", type: "fldQs9wL3mtaXSDC6",
-  outcome: "fld9Azgp37tOlRAGK", resolved: "fldaGWW00TpeFLgRu", received: "fldxMrPazbw0tt2jQ",
+  itemType: "fldGOESdXzjrFmPxQ", outcome: "fld9Azgp37tOlRAGK", resolved: "fldaGWW00TpeFLgRu", received: "fldxMrPazbw0tt2jQ",
   receivedDate: "fldVGXv4qNnPqXclc", selectedOn: "fldeMVt4lK0lCwzWG", quantity: "fldHZ8qlXNldUYKLl",
   original: "fldmqQKV8BkRVqDcS", returns: "fldH3SEODWucOHrmM", item: "fldlYs4e6iXippxXG",
   officialVendor: "fldrlzQ7EQA7mPsmo", unitCost: "fldx28wU5LKDuLskf", vendorLine: "fldBDfEedYyxiSuI5", destination: "fldRXVl0j8qUyuvMN",
@@ -53,10 +53,13 @@ export function prepareCustomerReturns({ returns, originals, transactions, mirro
       if (!transaction?.fields[tx.items]?.includes(row.id) || transaction.fields[tx.type] !== "Return Transaction" ||
           !f[mta.received]?.includes(true) || !receivedDate || qty(f[mta.quantity]) >= 0)
         throw new Error("The return transaction, physical receipt or returned quantity could not be verified.");
+      const disposal = action === "For Disposal";
+      if (disposal && f[mta.itemType] !== "Return Item")
+        throw new Error("Only a return item can be posted as a customer disposal.");
       const destinationSources = links(row, mta.destination).map(id => {
         const sync = mirrorById.get(id);
         const op = lineById.get(sync?.fields[mirror.opsId]);
-        if (!sync?.fields[mirror.returns]?.includes(row.id) || !op || op.fields[line.outcome] !== action)
+        if (!sync?.fields[mirror.returns]?.includes(row.id) || !op || (!disposal && op.fields[line.outcome] !== action))
           throw new Error("The Schedule return line has no matching OPS disposition.");
         const parent = orderById.get(one(links(op, line.po)));
         return { op, parent };
