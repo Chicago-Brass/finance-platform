@@ -6,6 +6,14 @@ import { ReportIcon } from "./ReportIcons";
 
 type Status = { kind: "idle" } | { kind: "busy" } | { kind: "error"; message: string };
 
+// Avoid publishing the external address in plain text. Supabase still enforces membership.
+const approvedEmailDigest = "7abb147309b5615acebd97fe81f9330956a1a788073a7fff5aae34a195ba60ad";
+
+export async function isApprovedExternalEmail(email: string, expected = approvedEmailDigest) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("") === expected;
+}
+
 export function LoginForm({ microsoftEnabled, domain }: { microsoftEnabled: boolean; domain: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,12 +38,12 @@ export function LoginForm({ microsoftEnabled, domain }: { microsoftEnabled: bool
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
     const clean = email.trim().toLowerCase();
-    if (!clean.endsWith(`@${domain}`)) {
-      setStatus({ kind: "error", message: `Use your @${domain} email address.` });
-      return;
-    }
     setStatus({ kind: "busy" });
     try {
+      if (!clean.endsWith(`@${domain}`) && !(await isApprovedExternalEmail(clean))) {
+        setStatus({ kind: "error", message: `Use your @${domain} email or an approved work address.` });
+        return;
+      }
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithPassword({ email: clean, password });
       if (error) {

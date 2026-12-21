@@ -28,3 +28,5 @@ silently make a cancelled source eligible again.
 Security verification uses signed/anonymous reads, mocked transport and disposable PostgreSQL.
 Do not create real postings, revoke users or reset passwords as routine release checks. Validate
 the concrete failure case before changing behavior, and verify production and develop separately.
+
+The password form accepts the configured work domain and one approved external address by SHA-256 digest of the trimmed lowercase email. This public check only guides sign-in. Active membership and permissions remain enforced separately by Supabase.

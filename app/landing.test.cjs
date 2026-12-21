@@ -142,3 +142,14 @@ test('Microsoft sign-in remains optional and uses the existing callback path',as
     assert.equal(enabled.field('email').props.disabled,false);
   } finally {global.window=previous;}
 });
+
+test('An external exception matches only the approved address', async () => {
+  const {isApprovedExternalEmail} = load('components/LoginForm.tsx', {
+    '@/lib/supabase/client': {}, './ReportIcons': {}
+  });
+  const email = 'approved@example.com';
+  const digest = require('node:crypto').createHash('sha256').update(email).digest('hex');
+  assert.equal(await isApprovedExternalEmail(email, digest), true);
+  assert.equal(await isApprovedExternalEmail('other@example.com', digest), false);
+  assert.equal(await isApprovedExternalEmail('approved@example.com.invalid', digest), false);
+});
