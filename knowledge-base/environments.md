@@ -164,6 +164,14 @@ The existing MTA scan reads FIN Extended Cost by Delivered Date, with no invoice
 converted date or order status requirement. Exclude Display Transaction and retain
 signed returns once. This changes displayed profit only in Delivered mode.
 
+All Income Statement bases exclude state sales tax expenses 007.008, 007.009 and
+007.010 from rows, totals, comparisons and exports. Posted journals and the Balance
+Sheet retain those amounts. State income tax 011.002 remains in the statement.
+
+In all Income Statement bases, Freight Out (004.013) follows Freight In (922.000)
+in cost of goods sold. Freight Out retains its posted amounts and dates. This moves
+the expense out of general operating expenses without changing net income.
+
 The Income Statement shows Freight In (922.000) and Purchase Discounts & Rebates
 (004.011) by invoice date in Delivered mode. The read-only
 `delivered_cost_lines` view uses posted debits less credits by stored branch and
