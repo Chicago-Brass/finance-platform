@@ -13,56 +13,50 @@ export const fields = {
 };
 export const transactionTable = FIN.transactions;
 export const transactionFields = {
+  converted: "fld6zv1M7GFaLw5gp",
   delivered: "fldBuykGHWqZ6x46e",
   amount: "fldKUdjK9ASIASiFX",
   type: "fldCRUjUEAJbxVgVf",
   branch: "fldAJSuXdZEY64gqN",
 };
 const excludedFeeTypes = new Set(["Return Transaction", "Display Transaction"]);
-const eligibleTypes = new Set(["Standard Transaction", "Replacement Transaction", "Return Transaction"]);
-const deliveredStatuses = new Set(["Order", "Delivered"]);
 
-export function salesMilestones(record, from, to) {
-  const data = record.fields;
-  const types = data[fields.type] ?? [];
-  const amount = data[fields.amount];
-  const converted = data[fields.converted]?.slice(0, 10);
-  if (!types.length || !types.every(type => eligibleTypes.has(type)) || !converted ||
-      typeof amount !== "number" || !Number.isFinite(amount)) return [];
-  const branches = data[fields.branch] ?? [];
-  const common = { record_id: record.id, amount, branch: branches.length === 1 ? branches[0] : null };
-  const delivered = data[fields.delivered]?.slice(0, 10);
+// Each view uses its own event date. Preserve signed sales and costs, including returns.
+function events({ id, fields: data }, source, suffix, amount, from, to) {
+  if (!Number.isFinite(amount)) return [];
+  const branches = data[source.branch];
+  const branch = branches?.length === 1 ? branches[0] : null;
   const rows = [];
-  if (converted >= from && converted <= to) {
-    rows.push({ ...common, event_date: converted, milestone: "converted" });
-  }
-  if (delivered >= from && delivered <= to && deliveredStatuses.has(data[fields.status])) {
-    rows.push({ ...common, event_date: delivered, milestone: "delivered" });
+  for (const basis of ["converted", "delivered"]) {
+    const date = data[source[basis]]?.slice(0, 10);
+    if (!date || date < from || date > to) continue;
+    if (suffix && !date.startsWith("2026-") && (basis === "converted" || suffix === "-cogs")) continue;
+    if (suffix === "-freight" || suffix === "-coordination") {
+      if (basis === "converted" ? amount <= 0 : amount === 0) continue;
+    }
+    rows.push({ record_id: id, milestone: basis + suffix, event_date: date, amount, branch });
   }
   return rows;
 }
 
-function deliveredAmount(recordId, milestone, date, amount, branches, from, to) {
-  if (!date || date < from || date > to || typeof amount !== "number" || !Number.isFinite(amount) || (amount === 0 && milestone !== "delivered-cogs")) return [];
-  return [{ record_id: recordId, milestone, event_date: date, amount, branch: branches?.length === 1 ? branches[0] : null }];
+export function salesMilestones(record, from, to) {
+  if (record.fields[fields.type]?.includes("Display Transaction")) return [];
+  return events(record, fields, "", record.fields[fields.amount], from, to);
 }
 
-// FIN Delivered COGS uses signed Extended Cost, regardless of billing or sales status.
-export function cogsMilestones({ id, fields: data }, from, to) {
-  const date = data[fields.delivered]?.slice(0, 10);
-  if (!date?.startsWith("2026-") || data[fields.type]?.includes("Display Transaction")) return [];
-  return deliveredAmount(id, "delivered-cogs", date, data[fields.cost], data[fields.branch], from, to);
+export function cogsMilestones(record, from, to) {
+  if (record.fields[fields.type]?.includes("Display Transaction")) return [];
+  return events(record, fields, "-cogs", record.fields[fields.cost], from, to);
 }
 
-export function freightMilestones({ id, fields: data }, from, to) {
-  const types = data[fields.type] ?? [];
-  if (types.some(type => excludedFeeTypes.has(type))) return [];
-  return deliveredAmount(id, "delivered-freight", data[fields.delivered]?.slice(0, 10), data[fields.freight], data[fields.branch], from, to);
+export function freightMilestones(record, from, to) {
+  if (record.fields[fields.type]?.some(type => excludedFeeTypes.has(type))) return [];
+  return events(record, fields, "-freight", record.fields[fields.freight], from, to);
 }
 
-export function coordinationMilestones({ id, fields: data }, from, to) {
-  if (excludedFeeTypes.has(data[transactionFields.type])) return [];
-  return deliveredAmount(id, "delivered-coordination", data[transactionFields.delivered]?.slice(0, 10), data[transactionFields.amount], data[transactionFields.branch], from, to);
+export function coordinationMilestones(record, from, to) {
+  if (excludedFeeTypes.has(record.fields[transactionFields.type])) return [];
+  return events(record, transactionFields, "-coordination", record.fields[transactionFields.amount], from, to);
 }
 
 // Only needed for posted lines whose original invoice predates the journal history.
@@ -119,7 +113,7 @@ const phases = {
   },
   transactions: {
     table: transactionTable, fields: transactionFields,
-    filter: from => `AND({Coordination}, {Completely Delivered Date}>=DATETIME_PARSE('${from}'))`,
+    filter: from => `AND({Coordination},OR({Completely Delivered Date}>=DATETIME_PARSE('${from}'),{Clear to Purchase (Converted)}>=DATETIME_PARSE('${from}')))`,
     rules: [coordinationMilestones],
   },
 };

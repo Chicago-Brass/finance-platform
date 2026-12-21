@@ -227,7 +227,9 @@ test('Statement shells keep header, exports and all controls visible before data
     assert.match(markup, /mobile-filter-toggle" aria-expanded="false" aria-controls="([^"]+)"[\s\S]*<div id="\1" class="dashboard-control-bar/);
     assert.ok(markup.includes('Consolidated · ' + (options.grain === 'single' ? 'As of' : 'Delivered · Monthly') + ' · Details'));
     if (title === 'Income Statement') {
-      assert.match(markup, /Branch[\s\S]+aria-label="Basis"[\s\S]+aria-pressed="true"[^>]*>Delivered<[\s\S]+>Original<[\s\S]+aria-label="View"/);
+      assert.match(markup, /Branch[\s\S]+aria-label="Basis"[\s\S]+aria-pressed="true"[^>]*>Delivered<[\s\S]+>Converted<[\s\S]+aria-label="View"/);
+      assert.doesNotMatch(markup, />Original</);
+      assert.match(renderToStaticMarkup(React.createElement(Component, { options, data: pending, canViewOriginal: true })), />Original</);
     } else assert.doesNotMatch(markup, /aria-label="Basis"/);
     assert.match(markup, /aria-label="View"/);
     assert.match(markup, /aria-label="Display"/);
@@ -439,4 +441,24 @@ test('inventory sidebar navigation follows the statement through commitments and
   assert.match(navigation('131.200'), /Previous account: 131.100 Inventory - Committed/);
   assert.match(navigation('131.200'), /Next account: 131.300/);
   assert.match(navigation('131.300'), /Next account: 131.400/);
+});
+
+test('Income basis deep links respect the Original permission and 2026 range', () => {
+  const hooks = load(path.join(__dirname, 'useDrawerUrl.ts'));
+  const previous = hooks.useDrawerUrl;
+  const render = (basis, canViewOriginal, year = 2026) => {
+    hooks.useDrawerUrl = () => ({ params: new URLSearchParams({ basis }), update() {} });
+    return renderToStaticMarkup(React.createElement(workspace.IncomeStatementWorkspace, {
+      options: { year, from: 1, to: 12, grain: 'month', summary: false },
+      data: { pending: true, retry() {} }, canViewOriginal,
+    }));
+  };
+  try {
+    assert.match(render('original', false), /aria-pressed="true"[^>]*>Delivered</);
+    assert.match(render('original', true), /aria-pressed="true"[^>]*>Original</);
+    for (const allowed of [true, false]) assert.match(render('converted', allowed), /aria-pressed="true"[^>]*>Converted</);
+    assert.doesNotMatch(render('original', false, 2025), />Original</);
+  } finally {
+    hooks.useDrawerUrl = previous;
+  }
 });

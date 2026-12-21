@@ -1,6 +1,6 @@
 import { ReportScrollbars } from "@/components/ReportScrollbars";
 import "@/components/mobile-reports.css";
-import { ledgerRead, reportUser } from "@/lib/reports/report-session";
+import { canReadOriginal, ledgerRead, reportUser } from "@/lib/reports/report-session";
 import { DismissibleMenu } from "@/components/DismissibleMenu";
 import { ReportMenu } from "@/components/NavLinks";
 import { ReportContent, ReportNavigationProvider, SyncLedgerButton } from "@/components/ReportNavigation";
@@ -22,10 +22,13 @@ export default async function ReportsLayout({ children }: { children: React.Reac
   // Ordinary reports are already authorized. Overlap their data with the nav permission read.
   const isMaintenance = path?.startsWith("/progress");
   const initial = user && path && !isMaintenance ? initialReportReads(path, maintenance) : [];
-  const canViewMaintenance = !!user && await ledgerRead(async client => {
-    const { data } = await client.rpc("can_view_maintenance");
-    return data === true;
-  }).catch(() => false);
+  const [canViewMaintenance, canViewOriginal] = await Promise.all([
+    !!user && ledgerRead(async client => {
+      const { data } = await client.rpc("can_view_maintenance");
+      return data === true;
+    }).catch(() => false),
+    !!user && canReadOriginal(),
+  ]);
   if (path && isMaintenance && canViewMaintenance) initial.push(...initialReportReads(path, maintenance));
   const initials = user?.email?.split("@")[0].split(/[._-]/).map(part => part[0]).join("").slice(0, 2).toUpperCase() || "CB";
 
@@ -52,7 +55,7 @@ export default async function ReportsLayout({ children }: { children: React.Reac
           </DismissibleMenu>
         </div>
       </header>
-      <ReportContent><ReportApplication maintenance={maintenance} canViewMaintenance={canViewMaintenance}>{children}</ReportApplication></ReportContent>
+      <ReportContent><ReportApplication canViewOriginal={canViewOriginal} maintenance={maintenance} canViewMaintenance={canViewMaintenance}>{children}</ReportApplication></ReportContent>
       <ReportScrollbars />
     </div></ReportNavigationProvider></ReportDataProvider>
   );

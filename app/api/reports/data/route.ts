@@ -2,7 +2,9 @@ import { getGeneralLedger, getLedgerAccounts, getLedgerCategories, getLedgerCont
 import { loadBalanceSheetData, loadIncomeStatementData } from "@/lib/reports/statement-loaders";
 import { parseReportScreen, REPORT_PATHS } from "@/lib/reports/report-routes";
 import type { ReportKind } from "@/lib/reports/report-routes";
-import { reportUser } from "@/lib/reports/report-session";
+import { deliveredByAccount } from "@/lib/reports/sales-milestones";
+import { supportsDelivered } from "@/lib/reports/statement-data";
+import { canReadOriginal, reportUser } from "@/lib/reports/report-session";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +26,21 @@ export async function GET(request: Request) {
     if (report === "categories") return json(await getLedgerCategories());
     const screen = parseReportScreen(report === "ledger-count" || report === "ledger-context" ? REPORT_PATHS.ledger : REPORT_PATHS[report as ReportKind], params);
     switch (screen.kind) {
-      case "income": return json(await loadIncomeStatementData(screen.options));
+      case "income": {
+        const permission = canReadOriginal();
+        if ((params.basis === "original" || !supportsDelivered(screen.options)) && !await permission) {
+          return json({ error: "Original income statement access required." }, 403);
+        }
+        const [statement, allowed] = await Promise.all([loadIncomeStatementData(screen.options), permission]);
+        if (allowed) return json(statement);
+        // Only metadata is needed for these rows. Both visible bases supply their own totals.
+        const months = statement.months.map(month => ({
+          ...month,
+          accounts: month.accounts.map(row => deliveredByAccount.has(row.account_number)
+            ? { ...row, total_debit: 0, total_credit: 0, balance: 0 } : row),
+        }));
+        return json({ ...statement, months });
+      }
       case "balance": return json(await loadBalanceSheetData(screen.options.asOf, screen.options.branch));
       case "trial": return json(await getTrialBalance(screen.options.asOf, null, screen.options.branch));
       case "ledger": {

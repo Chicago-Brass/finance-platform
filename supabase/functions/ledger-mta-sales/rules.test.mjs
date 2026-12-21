@@ -28,17 +28,18 @@ test("delivery may land in a different reporting window than conversion", () => 
   assert.deepEqual(evaluate({ converted: "2026-12-19" }).map(row => row.milestone), ["delivered"]);
 });
 
-test("standard and replacement items qualify while displays and unknown types do not", () => {
+test("only display transactions are excluded from sales", () => {
   assert.equal(evaluate({ type: ["Replacement Transaction"] }).length, 2);
-  for (const type of [[], ["Display Transaction"], ["Unknown Transaction"], ["Standard Transaction", "Display Transaction"]]) {
+  for (const type of [[], ["Unknown Transaction"]]) assert.equal(evaluate({ type }).length, 2);
+  for (const type of [["Display Transaction"], ["Standard Transaction", "Display Transaction"]]) {
     assert.deepEqual(evaluate({ type }), []);
   }
 });
 
-test("delivery needs conversion and an Order or Delivered status", () => {
+test("delivery is independent of conversion and status", () => {
   assert.equal(evaluate({ status: "Order" }).length, 2);
-  assert.deepEqual(evaluate({ status: "Quote" }).map(row => row.milestone), ["converted"]);
-  assert.deepEqual(evaluate({ converted: null }), []);
+  assert.deepEqual(evaluate({ status: "Quote" }).map(row => row.milestone), ["converted", "delivered"]);
+  assert.deepEqual(evaluate({ converted: null }).map(row => row.milestone), ["delivered"]);
 });
 
 test("zero is a recorded amount and multiple branches remain unassigned", () => {
@@ -139,7 +140,24 @@ test("scan phases keep transaction fees separate from MTA price, freight and cos
     [transactionFields.delivered]: end, [transactionFields.amount]: 11,
   } };
   assert.deepEqual(items.rows([record]).map(r => [r.milestone, r.amount]), [
-    ["converted", 90], ["delivered", 90], ["delivered-freight", 9], ["delivered-cogs", 42],
+    ["converted", 90], ["delivered", 90], ["converted-freight", 9], ["delivered-freight", 9], ["converted-cogs", 42], ["delivered-cogs", 42],
   ]);
   assert.deepEqual(transactions.rows([record]).map(r => [r.milestone, r.amount]), [["delivered-coordination", 11]]);
+});
+
+test("converted signed costs include returns and ignore reason, status and delivery", () => {
+  const f = { [fields.converted]: "2026-01-01", [fields.delivered]: "2025-12-31",
+    [fields.cost]: -99.68, [fields.type]: ["Return Transaction"], [fields.freight]: 10 };
+  assert.deepEqual(scanPhase("items", "2026-01-01", "2026-12-31").rows([{ id: "M", fields: f }]),
+    [{ record_id: "M", milestone: "converted-cogs", amount: -99.68, event_date: "2026-01-01", branch: null }]);
+});
+
+test("converted fees need positive amounts and use their own inclusive calendar dates", () => {
+  for (const [rule, source, key] of [[coordinationMilestones, transactionFields, transactionFields.amount],
+      [freightMilestones, fields, fields.freight]]) {
+    const f = { [source.converted]: "2026-12-31", [source.delivered]: "2027-01-01", [key]: 1 };
+    const run = () => rule({ id: "r", fields: f }, "2026-01-01", "2026-12-31");
+    assert.equal(run().length, 1);
+    for (const amount of [0, -1]) { f[key] = amount; assert.deepEqual(run(), []); }
+  }
 });

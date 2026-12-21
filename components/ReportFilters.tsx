@@ -14,7 +14,7 @@ import { FilterField } from "./FilterControls";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map((label, index) => ({ label, value: String(index + 1) }));
 
-function CustomPeriod({ options, original }: { options: IncomeStatementOptions; original?: boolean }) {
+function CustomPeriod({ options, basis }: { options: IncomeStatementOptions; basis?: string }) {
   const [from, setFrom] = useState(String(options.from)), [to, setTo] = useState(String(options.to));
   const [year, setYear] = useState(String(options.year)), [toYear, setToYear] = useState(String(options.toYear ?? options.year));
   const [error, setError] = useState("");
@@ -28,7 +28,7 @@ function CustomPeriod({ options, original }: { options: IncomeStatementOptions; 
       <FilterField label="End year" htmlFor="f-to-year"><input id="f-to-year" name="toYear" type="number" min="1900" max="9999" value={toYear} onChange={event => setToYear(event.target.value)} required /></FilterField></div>
     <div className="period-months"><SearchableSelect label="Start month" name="from" value={from} options={MONTHS} onChange={value => { setFrom(value); setError(""); }} /><SearchableSelect label="End month" name="to" value={to} options={MONTHS} onChange={value => { setTo(value); setError(""); }} /></div>
     <input type="hidden" name="grain" value={options.grain} /><input type="hidden" name="layout" value={options.summary ? "summary" : "detail"} />
-    {original && <input type="hidden" name="basis" value="original" />}
+    {basis && <input type="hidden" name="basis" value={basis} />}
     {options.branch && <input type="hidden" name="branch" value={options.branch} />}
     <div className="date-presets date-fill-presets" role="group" aria-label="Quick reporting periods">
       {incomeDatePresets().map(preset => <button key={preset.label} type="button" className="preset-link"
@@ -43,13 +43,13 @@ function CustomPeriod({ options, original }: { options: IncomeStatementOptions; 
   </ReportForm>;
 }
 
-export function ReportFilters({ options, original }: { options: IncomeStatementOptions; original?: boolean }) {
+export function ReportFilters({ options, basis }: { options: IncomeStatementOptions; basis?: string }) {
   const period = `${options.year}:${options.from}:${options.toYear ?? options.year}:${options.to}`;
   return <FilterField label="Period" className="statement-period-controls">
     <DismissibleMenu className="period-picker" key={period}>
       <summary className="period-picker-trigger"><CalendarMark /><span>{formatDate(monthStart(options.year, options.from))} - {formatDate(monthEnd(options.toYear ?? options.year, options.to))}</span><span aria-hidden="true">▾</span></summary>
       <div className="period-picker-panel">
-        <CustomPeriod options={options} original={original} />
+        <CustomPeriod options={options} basis={basis} />
       </div>
     </DismissibleMenu>
     {options.periodError && <p className="filter-help" role="alert">{options.periodError}</p>}

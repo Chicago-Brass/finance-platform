@@ -5,7 +5,7 @@ import { getIncomeStatement, incomeStatementPeriods } from "./income-statement";
 import type { IncomeStatementOptions } from "./income-statement";
 import { cents, formatDate, monthEnd, monthStart } from "./report-utils";
 import type { AccountBalance, Period, Snapshot } from "./report-utils";
-import { deliveredByAccount, type SalesMilestone } from "./sales-milestones";
+import { convertedByAccount, deliveredByAccount, type SalesMilestone } from "./sales-milestones";
 
 /**
  * Statement data is loaded once per data window: the Income Statement's start and end months, or the
@@ -13,6 +13,7 @@ import { deliveredByAccount, type SalesMilestone } from "./sales-milestones";
  * from that data in the browser, so switching them needs no request.
  */
 
+export type IncomeBasis = "Delivered" | "Converted" | "Original";
 export type IncomeGrain = IncomeStatementOptions["grain"];
 export type BalanceGrain = BalanceSheetOptions["grain"];
 export type IncomeRange = Pick<IncomeStatementOptions, "year" | "from" | "to" | "toYear" | "branch">;
@@ -63,9 +64,9 @@ export function supportsDelivered(range: IncomeRange) {
 
 // Aggregate before rounding so a full year of fractional MTA prices matches the source.
 const money = new Intl.NumberFormat("en-US", { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 });
-function deliveredAmounts(rows: NonNullable<IncomeStatementData["salesMilestones"]>, periods: Period[]) {
+function milestoneAmounts(mapping: Map<string, SalesMilestone>, rows: NonNullable<IncomeStatementData["salesMilestones"]>, periods: Period[]) {
   const amounts = new Map<string, Record<string, number>>();
-  for (const [account, key] of deliveredByAccount) {
+  for (const [account, key] of mapping) {
     const relevant = rows.filter(row => row.milestone === key);
     const total = (from: string, to: string) => cents(money.format(relevant.reduce((sum, row) =>
       row.month >= from && row.month <= to ? sum + Number(row.amount) : sum, 0)));
@@ -76,22 +77,23 @@ function deliveredAmounts(rows: NonNullable<IncomeStatementData["salesMilestones
   return amounts;
 }
 
-export function buildIncomeStatementView(data: IncomeStatementData, grain: IncomeGrain, summary: boolean, delivered = true) {
+export function buildIncomeStatementView(data: IncomeStatementData, grain: IncomeGrain, summary: boolean, basis: IncomeBasis = "Delivered") {
   const options: IncomeStatementOptions = { year: data.year, from: data.from, to: data.to, ...(data.toYear !== undefined ? { toYear: data.toYear } : {}), branch: data.branch, grain, summary };
   const periods = incomeStatementPeriods(options);
-  const overrides = delivered && supportsDelivered(data) && data.salesMilestones
-    ? deliveredAmounts(data.salesMilestones, periods) : undefined;
+  const mapping = basis === "Converted" ? convertedByAccount : deliveredByAccount;
+  const overrides = basis !== "Original" && supportsDelivered(data) && data.salesMilestones
+    ? milestoneAmounts(mapping, data.salesMilestones, periods) : undefined;
   const report = getIncomeStatement(options, combineMonths(data.months, periods), data.posted, overrides);
   const analytics = getIncomeAnalytics(report, getIncomeStatement(
     { ...options, year: data.year - 1, ...(data.toYear !== undefined ? { toYear: data.toYear - 1 } : {}), grain: "year" },
     [{ period: previousIncomePeriod(data), accounts: data.previous }], 0,
   ));
   if (overrides) {
-    report.basis = "Delivered - other accounts at posted amounts";
+    report.basis = basis + " - other accounts at posted amounts";
     analytics.movement.comparisonLabel += " (Original)";
     for (const line of report.lines) {
       if (!line.accountCode || !overrides.has(line.accountCode)) continue;
-      line.salesMilestone = deliveredByAccount.get(line.accountCode);
+      line.salesMilestone = mapping.get(line.accountCode);
     }
   }
   return { options, report, analytics };

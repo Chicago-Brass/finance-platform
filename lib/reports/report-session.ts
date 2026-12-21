@@ -23,3 +23,8 @@ export async function ledgerRead<T>(read: (client: Awaited<ReturnType<typeof cre
   const { client } = await reportContext();
   return read(client);
 }
+
+export const canReadOriginal = cache(async () => ledgerRead(async client => {
+  const { data, error } = await client.rpc("can_view_original");
+  return !error && data === true;
+}).catch(() => false));

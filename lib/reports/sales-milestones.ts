@@ -3,6 +3,9 @@ import { FIN, FIN_BASE } from "../../supabase/functions/_shared/fin-tables";
 
 export const salesMilestones = {
   converted: { account: "004.001", suffix: "C", label: "004.001 Product Revenue (Converted)", table: FIN.mtas, recordLabel: "MTA" },
+  "converted-coordination": { account: "004.002", suffix: "C", label: "004.002 Coordination Fees Charged (Converted)", table: FIN.transactions, recordLabel: "Transaction" },
+  "converted-freight": { account: "004.003", suffix: "C", label: "004.003 Freight Charged to Clients (Converted)", table: FIN.mtas, recordLabel: "MTA" },
+  "converted-cogs": { account: "004.010", suffix: "C", label: "004.010 Cost of Goods Sold (Converted)", table: FIN.mtas, recordLabel: "MTA" },
   delivered: { account: "004.001", suffix: "D", label: "004.001 Product Revenue (Delivered)", table: FIN.mtas, recordLabel: "MTA" },
   "delivered-coordination": { account: "004.002", suffix: "D", label: "004.002 Coordination Fees Charged (Delivered)", table: FIN.transactions, recordLabel: "Transaction" },
   "delivered-freight": { account: "004.003", suffix: "D", label: "004.003 Freight Charged to Clients (Delivered)", table: FIN.mtas, recordLabel: "MTA" },
@@ -25,6 +28,12 @@ export const deliveredByAccount = new Map<string, SalesMilestone>();
 for (const key of Object.keys(salesMilestones) as SalesMilestone[]) {
   const { account, suffix } = salesMilestones[key];
   if (suffix === "D") deliveredByAccount.set(account, key);
+}
+
+export const convertedByAccount = new Map(deliveredByAccount);
+for (const key of Object.keys(salesMilestones) as SalesMilestone[]) {
+  const { account, suffix } = salesMilestones[key];
+  if (suffix === "C") convertedByAccount.set(account, key);
 }
 
 export function isSalesMilestone(value: unknown): value is SalesMilestone {

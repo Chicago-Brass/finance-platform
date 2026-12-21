@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { parseReportScreen, REPORT_PATHS } from "@/lib/reports/report-routes";
 import type { ReportScreen } from "@/lib/reports/report-routes";
 import type { TbRow, TChartRow, getGeneralLedger, getLedgerContext } from "@/lib/reports/ledger";
+import { supportsDelivered } from "@/lib/reports/statement-data";
 import type { BalanceSheetData, IncomeStatementData } from "@/lib/reports/statement-data";
 import { IncomeStatementWorkspace, BalanceSheetWorkspace } from "./StatementWorkspace";
 import { TrialBalanceWorkspace, GeneralLedgerWorkspace, PostingRulesWorkspace } from "./LedgerWorkspaces";
@@ -21,7 +22,7 @@ type LedgerData = Awaited<ReturnType<typeof getGeneralLedger>>;
 const TITLES = { income: "Income Statement", balance: "Balance Sheet", trial: "Trial Balance", ledger: "General Ledger", rules: "T-Chart" };
 
 /** The destination shell renders from the URL; financial data arrives afterward through JSON. */
-export function ReportApplication({ children, maintenance = false, canViewMaintenance = true }: { children: ReactNode; maintenance?: boolean; canViewMaintenance?: boolean }) {
+export function ReportApplication({ children, maintenance = false, canViewOriginal = false, canViewMaintenance = true }: { children: ReactNode; maintenance?: boolean; canViewOriginal?: boolean; canViewMaintenance?: boolean }) {
   const pathname = useReportPath(), params = useSearchParams();
   useEffect(() => {
     const title = pathname === "/reconciliation" ? "Reconciliation" : pathname === "/periods" ? "Periods"
@@ -35,17 +36,18 @@ export function ReportApplication({ children, maintenance = false, canViewMainte
   if (pathname === "/periods") return <PeriodManagement />;
   const screen = Object.values(REPORT_PATHS).some(path => path === pathname)
     ? parseReportScreen(pathname, Object.fromEntries(params)) : null;
-  return screen ? <ActiveReport key={pathname} screen={screen} /> : children;
+  return screen ? <ActiveReport canViewOriginal={canViewOriginal} key={pathname} screen={screen} /> : children;
 }
 
-function ActiveReport({ screen }: { screen: ReportScreen }) {
-  const query = useReportQuery<unknown>(screen.request);
+function ActiveReport({ screen, canViewOriginal }: { canViewOriginal: boolean; screen: ReportScreen }) {
+  const blocked = screen.kind === "income" && !canViewOriginal && !supportsDelivered(screen.options);
+  const query = useReportQuery<unknown>(blocked ? null : screen.request);
   const context = useReportQuery<Awaited<ReturnType<typeof getLedgerContext>>>(screen.kind === "ledger" ? screen.contextRequest : null);
   useEffect(() => {
     document.title = `${TITLES[screen.kind]} · Chicago Brass Finance`;
   }, [screen.kind]);
   switch (screen.kind) {
-    case "income": return <IncomeStatementWorkspace options={screen.options} data={query as ReportQuery<IncomeStatementData>} />;
+    case "income": return <IncomeStatementWorkspace canViewOriginal={canViewOriginal} options={screen.options} data={query as ReportQuery<IncomeStatementData>} />;
     case "balance": return <BalanceSheetWorkspace options={screen.options} data={query as ReportQuery<BalanceSheetData>} />;
     case "trial": return <TrialBalanceWorkspace asOf={screen.options.asOf} branch={screen.options.branch} data={query as ReportQuery<TbRow[]>} />;
     case "ledger": return <GeneralLedgerWorkspace options={screen.options} entryNumber={screen.entryNumber} data={query as ReportQuery<LedgerData>}

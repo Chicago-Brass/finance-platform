@@ -8,7 +8,7 @@ import { branchLabel } from "@/lib/reports/branch";
 import { startOfYear } from "@/lib/dates";
 import { formatDate, monthEnd, monthStart } from "@/lib/reports/report-utils";
 import { buildBalanceSheetView, buildIncomeStatementView, supportsDelivered } from "@/lib/reports/statement-data";
-import type { BalanceGrain, BalanceSheetData, IncomeGrain, IncomeStatementData } from "@/lib/reports/statement-data";
+import type { BalanceGrain, BalanceSheetData, IncomeBasis, IncomeGrain, IncomeStatementData } from "@/lib/reports/statement-data";
 import type { IncomeStatementOptions } from "@/lib/reports/income-statement";
 import type { BalanceSheetOptions } from "@/lib/reports/balance-sheet";
 import type { Report } from "@/lib/reports/types";
@@ -60,7 +60,7 @@ function StatementShell({ title, period, branch, basis, controls, exports, data,
   title: string; period: string; branch?: string; basis?: string; controls: ReactNode; exports: ReactNode; data: ReportQuery<unknown>; display: ReportDisplayState; children: ReactNode;
 }) {
   const params = useSearchParams(), navigate = useReportNavigate();
-  const resetBasis = basis === "Original" && params?.get("basis") === "original";
+  const resetBasis = !!basis && !!params?.get("basis");
   function reset() {
     display.setQuery("");
     if (!branch && !resetBasis) return;
@@ -85,30 +85,33 @@ function StatementShell({ title, period, branch, basis, controls, exports, data,
   </article>;
 }
 
-export function IncomeStatementWorkspace({ data, options: initial }: { data: ReportQuery<IncomeStatementData>; options: IncomeStatementOptions }) {
+export function IncomeStatementWorkspace({ data, options: initial, canViewOriginal = false }: { canViewOriginal?: boolean; data: ReportQuery<IncomeStatementData>; options: IncomeStatementOptions }) {
   const { params, update } = useDrawerUrl();
   const available = supportsDelivered(initial);
-  const delivered = available && params.get("basis") !== "original";
+  const requested = params.get("basis");
+  const basis: IncomeBasis = canViewOriginal && (!available || requested === "original")
+    ? "Original" : requested === "converted" ? "Converted" : "Delivered";
+  const blocked = !available && !canViewOriginal;
   const view = useStatementView(initial.grain, initial.summary);
-  const basis = delivered ? "Delivered" : "Original";
   const display = useReportDisplay(view.summary, `${basis} · ${INCOME_GRAINS.find(item => item.value === view.grain)!.label}`);
   const options = { ...initial, grain: view.grain, summary: view.summary };
-  const build = useCallback((value: IncomeStatementData) => buildIncomeStatementView(value, view.grain, view.summary, delivered).report, [view.grain, view.summary, delivered]);
+  const build = useCallback((value: IncomeStatementData) => buildIncomeStatementView(value, view.grain, view.summary, basis).report, [view.grain, view.summary, basis]);
   return <StatementShell title="Income Statement" basis={basis} branch={initial.branch} period={`${formatDate(monthStart(initial.year, initial.from))} to ${formatDate(monthEnd(initial.toYear ?? initial.year, initial.to))}`} data={data} display={display}
-    controls={<ReportDisplayControls display={display}><ReportFilters options={options} original={params.get("basis") === "original"} />
+    controls={<ReportDisplayControls display={display}><ReportFilters options={options} basis={basis === "Delivered" ? undefined : basis.toLowerCase()} />
       <BranchFilter value={options.branch} />
-      <SegmentedControl label="Basis" value={delivered} disabled={!available}
-        options={[{ value: true, label: "Delivered" }, { value: false, label: "Original" }]}
-        onChange={value => update({ basis: value ? null : "original" }, true)} />
-      {!available && <small>Delivered is available for 2026 only.</small>}
+      <SegmentedControl<IncomeBasis> label="Basis" value={basis} disabled={!available}
+        options={[{ value: "Delivered", label: "Delivered" }, { value: "Converted", label: "Converted" },
+          ...(canViewOriginal ? [{ value: "Original" as const, label: "Original" }] : [])]}
+        onChange={value => update({ basis: value === "Delivered" ? null : value.toLowerCase() }, true)} />
+      {!available && <small>Delivered and Converted are available for 2026 only.</small>}
       <ReportViewControls grains={INCOME_GRAINS} {...view} /></ReportDisplayControls>}
-    exports={<ExportArea data={data} build={build} display={display} />}>
-    {data.data && <IncomeData delivered={delivered} data={data.data} grain={view.grain} summary={view.summary} display={display} />}
+    exports={blocked ? <ReportExportButtons /> : <ExportArea data={data} build={build} display={display} />}>
+    {blocked ? <p role="status">Select a period within 2026.</p> : data.data && <IncomeData basis={basis} data={data.data} grain={view.grain} summary={view.summary} display={display} />}
   </StatementShell>;
 }
 
-function IncomeData({ data, grain, summary, display, delivered }: { delivered: boolean; data: IncomeStatementData; grain: IncomeGrain; summary: boolean; display: ReportDisplayState }) {
-  const built = useMemo(() => buildIncomeStatementView(data, grain, summary, delivered), [data, grain, summary, delivered]);
+function IncomeData({ data, grain, summary, display, basis }: { basis: IncomeBasis; data: IncomeStatementData; grain: IncomeGrain; summary: boolean; display: ReportDisplayState }) {
+  const built = useMemo(() => buildIncomeStatementView(data, grain, summary, basis), [data, grain, summary, basis]);
   const drill = useMemo(() => ({ mode: "period" as const, from: monthStart(data.year, data.from), to: monthEnd(data.toYear ?? data.year, data.to), branch: data.branch }), [data.year, data.from, data.to, data.toYear, data.branch]);
   return <ReportView report={built.report} analytics={built.analytics} drill={drill} display={display} />;
 }

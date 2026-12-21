@@ -120,11 +120,10 @@ The production-only `ledger-mta-sales-sync` dispatcher starts an Airtable FIN MT
 11 PM Chicago hour and resumes unfinished scans every minute. Sync Ledger starts the same scan on
 demand. Each scan publishes the year's findings together after all Airtable pages are read.
 
-For ranges within 2026, the Income Statement defaults to Delivered. The Basis control
-switches the seven mapped account values, drawers, totals, analytics and exports together.
-Original uses posted amounts throughout. Other ranges and the prior-year comparison
-use Original. Both modes keep one row per account. Converted remains available in
-the source history but is hidden from the statement.
+For 2026, the Income Statement defaults to Delivered. Converted is available to all statement users.
+Only active users with can_view_original may select Original (posted amounts) or view other years.
+The selected basis also controls drilldowns, totals, analytics and exports. The prior-year comparison
+uses posted amounts. Both reporting views share Freight In, Discounts and Inventory Adjustments.
 
 Delivered 009.102 replaces posted activity only for 2026. The sales sync reads OPS PO lines.
 Dated Inventory Adjustment lines use Quantity times Original Cost (Main) on Inventory Adjusted.
@@ -133,16 +132,17 @@ Exclude both events for lines linked through Reference MTA for Returns or a dire
 and disposals use the storage branch except Milwaukee journal 39. Customer disposals
 remain in 004.012. This comparison does not post inventory or change opening balances.
 
-Product Revenue milestones 004.001C and 004.001D use
-the FIN MTA Extended Price and appear by conversion or delivery date. Standard, Replacement and Return
-transactions qualify. Returns use their signed Airtable Extended Price to reduce sales. Delivery also requires a conversion date and Order or Delivered status. Each milestone uses its own date for the reporting window. The
-Converted Sales rule treats Return Reason separately from Transaction Type and does not filter on it.
+Product Revenue (004.001) and COGS (004.010) use FIN MTA Extended Price and Extended Cost.
+Exclude Display. Include signed returns. Each view requires only its own calendar date, with no
+status, return reason or other date requirement. Converted uses Converted Date (Rollup).
+Delivered uses Delivered Date. For a full 2026 comparison each date runs from January 1 through
+December 31 inclusive. Scheduled scans run through the current Chicago date.
 
-Coordination Fees Charged (Delivered) sums FIN Transactions.Coordination by Completely Delivered Date.
-Freight Charged to Clients (Delivered) sums FIN MTAs.Freight per MTA by Delivered Date. Both exclude
-display and return transactions, preserve signed source adjustments, and have independent reporting
-IDs 004.002D and 004.003D. The worker stages the Transactions scan after the MTA scan, then publishes
-the complete set together.
+Coordination (004.002) uses FIN Transactions.Coordination once per transaction, by Clear to Purchase
+(Converted) or Completely Delivered Date. Client freight (004.003) uses FIN MTAs.Freight per MTA by
+the corresponding item date. For both fees, exclude Display and Return transactions. Converted
+uses positive fees only. Delivered keeps signed nonzero fees. Each basis has a separate source
+history and reversal state. The worker publishes items and transactions together.
 
 The MTA and Transaction rows link to their FIN records and reporting history. Finance and admin users
 can reverse an individual milestone. Sync preserves that exclusion until Allow resync makes it eligible

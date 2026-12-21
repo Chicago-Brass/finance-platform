@@ -82,7 +82,7 @@ Deno.serve(async request => {
           if (cursor && error.error?.type === "LIST_RECORDS_ITERATOR_NOT_AVAILABLE") {
             await tx`
               delete from ledger_private.mta_sales_scan_items where scan_id = ${scan.id}
-                and (milestone = 'delivered-coordination') = ${transactions}
+                and (milestone in ('delivered-coordination', 'converted-coordination')) = ${transactions}
             `;
             await tx`update ledger_private.mta_sales_scans set cursor = null, phase = ${phase} where id = ${scan.id}`;
             return { done: false, restarted: true };
