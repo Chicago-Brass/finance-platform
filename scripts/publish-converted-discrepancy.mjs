@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 
 const [directory, environment, report] = process.argv.slice(2);
-if (!directory || !["develop", "production"].includes(environment) || (report && report !== "ledger")) {
-  throw new Error("Usage: node scripts/publish-converted-discrepancy.mjs SNAPSHOT_DIRECTORY develop|production [ledger]");
+if (!directory || !["develop", "production"].includes(environment) || (report && report !== "ledger" && report !== "old-vercel")) {
+  throw new Error("Usage: node scripts/publish-converted-discrepancy.mjs SNAPSHOT_DIRECTORY develop|production [ledger|old-vercel]");
 }
 const develop = environment === "develop";
 const url = develop ? process.env.DEVELOP_SUPABASE_URL : process.env.SUPABASE_URL;
@@ -18,20 +18,24 @@ const bucket = "converted-discrepancy";
 const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 const safeSlug = /^[a-z0-9-]{1,64}$/;
 const airtableId = /^(?:rec|tbl)[A-Za-z0-9]{14}$/;
-const manifest = report === "ledger" ? "new-ledger-summary.json" : "summary.json";
+const audit = report === "old-vercel";
+const manifest = audit ? "old-vercel-summary.json" : report === "ledger" ? "new-ledger-summary.json" : "summary.json";
 const summary = JSON.parse(await readFile(join(directory, manifest), "utf8"));
 if (!safeSlug.test(summary.version)) throw new Error("Invalid snapshot version.");
 
 const files = [];
 const pageSize = report === "ledger" ? 250 : 50;
 let recordCount = 0;
-for (const period of report === "ledger" ? ["ytd"] : ["ytd", "all"]) {
+for (const period of report ? ["ytd"] : ["ytd", "all"]) {
   for (const section of summary.periods[period]) {
     if (!safeSlug.test(section.id)) throw new Error("Invalid section identifier.");
     const expectedAmount = section.differenceCents ?? section.newCents ?? section.oldCents;
     const roundingCents = section.roundingCents === undefined ? 0 : section.roundingCents;
     if (!Number.isSafeInteger(roundingCents)) throw new Error(`Invalid section rounding: ${section.id}`);
-    const explainedAmount = section.reasons.reduce((sum, reason) => reason.resolved ? sum : sum + reason.cents, roundingCents);
+    const excluded = audit ? section.excludedCents ?? 0 : 0;
+    if (audit && (!section.id.startsWith("old-") || !Number.isSafeInteger(excluded) || (excluded && !section.note)
+      || section.oldCents - section.newCents !== section.differenceCents)) throw new Error("Invalid workbook section.");
+    const explainedAmount = section.reasons.reduce((sum, reason) => reason.resolved ? sum : sum + reason.cents, roundingCents + excluded);
     if (expectedAmount !== null && explainedAmount !== expectedAmount) throw new Error(`Unbalanced section: ${section.id}`);
     for (const reason of section.reasons) {
       if (!safeSlug.test(reason.id)) throw new Error("Invalid reason identifier.");
@@ -42,6 +46,14 @@ for (const period of report === "ledger" ? ["ytd"] : ["ytd", "all"]) {
         if (records.length > pageSize) throw new Error(`Oversized audit page: ${path}`);
         for (const record of records) {
           const isAirtable = airtableId.test(record.id) && airtableId.test(record.table);
+          // Workbook references can show gross charges or candidate matches, not additive differences.
+          if (audit) {
+            if (!isAirtable || !record.id.startsWith("rec") || !record.table.startsWith("tbl")
+              || !Array.isArray(record.values) || record.values.length !== reason.columns.length
+              || !record.values.every(value => typeof value === "string")) throw new Error(`Invalid reference in ${path}`);
+            count++;
+            continue;
+          }
           const isJournal = report === "ledger" && record.side === "Ledger"
             && /^[a-z0-9-]+$/i.test(record.id) && Number.isSafeInteger(record.entry) && record.entry > 0;
           if ((!isAirtable && !isJournal) || !Number.isSafeInteger(record.cents)
@@ -53,7 +65,7 @@ for (const period of report === "ledger" ? ["ytd"] : ["ytd", "all"]) {
         }
         files.push(path);
       }
-      if (reason.count && (cents !== reason.cents || count !== reason.count)) throw new Error(`Unbalanced records: ${section.id}/${reason.id}`);
+      if (count !== reason.count || (!audit && reason.count && cents !== reason.cents)) throw new Error(`Unbalanced records: ${section.id}/${reason.id}`);
       recordCount += count;
     }
   }

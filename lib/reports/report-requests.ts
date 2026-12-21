@@ -17,7 +17,8 @@ export function reportRequests(path: string, maintenance: boolean): string[] {
   } else if (page.pathname === "/discrepancy-reports") {
     const airtable = "/api/maintenance/discrepancy";
     const ledger = airtable + "?report=ledger";
-    urls = params.get("tab") === "ledger" ? [ledger, airtable] : [airtable, ledger];
+    urls = params.get("tab") === "old-vercel" ? [airtable + "?report=old-vercel"]
+      : params.get("tab") === "ledger" ? [ledger, airtable] : [airtable, ledger];
   } else if (page.pathname === "/periods") {
     const { month, range } = initialPeriod(params, todayChicago());
     const tab = params.get("tab") === "amount-adjustments" ? "amount-adjustments" : params.has("review") ? "pending" : "posted";

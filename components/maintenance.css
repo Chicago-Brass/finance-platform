@@ -1,5 +1,5 @@
-.maintenance-tabs { display: flex; gap: 1.5rem; border-bottom: 1px solid var(--rule); flex: 0 0 auto; }
-.maintenance-tabs a { padding: .65rem .2rem; border-bottom: 3px solid transparent; color: var(--ink-2); font-weight: 650; text-decoration: none; }
+.maintenance-tabs { display: flex; overflow-x: auto; overscroll-behavior-x: contain; gap: 1.5rem; border-bottom: 1px solid var(--rule); flex: 0 0 auto; }
+.maintenance-tabs a { flex: none; white-space: nowrap; padding: .65rem .2rem; border-bottom: 3px solid transparent; color: var(--ink-2); font-weight: 650; text-decoration: none; }
 .maintenance-tabs a[aria-current="page"] { border-color: var(--steel); color: var(--navy); }
 .maintenance-tabs a[target="_blank"] { display: inline-flex; align-items: center; gap: .35em; }
 .maintenance-tabs .report-icon { width: 1em; height: 1em; }

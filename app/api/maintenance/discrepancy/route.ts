@@ -14,10 +14,10 @@ export async function GET(request: Request) {
   const reason = searchParams.get("reason") ?? "";
   const page = searchParams.get("page") ?? "1";
   const report = searchParams.get("report");
-  if (report && report !== "ledger") return NextResponse.json({ error: "Invalid audit report." }, { status: 400, headers });
+  if (report && report !== "ledger" && report !== "old-vercel") return NextResponse.json({ error: "Invalid audit report." }, { status: 400, headers });
   const isDetail = searchParams.size > (report ? 1 : 0);
-  if (report === "ledger" && period === "all") {
-    return NextResponse.json({ error: "The ledger comparison covers year to date." }, { status: 400, headers });
+  if (report && period === "all") {
+    return NextResponse.json({ error: "This comparison has a fixed period." }, { status: 400, headers });
   }
   if (isDetail && (
     (period !== "ytd" && period !== "all") || !slug.test(version) ||
@@ -29,7 +29,9 @@ export async function GET(request: Request) {
   const ledgerPagesPerObject = 5;
   const ledgerDetail = report === "ledger" && isDetail;
   const file = ledgerDetail ? Math.ceil(Number(page) / ledgerPagesPerObject) : page;
-  const path = isDetail ? `${version}/${period}/${section}/${reason}/${file}.json` : report === "ledger" ? "new-ledger-summary.json" : "summary.json";
+  const path = isDetail ? `${version}/${period}/${section}/${reason}/${file}.json`
+    : report === "old-vercel" ? "old-vercel-summary.json"
+    : report === "ledger" ? "new-ledger-summary.json" : "summary.json";
   try {
     const { data, error } = await ledgerRead(client => client.storage.from("converted-discrepancy").download(path));
     if (error || !data) {
@@ -37,6 +39,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: message }, { status: 503, headers });
     }
     const result = await new Response(data).json();
+    if (report === "old-vercel" && isDetail) {
+      return NextResponse.json({ references: result.records }, { headers });
+    }
     if (ledgerDetail) {
       const start = (Number(page) - 1) % ledgerPagesPerObject * DISCREPANCY_PAGE_SIZE;
       const { records } = result as DiscrepancyRecordPage;

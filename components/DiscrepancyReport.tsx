@@ -6,7 +6,7 @@ import { formatReportAmount } from "@/lib/format";
 import { formatDate } from "@/lib/reports/report-utils";
 import { createClient } from "@/lib/supabase/client";
 import { AIRTABLE_CONVERTED, DISCREPANCY_PAGE_SIZE } from "@/lib/maintenance/discrepancy";
-import type { DiscrepancyPeriod, DiscrepancyReason, DiscrepancyRecord, DiscrepancyRecordPage, DiscrepancySection, DiscrepancySnapshot } from "@/lib/maintenance/discrepancy";
+import type { DiscrepancyPeriod, DiscrepancyReason, DiscrepancyRecord, DiscrepancyRecordPage, DiscrepancySection, DiscrepancySnapshot, WorkbookReference } from "@/lib/maintenance/discrepancy";
 import { Button } from "./Button";
 import { DetailDrawer, DrawerHeader } from "./DetailDrawer";
 import { SegmentedControl } from "./FilterControls";
@@ -17,6 +17,7 @@ import { journalLedgerHref, safeAuditLink } from "./ledger-table-utils";
 import { useDrawerUrl } from "./useDrawerUrl";
 import "./discrepancy-report.css";
 
+type Report = "converted" | "ledger" | "old-vercel";
 const api = "/api/maintenance/discrepancy";
 const money = (cents: number | null) => formatReportAmount(cents === null ? null : cents / 100);
 const number = (count: number) => count.toLocaleString("en-US");
@@ -43,15 +44,18 @@ function reasonOrder(reason: DiscrepancyReason) {
 
 export function DiscrepancyReport() {
   const { params, update } = useDrawerUrl();
-  const ledger = params.get("tab") === "ledger";
+  const tab = params.get("tab");
+  const report: Report = tab === "old-vercel" || tab === "ledger" ? tab : "converted";
+  const audit = report === "old-vercel";
+  const ledger = report !== "converted";
   const overviewScroll = useRef<HTMLDivElement>(null);
   const read = useReportRead();
   const parents = useRef(new Map<string, string>());
   const period: DiscrepancyPeriod = !ledger && params.get("period") === "all" ? "all" : "ytd";
-  const title = ledger ? "Ledger Discrepancy Report" : "Airtable Discrepancy Report";
-  const leftLabel = ledger ? "Airtable NEW" : "Old";
-  const rightLabel = ledger ? "Ledger" : "New";
-  const snapshot = useReportQuery<DiscrepancySnapshot>(ledger ? `${api}?report=ledger` : api);
+  const title = audit ? "AT Old vs Vercel" : ledger ? "Ledger Discrepancy Report" : "Airtable Discrepancy Report";
+  const leftLabel = audit ? "AT Old" : ledger ? "Airtable NEW" : "Old";
+  const rightLabel = audit ? "Vercel Delivered" : ledger ? "Ledger" : "New";
+  const snapshot = useReportQuery<DiscrepancySnapshot>(ledger ? `${api}?report=${report}` : api);
   const sections = snapshot.data?.periods[period];
   const section = sections?.find(row => row.id === params.get("section"));
   const reasons = section ? (
@@ -78,7 +82,7 @@ export function DiscrepancyReport() {
 
   useLayoutEffect(() => {
     overviewScroll.current?.scrollTo(0, 0);
-  }, [ledger, period]);
+  }, [report, period]);
 
   function switchReport(event: MouseEvent<HTMLAnchorElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -89,7 +93,7 @@ export function DiscrepancyReport() {
 
   function warmReason(reason: DiscrepancyReason) {
     if (section && snapshot.data && reason.count) {
-      void read(recordRequest(ledger, period, snapshot.data.version, section.id, reason.id, 1)).catch(() => {});
+      void read(recordRequest(report, period, snapshot.data.version, section.id, reason.id, 1)).catch(() => {});
     }
   }
 
@@ -120,13 +124,14 @@ export function DiscrepancyReport() {
   return <section className="discrepancy-workspace">
     <nav className="discrepancy-tabs" aria-label="Discrepancy reports">
       <a href={`/discrepancy-reports${periodQuery}`} onClick={switchReport} aria-current={ledger ? undefined : "page"}>Airtable Discrepancy Report</a>
-      <a href="/discrepancy-reports?tab=ledger" onClick={switchReport} aria-current={ledger ? "page" : undefined}>Ledger Discrepancy Report</a>
+      <a href="/discrepancy-reports?tab=ledger" onClick={switchReport} aria-current={report === "ledger" ? "page" : undefined}>Ledger Discrepancy Report</a>
+      <a href="/discrepancy-reports?tab=old-vercel" onClick={switchReport} aria-current={audit ? "page" : undefined}>AT Old vs Vercel</a>
     </nav>
     <div className="discrepancy-scroll" ref={overviewScroll} data-report={ledger ? "ledger" : "airtable"}>
       <div className="discrepancy-intro">
         <div>
           <h1>{title}</h1>
-          <p>{ledger ? "Compare year-to-date amounts from the NEW Airtable Converted charts with the mapped Finance Income Statement accounts." : "Compare the OLD and NEW charts on Airtable’s Converted income statement."}</p>
+          <p>{audit ? "Reviewed workbook amounts. Difference = AT Old minus Vercel Delivered. Select an account, then an issue to review records and leave a comment." : ledger ? "Compare year-to-date amounts from the NEW Airtable Converted charts with the mapped Finance Income Statement accounts." : "Compare the OLD and NEW charts on Airtable’s Converted income statement."}</p>
         </div>
         <a href={ledger ? "/income-statement" : AIRTABLE_CONVERTED} target="_blank" rel="noreferrer">
           {ledger ? "Open Income Statement" : "Open Airtable report"} <ReportIcon name="externalLink" />
@@ -135,14 +140,14 @@ export function DiscrepancyReport() {
       <div className="discrepancy-controls">
         {!ledger && <SegmentedControl label="Comparison period" options={periods} value={period}
           onChange={value => update({ period: value === "all" ? "all" : null, section: null, reason: null, recordPage: null })} />}
-        {snapshot.data && ledger && <strong>Year to date</strong>}
+        {snapshot.data && ledger && <strong>{audit ? "Workbook review" : "Year to date"}</strong>}
         {snapshot.data && <span>{period === "ytd" ? `${snapshot.data.year} · ` : ""}Snapshot {formatDate(snapshot.data.asOf)}</span>}
       </div>
       {snapshot.pending && <p className="discrepancy-state" role="status">Loading comparison…</p>}
       {snapshot.error && <p className="discrepancy-state" role="alert">The comparison could not be loaded. <Button onClick={snapshot.retry}>Retry</Button></p>}
       {sections && <div className="discrepancy-overview">
         <table className="discrepancy-table">
-          <thead><tr><th scope="col">Section</th>{ledger && <th scope="col" className="discrepancy-ledger-account">Ledger account</th>}<th scope="col">{leftLabel}</th><th scope="col">{rightLabel}</th><th scope="col">Difference</th></tr></thead>
+          <thead><tr><th scope="col">Section</th>{ledger && <th scope="col" className="discrepancy-ledger-account">{audit ? "Period" : "Ledger account"}</th>}<th scope="col">{leftLabel}</th><th scope="col">{rightLabel}</th><th scope="col">Difference</th></tr></thead>
           <tbody>{sections.map(row => {
             const status = ledger ? sectionStatus(row) : undefined;
             return <tr key={row.id} className={status === "fully-resolved" ? "discrepancy-selectable discrepancy-row-resolved" : "discrepancy-selectable"}
@@ -161,7 +166,7 @@ export function DiscrepancyReport() {
     </div>
     {section && (reason && snapshot.data
       ? <RecordDrawer key={`${period}/${section.id}/${reason.id}`} section={section} reason={reason}
-          period={period} version={snapshot.data.version} ledger={ledger} page={page} onPage={changePage} onClose={() => close(false)} />
+          period={period} version={snapshot.data.version} report={report} page={page} onPage={changePage} onClose={() => close(false)} />
       : <SectionDrawer key={section.id} section={section} reasons={reasons} ledger={ledger} leftLabel={leftLabel} rightLabel={rightLabel}
           onSelect={row => { warmReason(row); open(section.id, row.id); }} onIntent={warmReason} onClose={() => close(true)} />)}
   </section>;
@@ -271,13 +276,15 @@ function AuditLinks({ record, ledger }: { record: DiscrepancyRecord; ledger: boo
   </span>;
 }
 
-function recordRequest(ledger: boolean, period: DiscrepancyPeriod, version: string, section: string, reason: string, page: number) {
+function recordRequest(report: Report, period: DiscrepancyPeriod, version: string, section: string, reason: string, page: number) {
   return `${api}?${new URLSearchParams({
-    ...(ledger ? { report: "ledger" } : {}), period, version, section, reason, page: String(page),
+    ...(report !== "converted" ? { report } : {}), period, version, section, reason, page: String(page),
   })}`;
 }
 
-function IssueNote({ report, section, reason }: { report: "ledger" | "converted"; section: string; reason: string }) {
+function IssueNote({ report: selected, section, reason }: { report: Report; section: string; reason: string }) {
+  // Workbook sections use dedicated old-<account> keys within the ledger note namespace.
+  const report = selected === "old-vercel" ? "ledger" : selected;
   const [note, setNote] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState("");
@@ -325,18 +332,19 @@ function IssueNote({ report, section, reason }: { report: "ledger" | "converted"
   }
 
   return <div className="discrepancy-issue-note">
-    <label>Note<textarea rows={3} maxLength={4000} value={note} disabled={!loaded} placeholder={loaded ? "Add a note…" : "Loading note…"}
+    <label>{selected === "old-vercel" ? "Comment" : "Note"}<textarea rows={3} maxLength={4000} value={note} disabled={!loaded} placeholder={loaded ? selected === "old-vercel" ? "Add a comment…" : "Add a note…" : "Loading note…"}
       onChange={event => { revision.current++; setNote(event.target.value); setStatus(""); }}
       onBlur={event => save(event.currentTarget.value)} /></label>
     {status && <small role="status">{status}</small>}
   </div>;
 }
 
-function RecordDrawer({ section, reason, period, version, ledger, page, onPage, onClose }: {
+function RecordDrawer({ section, reason, period, version, report, page, onPage, onClose }: {
   section: DiscrepancySection; reason: DiscrepancyReason; period: DiscrepancyPeriod; version: string;
-  ledger: boolean; page: number; onPage: (page: number) => void; onClose: () => void;
+  report: Report; page: number; onPage: (page: number) => void; onClose: () => void;
 }) {
-  const query = useReportQuery<DiscrepancyRecordPage>(recordRequest(ledger, period, version, section.id, reason.id, page));
+  const ledger = report !== "converted";
+  const query = useReportQuery<DiscrepancyRecordPage | { references: WorkbookReference[] }>(recordRequest(report, period, version, section.id, reason.id, page));
   const table = useRef<HTMLDivElement>(null);
   const read = useReportRead();
   const pages = Math.ceil(reason.count / DISCREPANCY_PAGE_SIZE);
@@ -347,7 +355,7 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
 
   function warmPage(target: number) {
     if (target < 1 || target > pages) return;
-    void read(recordRequest(ledger, period, version, section.id, reason.id, target)).catch(() => {});
+    void read(recordRequest(report, period, version, section.id, reason.id, target)).catch(() => {});
   }
 
   return <DetailDrawer className="discrepancy-drawer discrepancy-record-drawer" titleId="discrepancy-records" descriptionId="discrepancy-records-description" onClose={onClose}>
@@ -358,14 +366,26 @@ function RecordDrawer({ section, reason, period, version, ledger, page, onPage, 
       <div className="discrepancy-drawer-summary">
         {ledger && <ReasonStatusPill status={reason.pending ?? (reason.resolved ? "resolved" : undefined)} />}
         <p id="discrepancy-records-description">{reason.description}</p>
-        <IssueNote key={`${ledger}/${section.id}/${reason.id}`} report={ledger ? "ledger" : "converted"} section={section.id} reason={reason.id} />
+        {reason.action && <p className="discrepancy-action" data-state={reason.action.split(" ")[0]}>{reason.action}</p>}
+        <IssueNote key={`${ledger}/${section.id}/${reason.id}`} report={report} section={section.id} reason={reason.id} />
+        {reason.referenceNote && <p>{reason.referenceNote}</p>}
         <strong>{ledger && reason.resolved && "Original difference "}{money(reason.cents)} · {number(reason.count)} {reason.count === 1 ? "record" : "records"}</strong>
       </div>
       {query.pending && <p className="discrepancy-state" role="status">Loading records…</p>}
       {query.error && <p className="discrepancy-state" role="alert">These records could not be loaded. <Button onClick={query.retry}>Retry</Button></p>}
-      {query.data && ledger && section.id === "freight-in" && reason.id === "airtable-freight-omitted" &&
+      {query.data && "records" in query.data && ledger && section.id === "freight-in" && reason.id === "airtable-freight-omitted" &&
         <OmittedFreightChart records={query.data.records} reason={reason} />}
-      {query.data && <div className="discrepancy-drawer-table" ref={table}>
+      {query.data && "references" in query.data && <div className="discrepancy-drawer-table" ref={table}>
+        <SidebarTable className="discrepancy-reference-table">
+          <thead><tr>{reason.columns?.map(label => <th scope="col" key={label}>{label}</th>)}<th scope="col">Audit</th></tr></thead>
+          <tbody>{query.data.references.map(({ id, table, values }, index) => <tr key={`${id}-${index}`}>
+            {values.map((value, column) => <td key={column} title={value}>{value || "-"}</td>)}
+            <td><a href={airtableRecord(table, id)} target="_blank" rel="noopener noreferrer"
+              aria-label={`Open Airtable record for ${values[0]}`}>Open <ReportIcon name="externalLink" /></a></td>
+          </tr>)}</tbody>
+        </SidebarTable>
+      </div>}
+      {query.data && "records" in query.data && <div className="discrepancy-drawer-table" ref={table}>
         <SidebarTable className="discrepancy-record-table"><thead><tr>
           <th scope="col">Record</th><th scope="col">Transaction #</th><th scope="col">Invoice #</th><th scope="col">Date</th>
           <th scope="col" className="num">{ledger && reason.resolved ? "Original difference" : "Difference"}</th><th scope="col">Audit</th>

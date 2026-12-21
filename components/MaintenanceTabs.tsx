@@ -38,5 +38,8 @@ export function MaintenanceTabs({ active }: { active: "progress" | "issues" }) {
     <a href="/discrepancy-reports?tab=ledger" target="_blank" rel="noopener noreferrer">
       Ledger Discrepancy Report <ReportIcon name="externalLink" />
     </a>
+    <a href="/discrepancy-reports?tab=old-vercel" target="_blank" rel="noopener noreferrer">
+      AT Old vs Vercel <ReportIcon name="externalLink" />
+    </a>
   </nav>;
 }

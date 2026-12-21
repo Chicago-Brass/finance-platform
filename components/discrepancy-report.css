@@ -238,3 +238,11 @@
   background: white;
 }
 .discrepancy-issue-note textarea:focus { outline: 1px solid #326385; outline-offset: -1px; border-color: #326385; }
+
+.discrepancy-action { font-weight: 600; }
+.discrepancy-action[data-state="Open"] { color: #ac2828; }
+.discrepancy-action[data-state="Sheet"] { color: #994800; }
+.sidebar-table.discrepancy-reference-table { table-layout: auto; min-width: 100%; }
+.discrepancy-reference-table th { position: sticky; top: 0; z-index: 1; }
+.discrepancy-reference-table :is(th, td) { white-space: nowrap; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; }
+.discrepancy-reference-table a { display: inline-flex; align-items: center; gap: .3rem; }

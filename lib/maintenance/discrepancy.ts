@@ -4,6 +4,9 @@ export type DiscrepancyReason = {
   id: string;
   label: string;
   description: string;
+  action?: string;
+  referenceNote?: string;
+  columns?: string[];
   count: number;
   cents: number;
   resolved?: boolean;
@@ -46,6 +49,7 @@ export type DiscrepancyRecord = {
   counterpart?: { id: string; table: string };
 };
 
+export type WorkbookReference = { id: string; table: string; values: string[] };
 export type DiscrepancyRecordPage = { records: DiscrepancyRecord[] };
 
 export const AIRTABLE_CONVERTED = "https://airtable.com/app0Q1UMEdUeWl538/pagGuHQC3VQ1EgZmX/edit";
