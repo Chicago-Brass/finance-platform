@@ -1,3 +1,4 @@
+import { returnTransactionIds, TRANSACTION_LINK } from "./return-transactions.ts";
 import type { LedgerPaymentEvent } from "../ledger-payment/ledger.ts";
 import type { AirtableClient } from "../ledger-daily/airtable.ts";
 import { OPS_BASE, OPS_LINE, OPS_LINE_LEDGER } from "../_shared/ops-po-line.ts";
@@ -13,7 +14,7 @@ const LINE = {
   name: "fldpESgdr8JuTzKPH", context: "fldayJNnIJ5RD6txl", date: "fldny3SKxnByse1Gr", origin: "fldgZAYnEEhJzv43v",
   quantity: "fldMSFjEYFAPyvdFm", cost: "fldEMUpFMD4XupgTv", item: "fldO4j2lDldc7G7GJ",
   po: "fld7nm9bfocUuT8td", returned: "fldLSM3z1FZcz2XJs", disposed: "fldPabsQCU720JJA8",
-  assignments: "fldvzstom7nrfI7F7", returnMta: "fldFqpyWo0yFpaaLV", reverse: OPS_LINE_LEDGER.reverse,
+  transactions: TRANSACTION_LINK, assignments: "fldvzstom7nrfI7F7", returnMta: "fldFqpyWo0yFpaaLV", reverse: OPS_LINE_LEDGER.reverse,
 };
 const ORDER = {
   adjustment: "fldyZuyA1aVuppuhW", type: "fldHPzffArRiUOPQq", status: "fld2Hl3xfBE8uEvgj",
@@ -43,7 +44,7 @@ export function planStockCount(input: StockCountAdjustment) {
   const dedicated = order ? IDs.test(order.id) && order.linksBack && order.type === "Standard PO" &&
     order.inventoryAdjustment === true && order.status === "Inventory Adjustment" && !order.returnOrder :
     input.lineSource === "Inventory Adjustment";
-  if (!dedicated || input.returned || input.disposed || input.assigned)
+  if (!dedicated || (input.lineSource && input.lineSource !== "Inventory Adjustment") || input.returned || input.disposed || input.assigned)
     throw new Error("Record the count difference on a dedicated unassigned inventory adjustment line.");
   const signedQuantity = units(input.quantity, 1);
   const unitCostCents = units(input.unitCost, 2);
@@ -96,6 +97,8 @@ export async function loadCountAdjustments(client: AirtableClient, from: string,
     rows.push(...page.records);
     offset = page.offset;
   } while (offset);
+  const transactionIds = rows.flatMap(row => row.fields[LINE.transactions] ?? []);
+  const returns = await returnTransactionIds(client, transactionIds);
   const orderIds = rows.flatMap(row => Array.isArray(row.fields[LINE.po]) ? row.fields[LINE.po] : []);
   const orders = new Map((await client.readSourceRecords(OPS_BASE, PO, orderIds, Object.values(ORDER), false)).map(row => [row.id, row.fields]));
   const vendorIds = [...orders.values()].flatMap(fields => fields[ORDER.vendors] ?? []);
@@ -105,6 +108,8 @@ export async function loadCountAdjustments(client: AirtableClient, from: string,
   for (const row of rows) {
     const f = row.fields;
     try {
+      if (f[LINE.transactions]?.some((id: string) => returns.has(id)))
+        throw new Error("A return transaction belongs in the customer return workflow.");
       if (f[LINE.reverse] === true) throw new Error("Reverse Ledger is checked. Do not post this count adjustment.");
       const poId = idFor(f[LINE.po]), order = poId ? orders.get(poId) : undefined;
       if (f[LINE.po]?.length && (!poId || !order)) throw new Error("The original adjustment PO link is unresolved.");

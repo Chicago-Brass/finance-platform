@@ -5,3 +5,8 @@ export const OPS_LINE_LEDGER = {
   reverse: "fldXO0mOsft92BcAA",
   reverseDate: "fldYiduwip2i6setZ",
 } as const;
+
+export const OPS_TRANSACTION = "tblRSC6kMedF14TWn";
+export function isReturnTransaction(type: unknown, returnFlag: unknown) {
+  return type === "Return Transaction" || returnFlag === "Return Transaction";
+}

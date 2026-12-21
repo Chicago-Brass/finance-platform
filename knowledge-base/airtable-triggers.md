@@ -229,3 +229,28 @@ per parent with all its Journal Lines. [Manual Journal | Cancel Entry](https://a
 is the parent-owned reversal automation, using Cancel Entry and the existing production endpoint.
 Ordinary T-Charts exclude manual-linked invoices and their whole payments.
 See [the manual journal contract](../docs/manual-journals.md).
+
+## Inventory and expense reconciliation rules
+
+| Activity | Source and date | Treatment |
+| --- | --- | --- |
+| Customer return | Resolved Schedule Return Item linked to a Return Transaction | STK-08 restocks inventory. STK-09 handles vendor returns. STK-10 moves physical cost from 004.010 to 004.012 for For Disposal on Received Back Last Modified Date. |
+| Manual count | OPS PO line, Inventory Adjusted | STK-12A shortage increases 009.102 and reduces 131.300. STK-12B overage does the opposite. Require approval even in open periods. |
+| Delivered 2026 count | OPS line source Inventory Adjustment, Inventory Adjusted | Quantity times Original Cost (Main). Overage reduces expense. Shortage increases expense. Use quantity direction only when context is blank. |
+| Warehouse disposal | Dispose Stock and Stock Disposed Date | Delivered increases 009.102 once at the storage branch. A matching shortage is the same removal. A prior overage remains a separate addition. |
+| Supplier expense and payment | FIN AP invoice with expense lines, then outgoing payment | EXP-01 uses the expense account and 211.100. EXP-14 clears 211.100 against the payment account. Correct inverted source data without vendor-specific posting logic. |
+| Freight and discounts | Delivered uses invoice dates | Keep freight charged, inbound freight and outbound freight separate. Combining costs is a workbook choice. Include non-expired discount lines in Delivered without changing AP settlement. |
+| Salary and allowances | Verified invoice line account and applicable date | Repair missing dates or stale classifications at source. Keep separate paid invoices distinct. Historical comparison cells do not trigger journal changes. |
+
+The [count sender](../airtable/inventory-count-adjustment.js) forwards an ID. The
+[worker](../supabase/functions/ledger-inventory/count-adjustments.ts) checks the source again.
+An explicitly Purchasing line cannot qualify through its parent PO. A dedicated adjustment PO
+can still establish eligibility for a legacy blank source. Assigned or disposed lines cannot
+generate new count journals. Check both direct transaction type fields and the return MTA link
+before accepting a count. Missing linked transactions stop processing.
+
+[Delivered inventory](../supabase/functions/ledger-mta-sales/inventory.mjs) reads each PO line
+independently of journal approval. Both paths exclude linked customer returns. Original uses
+posted entries at verified posting cost. Reconcile by source ID and movement before comparing
+totals. Never backfill the difference automatically. See the
+[inventory worker](../supabase/functions/ledger-inventory/README.md) for reversal and writeback rules.

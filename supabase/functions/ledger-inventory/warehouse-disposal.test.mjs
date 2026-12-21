@@ -42,3 +42,12 @@ test("wait for a unique FIN counterpart and a usable extended cost", async () =>
   await assert.rejects(loadWarehouseDisposal(client({ count: 2 }), id), /unique/);
   await assert.rejects(loadWarehouseDisposal(client({ amount: null }), id), /Original Cost Extended/);
 });
+
+test("direct return transactions cannot become warehouse disposals", async () => {
+  const api = client();
+  const [row] = await api.readSourceRecords();
+  row.fields.fldxdgdkCBXCrOJOk = [mirrorId];
+  api.readSourceRecords = async (_base, table) => table === "tblRSC6kMedF14TWn"
+    ? [{ id: mirrorId, fields: { fld4DsMNGzBHBkgy2: "Return Transaction" } }] : [row];
+  assert.equal(await loadWarehouseDisposal(api, id), undefined);
+});

@@ -127,9 +127,9 @@ use Original. Both modes keep one row per account. Converted remains available i
 the source history but is hidden from the statement.
 
 Delivered 009.102 replaces posted activity only for 2026. The sales sync reads OPS PO lines.
-Dated Inventory Adjustment lines reduce expense by Quantity times Original Cost (Main)
-on Inventory Adjusted, including dedicated restocks. Warehouse disposals increase expense
-on Stock Disposed Date, excluding Reference MTA for Returns. Additions use Overhead
+Dated Inventory Adjustment lines use Quantity times Original Cost (Main) on Inventory Adjusted.
+Overage reduces expense and Shortage increases it. A shortage on the same disposed line counts once on Stock Disposed Date. Unclassified counts retain the quantity sign convention. Warehouse disposals increase expense on Stock Disposed Date.
+Exclude both events for lines linked through Reference MTA for Returns or a direct Return Transaction. Additions use Overhead
 and disposals use the storage branch except Milwaukee journal 39. Customer disposals
 remain in 004.012. This comparison does not post inventory or change opening balances.
 

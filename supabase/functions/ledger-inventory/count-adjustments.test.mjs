@@ -84,3 +84,27 @@ test("placeholder items cannot acquire stock value from a catalog price", () => 
     assert.throws(() => planStockCount({ ...line, name: " all.strike.plate ", context }), /Placeholder/);
   }
 });
+
+test("an adjustment PO cannot promote an explicitly Purchasing line", () => {
+  assert.throws(() => planStockCount({ ...line, context: "Overage", lineSource: "Purchasing",
+    purchaseOrder: { id: id(3), type: "Standard PO", status: "Inventory Adjustment", inventoryAdjustment: true, linksBack: true } }),
+    /dedicated unassigned/);
+});
+
+test("a direct return link blocks count intake even without a return MTA", async () => {
+  for (const field of ["fldPJMLjqkSmGcg87", "fld4DsMNGzBHBkgy2"]) {
+    const fake = {
+      async sourceField() { return "{field}"; },
+      async querySourceRecords() { return { records: [{ id: id(1), fields: { fldxdgdkCBXCrOJOk: [id(2)] } }] }; },
+      async readSourceRecords(_base, table, ids, fields) {
+        if (!ids.length) return [];
+        assert.equal(table, "tblRSC6kMedF14TWn");
+        assert.ok(fields.includes(field));
+        return [{ id: id(2), fields: { [field]: "Return Transaction" } }];
+      },
+    };
+    const result = await loadCountAdjustments(fake, "2026-01-01", "2026-12-31");
+    assert.equal(result.ready.length, 0);
+    assert.match(result.held[0].reason, /return transaction/);
+  }
+});

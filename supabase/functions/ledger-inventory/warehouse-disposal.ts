@@ -1,3 +1,4 @@
+import { returnTransactionIds, TRANSACTION_LINK } from "./return-transactions.ts";
 import type { AirtableClient } from "../ledger-daily/airtable.ts";
 import type { LedgerPaymentEvent } from "../ledger-payment/ledger.ts";
 import { OPS_BASE, OPS_LINE, OPS_LINE_LEDGER } from "../_shared/ops-po-line.ts";
@@ -9,7 +10,7 @@ const OPS_FIELDS = {
   item: "fldpESgdr8JuTzKPH", quantity: "fldMSFjEYFAPyvdFm", disposed: "fldPabsQCU720JJA8",
   date: "fldpPlEQAO5pAQ2xY", parent: "fldyYtqfYSWG3k7Wn", po: "fld7nm9bfocUuT8td",
   returned: "fldSvEPicygzboQKb", returnMta: "fldFqpyWo0yFpaaLV", assigned: "fldvzstom7nrfI7F7",
-  reverse: OPS_LINE_LEDGER.reverse,
+  transactions: TRANSACTION_LINK, reverse: OPS_LINE_LEDGER.reverse,
 };
 const FIN_FIELDS = {
   item: "fld0gkcKgroc1Xfg0", quantity: "fldMDeTzAvhUyvw4u", date: "fldcEmKOVopXllgfx",
@@ -39,6 +40,7 @@ export async function loadWarehouseDisposal(client: AirtableClient, id: string):
   const f = row.fields;
   if (f[OPS_FIELDS.disposed] !== true || f[OPS_FIELDS.reverse] || f[OPS_FIELDS.returned] !== "No" ||
       f[OPS_FIELDS.returnMta]?.length || f[OPS_FIELDS.assigned]?.length) return;
+  if ((await returnTransactionIds(client, f[OPS_FIELDS.transactions] ?? [])).size) return;
   const item = f[OPS_FIELDS.item], quantity = f[OPS_FIELDS.quantity], date = f[OPS_FIELDS.date];
   if (typeof item !== "string" || !item.trim() || item.trim().toUpperCase() === "ALL.STRIKE.PLATE") return;
   if (!validDate(date) || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0)
