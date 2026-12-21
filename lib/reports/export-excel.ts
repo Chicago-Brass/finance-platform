@@ -2,6 +2,7 @@
  * Excel export as a native .xlsx, built in the browser with no extra packages:
  * a small ZIP writer plus the Office Open XML parts, including the Chicago Brass logo.
  */
+import { exportTitle } from "./export-title";
 import type { Report, ReportLine } from "./types";
 import { LOGO_HEIGHT, LOGO_PNG_BASE64, LOGO_WIDTH } from "./logo";
 
@@ -400,7 +401,7 @@ function workbook(title: string, sheet: string, headRow: number, st: Styles, lin
 }
 
 export function downloadExcel(report: Report, lines?: ReportLine[], context?: string) {
-  downloadWorkbook(reportToXlsx(report, lines, context), `${report.title} ${report.entity.replace("Chicago Brass Inc.", "")} ${report.periodLabel}`);
+  downloadWorkbook(reportToXlsx(report, lines, context), `${exportTitle(report)} ${report.entity.replace("Chicago Brass Inc.", "")} ${report.periodLabel}`);
 }
 
 export function downloadTableExcel(...args: Parameters<typeof tableToXlsx>) {

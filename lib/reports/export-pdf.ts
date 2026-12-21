@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
 import { formatPercent, formatReportAmount } from "../format";
+import { exportTitle } from "./export-title";
 import type { Report, ReportLine } from "./types";
 
 const navy = "#183f60";
@@ -85,6 +86,6 @@ export function reportPdf(report: Report, rows: ReportLine[], context: string) {
 }
 
 export function downloadPdf(report: Report, rows: ReportLine[], context: string) {
-  const name = [report.entity, report.title, report.periodLabel].join(" ").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const name = [report.entity, exportTitle(report), report.periodLabel].join(" ").toLowerCase().replace(/[^a-z0-9]+/g, "-");
   reportPdf(report, rows, context).save(name + ".pdf");
 }
