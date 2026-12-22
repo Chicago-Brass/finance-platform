@@ -436,3 +436,20 @@ for(const[code,type,vendor,account,bank,negate]of [
  const packet=await f.evaluate(code),p=packet.categories[0].postings[0];assert.equal(p.amount,negate?'-40.00':'40.00');assert.deepEqual(p.invoiceRecordIds,['invoice']);
  f.payment.fields[P.amount]=-100;assert.equal((await f.evaluate(code)).categories[0].postings[0].amount,negate?'40.00':'-40.00');
 });
+
+test('cash settles only the remaining vendor credit, without another recovery',async()=>{
+ const f=fixture(),rule=PAYMENT_CATEGORIES.find(c=>c.code==='PAY-13');
+ f.invoice.fields[I.vendorTypeAP]={name:'AP - Credit'};
+ f.invoice.fields[I.application]={name:'Cash Refund'};
+ const history=async()=>[{account:'211.100',rule:'INV-08',cents:2000},{account:'211.100',rule:'PAY-11',cents:-770}];
+ const evaluate=()=>createCategoryEvaluator(f.client,null,null,history)(rule,f.payment);
+ const p=pair(await evaluate(),'0747','211.100','12.30');
+ assert.deepEqual(p.invoiceRecordIds,['invoice']);
+ f.payment.fields[P.amount]=-12.31;
+ await assert.rejects(evaluate,/remaining posted vendor credit/);
+ f.payment.fields[P.amount]=-12.3;
+ f.invoice.fields[I.vendorTypeAP]={name:'AP - Refund'};
+ f.invoice.fields[I.sourceCredits]=links('source');
+ f.put(T.invoices,'source',{[I.type]:{name:'AP'},[I.vendorTypeAP]:{name:'AP - Credit'}});
+ assert.deepEqual(pair(await evaluate(),'0747','211.100','12.30').invoiceRecordIds,['source']);
+});

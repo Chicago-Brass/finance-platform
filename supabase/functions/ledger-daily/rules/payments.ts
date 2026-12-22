@@ -41,7 +41,7 @@ export const PAYMENT_CATEGORIES: CategoryDefinition[] = [
   payment("PAY-11","Vendor credits applied",q=>and(invoiceType(q,"AP"),q.eq(T.invoices,I.status,"Fully Paid"),creditApplied(q))),
   {...payment("PAY-12","Vendor payment returned"),filter:(q:FormulaBuilder)=>and(q.eq(T.payments,P.sent,1),q.eq(T.payments,P.type,"AP"),q.eq(T.payments,P.recordType,"Return Payment"))},
   {...payment("PAY-30","Vendor return payment repaid"),filter:(q:FormulaBuilder)=>and(q.eq(T.payments,P.sent,1),q.eq(T.payments,P.type,"AP"),q.eq(T.payments,P.recordType,"Repayment"))},
-  payment("PAY-13","Vendor refund received",q=>invoiceType(q,"AP","AP - Refund")),
+  payment("PAY-13","Vendor refund received",q=>or(invoiceType(q,"AP","AP - Refund"),and(invoiceType(q,"AP","AP - Credit"),q.eq(T.invoices,I.application,"Cash Refund")))),
   loanFunding("PAY-31","Loan Funding Recorded",LOAN_RECORDS.cashSetup),
   loanFunding("PAY-33","Financed Purchase Recorded",LOAN_RECORDS.purchaseSetup),
   {...line("PAY-16","Monthly Loan Repayment (Principal and Interest)",q=>`${q.field(T.lines,L.accounts)}!=BLANK()`,"implemented"),

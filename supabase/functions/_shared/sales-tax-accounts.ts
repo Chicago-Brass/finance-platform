@@ -11,3 +11,7 @@ export function salesTaxState(account?: string | null) {
 export function salesTaxPayable(code: string) {
   return SALES_TAX_STATES.find(state => state.code === code.trim().toUpperCase())?.payableAccount;
 }
+
+export function isSalesTaxPayable(code?: string | null) {
+  return SALES_TAX_STATES.some(state => state.payableAccount === code);
+}

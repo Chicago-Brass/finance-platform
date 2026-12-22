@@ -1,5 +1,7 @@
 # Inventory posting
 
+[Inventory and vendor credit T-chart](../../../knowledge-base/inventory-t-chart.md) - Current Return PO lifecycle, COGS, AP credits and release checks.
+
 The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Intranet/_layouts/15/doc2.aspx?sourcedoc=%7BF609079B-B392-421C-A170-878D5E60CD60%7D) defines the inventory rules. Hosted develop can post and replay with its service key. Production uses the ledger webhook secret for the confirmed-PO dispatcher, customer return and stock count intake, and verified bill reference refresh. The rule catalog controls which routes can post.
 
 - STK-01 tracks all costed merchandise on confirmed standard POs, including unallocated stock.
@@ -27,7 +29,7 @@ The [Category - Inventory T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Int
   Stock changes for a reciprocally linked approved cancellation and a unique posted customer bill
   cost. A direct cancellation updates available quantity in the same transaction as its journal.
   The production cron invokes `ledger_private.dispatch_inventory_stock_changes()`.
-- STK-07 records a whole bank or card payment against posted inventory bills using the existing product payment allocator. Bank and card payments for inventory use STK-07, including payments covering both inventory and displays. Pure display bills and payments keep EXP-15 and EXP-16 or PAY-08. Product intake checks raw Schedule quantities even when a standard PO line has an item type formula error. Signed product credits and customer bills without a standard PO use the verified FIN amounts under STK-04A. PAY-10 still records discounts. The writer prevents duplicate inventory and legacy bills or payments.
+- STK-07 records a whole bank or card payment against posted inventory bills using the existing product payment allocator. Bank and card payments for inventory use STK-07, including payments covering both inventory and displays. Pure display bills and payments keep EXP-15 and EXP-16 or PAY-08. Product intake checks raw Schedule quantities even when a standard PO line has an item type formula error. Only ordinary signed product corrections and customer bills without a standard PO use STK-04A. Verified vendor returns use INV-08. PAY-10 still records discounts. The writer prevents duplicate inventory and legacy bills or payments.
 
 Receipt journals use the vendor name from the owning OPS PO. Bill journals use their linked FIN vendor names. Bank/card and discount replays resolve display names with the same helper as the daily worker. A resumed replay uses booked deductions once per source.
 
@@ -50,7 +52,7 @@ prove a historical bill's original assignment.
 
 Send the full linked PO history in one group so partial bills and receipts use the same chronology. Already posted receipts and releases keep their recorded amounts. A later bill can refine the merchandise split of an earlier bill with the same booked date and account totals. The existing journal retains its identity and a change to its date, amount or accounts goes to review.
 
-The inventory writer accepts the legacy EXP-15 event when the date, payable and total ordinary product cost agree. The legacy journal remains the source for billed freight and branch allocation on settlement. A changed accounting date remains a review item.
+Only display bills post to EXP-04 (internal EXP-15) today. To prevent reposting historical bills, the inventory writer accepts an existing legacy EXP-15 event when the date, payable and total ordinary product cost agree. The legacy journal remains the source for billed freight and branch allocation on settlement. A changed accounting date remains a review item.
 
 The daily invoice worker recognizes existing STK-04A/B journals under the same source when
 processing an EXP-15 candidate. The production `sync-bill-links` and `sync-receipt-links`
@@ -73,19 +75,15 @@ The source loader uses read-only Airtable calls. Test journals stay in develop. 
 
 ## Customer-return disposition
 
-The Schedule MTA is the source for STK-08 through STK-10. Require a linked Return Transaction,
-a physical return receipt, Return Fully Resolved and the selected When Received Back outcome.
-When Received Back determines the outcome. Only the vendor-return rule checks the parent PO type.
-Vendor returns use the original MTA for cost. Disposal verifies the original item and shipment for quantity and branch, then uses the disposed FIN PO lines' Original Cost Extended.
-Vendor returns use the current return MTA item and the matching quantity on the linked OPS Return PO lines.
-Live intake holds a new return for review when a single original has both a different item and a different positive unit cost. Verify component pricing against the Return PO and credit. A matching posted disposition still deduplicates before this check.
-Multiple original costs require a complete quantity allocation. Retries preserve the recorded disposition and quantity.
+The Schedule MTA drives STK-08 and STK-10. Vendor returns use the OPS Return PO.
+The hourly return-po-sync scan reads the PO status and uses saved costs for existing openings.
+New openings need verifiable original shipment quantities and costs. Review missing evidence.
 
 - STK-08 restores cost from COGS to On-Hand Stock after the linked OPS line confirms Add To Stock.
   Use the item, returned quantity and unit cost on the return MTA. An original MTA link is optional.
-- STK-09 restores cost from COGS to Pending Return Processing after the linked Return PO reaches
-  Fully Received. Ignore an unreceived placeholder without a PO if the fully received Return PO lines
-  cover the return MTA quantity. The vendor credit is a later AP event.
+- STK-09A opens 131.400 at creation and credits COGS. STK-09B clears it into 004.014
+  when fully received. STK-09C reverses an open return on dated cancellation.
+  Vendor credits affect AP and recovery separately. STK-09 is retired.
 - STK-10 uses the resolved Schedule Return Item and For Disposal outcome. The OPS Return Item Handling value is ignored for disposals. Received Back Last Modified Date on the MTA sets the posting date. Stock Disposed Date still identifies the physical PO line for cost matching. It debits 004.012 Returns Disposed Of and credits 004.010 COGS using Original Cost Extended from the
   matching FIN PO lines. The linked OPS line must show Dispose Stock and an actual Stock Disposed Date.
 
@@ -115,9 +113,13 @@ and `customer-return-reverse` without writing to Airtable.
 
 ## Physical inventory counts
 
-Set the OPS PO line's Adjustment Context to Shortage or Overage and enter its Inventory Adjusted date. Use a dedicated inventory adjustment line with the count difference in Quantity and the verified unit cost in PO Line Cost. STK-12A debits Inventory Adjustments and credits On-Hand Stock. STK-12B posts the opposite entry. Missing data and ordinary purchasing lines go to review. The date comes from Inventory Adjusted and repeating a completed adjustment returns its original journal. Use a new line for a new count.
+Set the OPS PO line's Adjustment Context to Shortage or Overage and enter its Inventory Adjusted date. Use a dedicated inventory adjustment line with the count difference in Quantity and the verified unit cost in Original Cost (Main). The amount matches the absolute value of FIN Original Cost Extended (Quantity times Original Cost (Main)). A blank or zero original cost goes to review even if PO Line Cost has a value. STK-12A debits Inventory Adjustments and credits On-Hand Stock. STK-12B posts the opposite entry. Missing data and ordinary purchasing lines go to review. The date comes from Inventory Adjusted and repeating a completed adjustment returns its original journal. Use a new line for a new count.
 
 Both STK-12A and STK-12B always enter For Review, including in open periods. The worker saves a single pending journal and its count identity together. Reports exclude the amount until approval promotes that same journal. Reopening a period does not approve the count. A retry with identical count details returns the saved journal and cannot revive a rejected count. Review a changed count against the original request before submitting a new line.
+
+For a reviewed 2026 overage assigned after the count, a service caller can use production `stock-count-sync` with `historicalOverage: true`, one OPS `recordId`, identical `from` and `to` dates and the exact positive `expectedCents`. Start with `dryRun: true`. Both the PO and its reciprocal line must be inventory adjustments. Previous stock activity blocks staging. An identical pending count can be retried. Normal intake still excludes assigned lines. Approval recognizes the overage only. Before releasing any shipped quantity, verify the approved source and check for existing issues. A count does not create a stock bill or automatically fund STK-05.
+
+After approval, the production service can preview one historical issue using the same count request with `mode: "release-count-overage"`. Supply the Schedule `mtaId`, `deliveredOn`, `deliveredTenths` (10 means one unit), and `releaseCents`. Only an explicit `dryRun: false` posts. The OPS line must have exactly one active customer MTA with a reciprocal PO line, matching shipment and delivery dates and a verified Securing branch. The approved STK-12B must still match the count and both account amounts. Prior movements or independent funding block the issue. The first release records STK-05 and saves remaining units in the same transaction. A repeated release is blocked. If Airtable writeback fails after posting, refresh the links and snapshot from the saved journal instead of issuing again. Further assignments require separate review.
 
 The read-only replay evaluates the Airtable trigger and can stage eligible adjustments for review in hosted develop. An optional final argument limits it to one OPS PO line. Develop posting does not write ledger IDs to Airtable.
 
@@ -185,15 +187,19 @@ above with read-only source checks outside the hosted worker.
   disposals before summing values. Hold orphaned return dispositions for source review.
   Exclude ALL.STRIKE.PLATE from physical stock and keep missing costs separate from zero totals.
   A manual shortage or overage requires an explicit Adjustment Context.
-- For STK-09 with no original link, use the current MTA cost only after confirming the matching
+- For historical STK-09 migration only, with no original link, use the current MTA cost only after confirming the matching
   quantity and fully received vendor Return PO. A missing destination stays unresolved.
 
 ### Production inventory reconciliation
 
 The nightly commitment pass checks the calendar year containing the start date for late
 confirmations. It then rereads older or skipped register rows that still have a stale cutoff,
-including fully shipped POs. Only an explicit cancellation or change to Sent, Not Confirmed
-clears a prior commitment to zero. The register keeps its PO identity. A missing lookup does
+including fully shipped POs. A cancellation, a change to Sent, Not Confirmed, or a switch to
+Replacement, Display or Return PO clears the old standard commitment to zero.
+A standalone disposed line with no customer assignments leaves the commitment on its Stock Disposed Date.
+The disposal must be dated on or after confirmation, and Reverse Ledger must be clear. This does not create a shipment or another expense.
+A free shipped item may release units without a transaction. Ignore an unpriced split copy
+only when its single original already covers the units and the rounding is repeated. The register keeps its PO identity. A missing lookup does
 not establish a withdrawal. Explicit previews retain their requested date bounds.
 
 For a returned-stock movement, require a single vendor on the posted STK-08 journal. Compare

@@ -33,13 +33,19 @@ export function postInventoryBill(projectUrl: string, webhookSecret: string, dea
 
 // The FIN calculator also handles signed credits and customer bills without a standard PO.
 // Display purchases retain their own posting path. Never rewrite a mixed account packet.
-export function customerBillEvent(event: LedgerPaymentEvent): LedgerPaymentEvent {
+export function customerBillEvent(event: LedgerPaymentEvent, inventoryEnabled = true): LedgerPaymentEvent {
+  const ordinary = event.categories.some(c => c.ruleCode === "EXP-15" &&
+    c.postings.some(row => ["004.010", "922.000"].includes(row.debitAccount.number ?? "")));
+  if (!ordinary) return event;
+  if (!inventoryEnabled) throw new Error("Enable STK-04A and STK-04B before posting ordinary product bills.");
   const [category] = event.categories;
   if (!event.invoiceRecordId || event.categories.length !== 1 || category.ruleCode !== "EXP-15" ||
       event.eventType !== "entry_requested" || !category.postings.length ||
       category.transactionType === "Display vendor bill" ||
       !category.postings.every(row => row.creditAccount.number === "211.100" &&
-        ["004.010", "922.000"].includes(row.debitAccount.number ?? ""))) return event;
+        ["004.010", "922.000"].includes(row.debitAccount.number ?? ""))) {
+    throw new Error("Separate ordinary product costs from display bills before posting.");
+  }
   return { ...event, eventType: "created", categories: [{ ...category, ruleCode: "STK-04A",
     transactionType: "Vendor bills goods for a customer order" }] };
 }

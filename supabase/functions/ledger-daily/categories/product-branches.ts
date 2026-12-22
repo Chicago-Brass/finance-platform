@@ -132,7 +132,7 @@ export async function productBill(client: AirtableClient, invoice: AirtableRecor
   const orders = await client.readRecords(T.purchaseOrders, links(invoice, I.purchaseOrders), Object.values(PO), false);
   // The vendor return already releases the product cost. A second cost credit would double it.
   if (gross < 0 && orders.some(order => order.text(PO.type) === "Return PO"))
-    throw new Error("Match the signed Return PO credit to its posted vendor returns in 131.400 before posting.");
+    throw new Error("Signed Return PO credits use EXP-08. Verify the recovery before settlement.");
   if (orders.some(order => order.text(PO.type) === "Display PO")) {
     const purchases = await readProductPurchases(client, [invoice]);
     if (purchases.kind(invoice) === "mixed") throw new Error("Invoice must use separate bills for Display and other purchase orders.");

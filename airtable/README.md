@@ -205,8 +205,8 @@ that schedule and the per-category posted-invoice selector are deferred. No dail
 | 6 | AP non-sales-tax expense, linked account 004.013 | Invoice Amount | 004.013 / 211.100 |
 | 7 | AP sales-tax expense | Invoice Amount | 212.100 / 211.100 |
 | 8 | AP Assets | Invoice Amount | 143.300 / 211.100 |
-| 9 | AP Credit, Related Purchase Order present | Invoice Amount | 211.100 / 131.400 |
-| 10 | AP Credit, Related Purchase Order empty | Invoice Amount | 211.100 / 004.010 |
+| 9 | AP credit or signed product return credit | Absolute invoice amount | 211.100 / 004.014 for returns, 004.011 for rebates or 143.300 for display reimbursement |
+| 10 | Price-only credit (deferred) | No automatic entry | Review classification |
 | 11 | AR Non-Product, linked account 010.001 | Invoice Amount | 121.100 / 010.001 |
 
 The two new PO fields are native invoice rollups from Related Purchase Order. Use their field

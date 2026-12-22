@@ -157,7 +157,7 @@ export function createCategories(client, customerBalance, loanOpening, readProdu
     async function handleVendorCreditApplication(data,results) {
         if (!sent(data)) return;
         for (const invoice of data.invoices) {
-            if (!invoiceMatches(invoice,"AP") || invoice.text(I.status)!=="Fully Paid" || !nonzero(invoice,I.creditsApplied)) continue;
+            if (!invoiceMatches(invoice,"AP") || invoiceMatches(invoice,"AP","AP - Refund") || invoice.text(I.status)!=="Fully Paid" || !nonzero(invoice,I.creditsApplied)) continue;
             const sourceIds=ids(invoice,I.sourceCredits);
             if (!sourceIds.length) throw new Error("Bill has Credits Applied but no source credit invoice.");
             const credits=await client.readRecords(T.invoices,sourceIds,Object.values(I));
@@ -169,6 +169,8 @@ export function createCategories(client, customerBalance, loanOpening, readProdu
                 return {id:credit.id,units:-available};
             });
             const amount=-money(invoice.value(I.creditsApplied),"Credits Applied");
+            if (amount <= 0 || amount > Math.round(weights.reduce((sum,row)=>sum+row.units,0)/100))
+                throw new Error("Credits Applied exceeds the available vendor credit or has the wrong sign.");
             const allocations=allocate(amount,weights);
             const refs=context(data,[invoice]);
             results.push({category:"Bill Paid Using Vendor Credits",entryKey:invoice.id,
@@ -188,9 +190,30 @@ export function createCategories(client, customerBalance, loanOpening, readProdu
     }
     async function handleVendorRefund(data,results) {
         if (!sent(data)) return;
-        const invoices=data.invoices.filter(invoice=>invoiceMatches(invoice,"AP","AP - Refund"));
-        if (!invoices.length) return;
-        addResult(results,"Vendor Refund Received",await selectedAccount(data.payment,P.accounts,"Payment"),"211.100",-allocateInvoicePaymentCents(data.payment.value(P.amount),data.invoices,invoices,I.paymentProportion),context(data,invoices));
+        const refunds=data.invoices.filter(invoice=>invoiceMatches(invoice,"AP","AP - Refund"));
+        const credits=data.invoices.filter(invoice=>invoiceMatches(invoice,"AP","AP - Credit") && invoice.text(I.application)==="Cash Refund");
+        if (!credits.length && !refunds.length) return;
+        const used=new Set();
+        const account=await selectedAccount(data.payment,P.accounts,"Payment");
+        const postings=[];
+        for (const row of [...credits,...refunds]) {
+            const links=ids(row,I.sourceCredits);
+            if (links.length>1) throw new Error("Verify the source split for this cash refund.");
+            const credit=links.length ? await client.readRecord(T.invoices,links[0],Object.values(I)) : row;
+            if (!credit || (links.length && !invoiceMatches(credit,"AP","AP - Credit")) || used.has(credit.id))
+                throw new Error("Each cash refund needs a distinct source credit.");
+            used.add(credit.id);
+            const cents=-paymentShare(data,[row]);
+            if (!cents) continue;
+            const history=await readProductHistory?.(credit.id) ?? [];
+            const available=history.filter(item=>item.account==="211.100" && item.source!==data.payment.id)
+                .reduce((balance,item)=>balance+item.cents,0);
+            if ((readProductHistory || links.length || credits.includes(row)) &&
+                (cents<=0 || cents>available || !history.some(item=>["INV-08","EXP-32"].includes(item.rule))))
+                throw new Error("Refund exceeds the remaining posted vendor credit or the credit is missing.");
+            postings.push({debitAccount:{number:account},creditAccount:{number:"211.100"},amount:(cents/100).toFixed(2),...context(data,[credit])});
+        }
+        if (postings.length) results.push({category:"Vendor Refund Received",postings});
     }
     async function handleLoanFunding(data,results,setup) {
         const loan = data.record;

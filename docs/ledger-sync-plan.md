@@ -161,13 +161,13 @@ Category - Invoice Entry, row 8.
 
 ### INV-08 - Vendor CREDIT MEMO - returned goods (RGA return for credit)
 
-Category - Invoice Entry, row 9.
-
-- Amount = Invoices.Invoice Amount
-- Date = Invoices.Invoice Date
-- Branch = Invoices.Branch
-- Debit = 211.100
-- Credit = 131.400
+INV-08 records a vendor credit on the invoice date. It debits AP (211.100) for the absolute
+invoice amount. A verified return credits Unrecovered Return Costs (004.014), including a
+negative AP Product bill linked to a Return PO. With no PO, all linked transaction types must
+indicate a return to qualify as a return recovery. A non-return AP credit needs a linked
+rebate (004.011) or display reimbursement (143.300) account. Review mixed PO types.
+Only Return PO events clear pending inventory. Applying the credit moves AP between invoices.
+For a cash refund, PAY-13 uses a sent AP refund or a credit marked Cash Refund.
 
 ### INV-09 - Vendor CREDIT MEMO - price credit, no goods returned
 
@@ -313,9 +313,9 @@ Category - Payment, row 13.
 
 ### PAY-13 - Vendor sends us a refund
 
-Category - Payment, row 14.
+Category - Payment, row 14. Sent AP refund or AP credit marked Cash Refund.
 
-- Amount = Payments.Amount
+- Amount = Allocated refund share, limited to remaining credit
 - Date = Payments.Payment Date
 - Branch = Invoices.Branch
 - Debit = Payments.Account to Pay/Receive

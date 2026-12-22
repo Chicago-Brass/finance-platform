@@ -1,3 +1,4 @@
+import { isSalesTaxPayable } from "../_shared/sales-tax-accounts.ts";
 import { postedDepositFees, subtractPrepostedFees, verifyDepositFeeCutover } from "../_shared/deposit-fee-cutover.ts";
 import { verifyCustomerSettlement, type CustomerSettlement } from "../_shared/customer-credit.ts";
 // FIN journal service: Airtable supplies final debit/credit pairs; this service validates and writes them atomically.
@@ -53,6 +54,7 @@ interface JournalDisplayFields {
 export interface LedgerPaymentEvent {
   inventoryLineRecordId?: string;
   inventoryReturnRecordId?: string;
+  inventoryReturnPoId?: string;
   paymentRecordId?: string;
   invoiceRecordId?: string;
   invoiceLineRecordId?: string;
@@ -78,6 +80,7 @@ export interface LedgerPaymentEvent {
   [key: string]: unknown;
 }
 export interface PostingResult {
+  inventoryReturnPoId?: string;
   status?: "pending_review" | "rejected";
   requestId?: string;
   paymentRecordId?: string;
@@ -151,6 +154,12 @@ const INVOICE_TABLE = "tbldQXuqNEp8G5pfs";
 const INVENTORY_LINE_TABLE = "tblWJa1fBZ5N3Gr2R";
 const inventoryLineRules = new Set(["STK-02", "STK-05", "STK-06", "STK-11", ...Object.values(stockCountRules).map(rule => rule.code)]);
 const inventoryBillRules = new Set(["STK-03A", "STK-03B", "STK-04A", "STK-04B"]);
+const RETURN_PO_TABLE = "tbluu8xLl2sH5K6Bl";
+const returnPoPairs = new Map([
+  ["STK-09A", ["131.400", "004.010"]],
+  ["STK-09B", ["004.014", "131.400"]],
+  ["STK-09C", ["004.010", "131.400"]],
+]);
 const inventoryReturnRules = new Set<string>(Object.values(customerReturnRules).map(rule => rule.code));
 const LEGACY_AMOUNT_ADJUSTMENT_PREFIX = "invoice-amount-adjustment:";
 const AMOUNT_ADJUSTMENT_PREFIX = "amount-adjustment:";
@@ -177,12 +186,13 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
   const manualId = optionalText(event.manualJournalRecordId);
   const loanId = optionalText(event.loanRecordId);
   const inventoryLineId = optionalText(event.inventoryLineRecordId);
+  const returnPoId = optionalText(event.inventoryReturnPoId);
   const inventoryReturnId = optionalText(event.inventoryReturnRecordId);
   if (loanId && !/^rec[A-Za-z0-9]{14}$/.test(loanId)) throw new PostingError("loanRecordId must be a FIN Airtable record ID.");
   if (manualId && !/^rec[A-Za-z0-9]{14}$/.test(manualId)) throw new PostingError("manualJournalRecordId must be a FIN Airtable record ID.");
   if (shippingId && !/^rec[A-Za-z0-9]{14}$/.test(shippingId)) throw new PostingError("shippingRecordId must be a FIN Airtable record ID.");
-  if ([invoiceLineId, depreciationId, prepayLogId, shippingId, manualId, loanId, inventoryLineId, inventoryReturnId].filter(Boolean).length > 1) throw new PostingError("A record event must identify only one source record type.");
-  const recordTable = inventoryReturnId ? RETURN_MTA_TABLE : inventoryLineId ? INVENTORY_LINE_TABLE : loanId ? LOAN_TABLE : manualId ? MANUAL_TABLE : invoiceLineId ? INVOICE_LINE_TABLE : depreciationId ? DEPRECIATION_TABLE : prepayLogId ? PREPAY_TABLE : shippingId ? SHIPPING_TABLE : null;
+  if ([invoiceLineId, depreciationId, prepayLogId, shippingId, manualId, loanId, inventoryLineId, inventoryReturnId, returnPoId].filter(Boolean).length > 1) throw new PostingError("A record event must identify only one source record type.");
+  const recordTable = returnPoId ? RETURN_PO_TABLE : inventoryReturnId ? RETURN_MTA_TABLE : inventoryLineId ? INVENTORY_LINE_TABLE : loanId ? LOAN_TABLE : manualId ? MANUAL_TABLE : invoiceLineId ? INVOICE_LINE_TABLE : depreciationId ? DEPRECIATION_TABLE : prepayLogId ? PREPAY_TABLE : shippingId ? SHIPPING_TABLE : null;
   const invoiceEvent = !recordTable && ["created", "entry_requested", "paid"].includes(event.eventType);
   if (manualId) {
     if (event.eventType !== "entry_requested" || paymentId || invoiceId) throw new PostingError("A manual journal requires eventType entry_requested and its own source identity.");
@@ -203,6 +213,14 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
   if (event.sourceDate) validateDate(event.sourceDate);
   if (!["sent", "cancelled", "returned", "reconciled", "created", "entry_requested", "paid"].includes(event.eventType)) throw new PostingError("Unsupported ledger event type.");
   if (!Array.isArray(event.categories)) throw new PostingError("categories must be an array.");
+  if (returnPoId || event.categories.some(c => returnPoPairs.has(c?.ruleCode))) {
+    const [category] = event.categories;
+    if (!options.inventory || !returnPoId || !/^rec[A-Za-z0-9]{14}$/.test(returnPoId) ||
+        event.categories.length !== 1 || !returnPoPairs.has(category?.ruleCode) || category.entryKey || event.repostId)
+      throw new PostingError("A Return PO requires one inventory transition with its own PO identity.");
+  }
+  if (event.categories.some(c => c?.ruleCode === "STK-09"))
+    throw new PostingError("Vendor returns require a Return PO instead of a return MTA.");
   const inventoryBill = event.categories.some(category => inventoryBillRules.has(category?.ruleCode));
   const inventoryPayment = event.categories.some(category => category?.ruleCode === "STK-07");
   if (inventoryPayment && (!options.inventory || !paymentId || recordTable || event.eventType !== "sent" ||
@@ -228,19 +246,22 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     let key: unknown;
     try { key = JSON.parse(category?.entryKey ?? ""); }
     catch { throw new PostingError("Shipment requires a deposit invoice and source value."); }
+    const taxPostings = category?.postings?.filter(posting => isSalesTaxPayable(posting?.creditAccount?.number)) ?? [];
     if (event.categories.length !== 1 || category?.ruleCode !== "INV-14" ||
         !Array.isArray(key) || key.length !== 3 || !/^rec[A-Za-z0-9]{14}$/.test(key[0]) || key[2] !== "airtable-history" ||
         !Number.isSafeInteger(key[1]) || key[1] <= 0 || !Array.isArray(category.postings) ||
-        category.postings.length < 1 || category.postings.length > 3 ||
+        category.postings.length < 1 || category.postings.length > 4 || taxPostings.length > 1 ||
         new Set(category.postings.map(posting => posting?.creditAccount?.number)).size !== category.postings.length ||
         category.postings.some(posting => posting?.debitAccount?.number !== "221.100" ||
-          !["004.001", "004.002", "004.003"].includes(posting.creditAccount?.number ?? "") ||
+          (!["004.001", "004.002", "004.003"].includes(posting.creditAccount?.number ?? "") &&
+            !isSalesTaxPayable(posting.creditAccount?.number)) ||
           posting.debitAccount.recordId || posting.creditAccount?.recordId ||
           posting.invoiceRecordId !== key[0] || !posting.invoiceRecordIds?.every(id => id === key[0]) ||
           posting.debitInvoiceRecordId || posting.creditInvoiceRecordId ||
           posting.debitInvoiceRecordIds?.length || posting.creditInvoiceRecordIds?.length ||
           parseCents(posting.amount) <= 0n) ||
-        category.postings.reduce((sum, posting) => sum + parseCents(posting.amount), 0n) > BigInt(key[1]))
+        category.postings.filter(posting => !isSalesTaxPayable(posting.creditAccount.number))
+          .reduce((sum, posting) => sum + parseCents(posting.amount), 0n) > BigInt(key[1]))
       throw new PostingError("Shipment must supply one deposit-linked release split within the shipment value.");
     sourceCalculatedDeposit = key[0];
   }
@@ -250,10 +271,10 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     throw new PostingError("A loan record requires one loan funding category.");
   if (event.categories.some(category => (loanFunding(category?.ruleCode) && !loanId) || (category?.ruleCode === "PAY-16" && !invoiceLineId)))
     throw new PostingError("Loan categories require the matching loan or invoice-line source.");
-  const triggerId = inventoryReturnId ?? inventoryLineId ?? loanId ?? manualId ?? invoiceLineId ?? depreciationId ?? prepayLogId ?? shippingId ?? (invoiceEvent ? invoiceId! : paymentId!);
+  const triggerId = returnPoId ?? inventoryReturnId ?? inventoryLineId ?? loanId ?? manualId ?? invoiceLineId ?? depreciationId ?? prepayLogId ?? shippingId ?? (invoiceEvent ? invoiceId! : paymentId!);
   const source = resolveSource(event, triggerId, invoiceEvent, recordTable);
   const sourceUrl = inventoryReturnId ? `https://airtable.com/${RETURN_MTA_BASE}` :
-    inventoryLineId ? "https://airtable.com/appHRH3XsxSDnNc6u" : FIN_URL;
+    (inventoryLineId || returnPoId) ? "https://airtable.com/appHRH3XsxSDnNc6u" : FIN_URL;
   const auditLink = `${sourceUrl}/${source.tableId}/${source.recordId}`;
 
   const execute = async (tx: TransactionSql): Promise<PostingResult> => {
@@ -280,6 +301,18 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
       throw new PostingError("This loan has a posted opening balance. Review that journal before posting new funding.", "23505");
     if (sourceCalculatedDeposit) {
       await lockLedgerSource(tx, { tableId: INVOICE_TABLE, recordId: sourceCalculatedDeposit });
+      const tax = event.categories[0].postings.find(posting => isSalesTaxPayable(posting.creditAccount.number));
+      if (tax) {
+        const [prior] = await tx<{ found: boolean }[]>`select exists (
+          select from public.journal_entries e join public.journal_lines l on l.entry_id=e.id
+          where ((e.rule_code='INV-12' and e.source_table=${INVOICE_TABLE} and e.source_record_id=${sourceCalculatedDeposit})
+              or (e.rule_code='INV-14' and e.source_table=${SHIPPING_TABLE} and e.source_record_id<>${shippingId!}
+                and ${sourceCalculatedDeposit}=any(l.invoice_ref)))
+            and e.status in ('posted','pending') and l.account_code in ('212.100','212.200','212.300') and l.credit>0
+            and not exists (select from public.journal_entries r where r.reverses_entry_id=e.id and r.status='posted')
+        ) as found`;
+        if (prior.found) throw new PostingError("Sales tax is already recorded on this deposit or another shipment.", "23505");
+      }
       const fee = await postedDepositFees(tx, sourceCalculatedDeposit);
       if (options.approvalRequestId) {
         await verifyDepositFeeCutover(tx, event, options.approvalEntryDate ?? event.entryDate);
@@ -330,7 +363,7 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
       if (!Array.isArray(category.postings)) throw new PostingError("postings must be an array.");
       seen.add(identity);
     }
-    const result: PostingResult = { ...(loanId ? {loanRecordId:loanId} : invoiceLineId ? { invoiceLineRecordId: invoiceLineId } : depreciationId ? { depreciationRecordId: depreciationId } : prepayLogId ? { prepayLogRecordId: prepayLogId } : shippingId ? { shippingRecordId: shippingId } : invoiceEvent ? { invoiceRecordId: invoiceId! } : { paymentRecordId: paymentId! }), eventType: event.eventType, results: [], journalEntryIds: [], postedCount: 0, duplicateCount: 0 };
+    const result: PostingResult = { ...(returnPoId ? { inventoryReturnPoId: returnPoId } : loanId ? {loanRecordId:loanId} : invoiceLineId ? { invoiceLineRecordId: invoiceLineId } : depreciationId ? { depreciationRecordId: depreciationId } : prepayLogId ? { prepayLogRecordId: prepayLogId } : shippingId ? { shippingRecordId: shippingId } : invoiceEvent ? { invoiceRecordId: invoiceId! } : { paymentRecordId: paymentId! }), eventType: event.eventType, results: [], journalEntryIds: [], postedCount: 0, duplicateCount: 0 };
     const history = headers.filter(header => header.status !== "pending" && header.status !== "rejected" && !header.reverses_entry_id && header.source_system === "airtable" && header.source_table === source.tableId && header.source_record_id === source.recordId);
     if (loanId && !event.repostId && history.some(entry => entry.rule_code !== event.categories[0].ruleCode))
       throw new PostingError("This loan already has a funding journal under a different setup.", "23505");
@@ -387,6 +420,22 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
       }
       const resultIdentity = { ruleCode, ...(entryKey ? { entryKey } : {}) };
       const lines = expandPostings(source, category.postings, catalog, auditLink);
+      if (returnPoId) {
+        const [dr, cr] = returnPoPairs.get(ruleCode)!;
+        if (!lines.length || lines.some((line, i) => line.account_code !== (i % 2 ? cr : dr) ||
+            parseCents(i % 2 ? line.credit : line.debit) <= 0n || (i % 2 && line.branch !== lines[i-1].branch)))
+          throw new PostingError("Return PO cost must use positive matching branch pairs for this transition.");
+        if (ruleCode !== "STK-09A") {
+          const opening = originals.find(h => h.rule_code === "STK-09A");
+          if (!opening?.id || opening.status !== "posted" || postedReversal(opening) ||
+              (options.approvalEntryDate ?? event.entryDate) < opening.entry_date ||
+              headers.some(h => h.rule_code === (ruleCode === "STK-09B" ? "STK-09C" : "STK-09B") &&
+                (h.status === "posted" || h.status === "pending")))
+            throw new PostingError("Completion or cancellation requires an open vendor return.", "23505");
+          if (pendingByBranch(await readLines(tx, opening.id)) !== pendingByBranch(lines))
+            throw new PostingError("Closing cost and branch must match the original Return PO.", "23505");
+        }
+      }
       if (originals.some(header => header.rule_code === ruleCode && Boolean(header.source_entry_key) !== Boolean(entryKey))) throw new PostingError("Source category already exists with different entry grouping; review the posted journal before splitting or combining it.", "23505");
       const inventoryAccrual = inventoryBill && ["STK-04A", "STK-04B"].includes(ruleCode) && !entryKey && !event.repostId;
       const existing = originals.find(header => header.rule_code === ruleCode && header.source_entry_key === entryKey) ??
@@ -451,6 +500,7 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     }
     let reviewRequestId: string | undefined;
     if (plans.length) {
+      await guardVendorCreditUse(tx, plans);
       if (event.customerSettlement) await verifyCustomerSettlement(tx, source.recordId, event.customerSettlement, options.approvalEntryDate ?? event.entryDate);
       const [cancelled] = await tx`select 1 from ledger_private.ledger_source_cancellations
         where source_table=${source.tableId} and source_record_id=${source.recordId}`;
@@ -516,6 +566,43 @@ function retainDirectPayrollExpense(ruleCode: string, original: JournalLine[], l
 
 function signedLineCents(line: JournalLine): bigint {
   return parseCents(line.debit) - parseCents(line.credit);
+}
+
+// A payment can settle multiple bills using the same credit. Reserve pending uses too.
+async function guardVendorCreditUse(tx: TransactionSql, plans: {header: JournalHeader; lines: JournalLine[]}[]) {
+  const uses = new Map<string, bigint>();
+  for (const {header, lines} of plans) {
+    if (header.rule_code !== "PAY-11" && header.rule_code !== "PAY-13") continue;
+    for (const line of lines) {
+      if (line.account_code !== "211.100" || parseCents(line.credit) <= 0n) continue;
+      if (line.invoice_ref.length !== 1) throw new PostingError("Identify one source credit or refund per AP settlement line.");
+      const id = line.invoice_ref[0];
+      uses.set(id, (uses.get(id) ?? 0n) + parseCents(line.credit));
+    }
+  }
+  for (const id of [...uses.keys()].sort()) {
+    await lockLedgerSource(tx, {tableId:INVOICE_TABLE, recordId:id});
+    const [balance] = await tx`select sum(l.debit-l.credit)::text as remaining
+      from public.journal_entries e join public.journal_lines l on l.entry_id=e.id
+      where l.account_code='211.100' and l.invoice_ref=${[id]}::text[]
+        and e.rule_code in ('INV-08','EXP-32','PAY-11','PAY-13') and e.reverses_entry_id is null
+        and (e.status='posted' or (e.status='pending' and e.rule_code in ('PAY-11','PAY-13')))
+        and not exists (select 1 from public.journal_entries r where r.reverses_entry_id=e.id and r.status='posted')
+      having bool_or(e.rule_code in ('INV-08','EXP-32'))`;
+    // Pre-cutover source credits can exist only in FIN. Their source check lives in the payment calculator.
+    if (balance && uses.get(id)! > parseCents(balance.remaining))
+      throw new PostingError("Payment exceeds the unused vendor credit or refund.", "23505");
+  }
+}
+
+function pendingByBranch(lines: JournalLine[]) {
+  const totals = new Map<string, bigint>();
+  for (const line of lines) {
+    if (line.account_code !== "131.400") continue;
+    const branch = line.branch ?? "";
+    totals.set(branch, (totals.get(branch) ?? 0n) + parseCents(line.debit) + parseCents(line.credit));
+  }
+  return JSON.stringify([...totals].map(([branch, cents]) => [branch, String(cents)]).sort());
 }
 
 function inventoryAccountTotals(lines: JournalLine[], mode?: "payment" | "legacy-bill"): string {

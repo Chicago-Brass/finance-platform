@@ -1,5 +1,7 @@
 # Airtable and ledger triggers
 
+[Inventory and vendor credit T-chart](inventory-t-chart.md) - Current Return PO lifecycle, COGS, AP credits and release checks.
+
 ## Current posting path
 
 The [daily worker](../supabase/functions/ledger-daily/runner.ts) handles scheduled, dashboard
@@ -234,8 +236,9 @@ See [the manual journal contract](../docs/manual-journals.md).
 
 | Activity | Source and date | Treatment |
 | --- | --- | --- |
-| Customer return | Resolved Schedule Return Item linked to a Return Transaction | STK-08 restocks inventory. STK-09 handles vendor returns. STK-10 moves physical cost from 004.010 to 004.012 for For Disposal on Received Back Last Modified Date. |
-| Manual count | OPS PO line, Inventory Adjusted | STK-12A shortage increases 009.102 and reduces 131.300. STK-12B overage does the opposite. Require approval even in open periods. |
+| AP Product bill | FIN invoice and related PO types | One scan. EXP-04 (internal EXP-15) debits 006.005 only for display bills. STK-04A debits 004.010 for customer goods and STK-04B debits 131.300 for stock. Both inventory rules separate billed freight into 922.000 and credit AP for their share. Mixed display and ordinary bills require review. |
+| Customer return | Resolved Schedule Return Item linked to a Return Transaction | STK-08 restocks inventory. Vendor returns follow the OPS Return PO through STK-09A/B/C separately. STK-10 moves physical cost from 004.010 to 004.012 for For Disposal on Received Back Last Modified Date. |
+| Manual count | OPS PO line, Inventory Adjusted | STK-12A shortage increases 009.102 and reduces 131.300. STK-12B overage does the opposite. Use the absolute quantity times Original Cost (Main), matching FIN Original Cost Extended. Hold missing or zero costs. Require approval even in open periods. |
 | Delivered 2026 count | OPS line source Inventory Adjustment, Inventory Adjusted | Quantity times Original Cost (Main). Overage reduces expense. Shortage increases expense. Use quantity direction only when context is blank. |
 | Warehouse disposal | Dispose Stock and Stock Disposed Date | Delivered increases 009.102 once at the storage branch. A matching shortage is the same removal. A prior overage remains a separate addition. |
 | Supplier expense and payment | FIN AP invoice with expense lines, then outgoing payment | EXP-01 uses the expense account and 211.100. EXP-14 clears 211.100 against the payment account. Correct inverted source data without vendor-specific posting logic. |

@@ -15,7 +15,7 @@ Payment and Expense business rules are unchanged by this revision.
 | 6 | INV-16 | Payments | Selected payment account / AR 121.100 | Fully |
 | 7 | INV-07 | Invoices | Linked asset account / AP 211.100 | Working partial |
 | 8 | INV-17 | Payments | AP 211.100 / Selected payment account | Working partial |
-| 9 | INV-08 | Invoices | AP 211.100 / Inventory - Pending Return Processing 131.400 | Fully |
+| 9 | INV-08 | Invoices | AP 211.100 / Return recovery 004.014, rebate 004.011 or display 143.300 | Fully |
 | 10 | INV-09 | Deferred | Vendor price credit | Not yet |
 | 11 | INV-10 | Invoices | AR 121.100 / Linked invoice account | Fully |
 | 12 | INV-18 | Payments | Selected payment account / AR 121.100 | Fully |
@@ -24,11 +24,13 @@ Payment and Expense business rules are unchanged by this revision.
 
 ## Filters and amounts
 
-Vendor return credits (INV-08) require Invoice Type AP, Vendor Type AP - Credit and a linked
-Related Purchase Order. Amount is **-Invoices.Invoice Amount**, preserving the inverse sign rather
-than applying ABS. FIN normally stores credits as negative amounts; negation reduces AP and
-inventory on the chart's stated pair. Date and branch come from the invoice. Its source owns all
-reference arrays, journal writeback and reversal. Price-only credits without a PO remain deferred.
+INV-08 records a vendor credit on the invoice date. It debits AP (211.100) for the absolute
+invoice amount. A verified return credits Unrecovered Return Costs (004.014), including a
+negative AP Product bill linked to a Return PO. With no PO, all linked transaction types must
+indicate a return to qualify as a return recovery. A non-return AP credit needs a linked
+rebate (004.011) or display reimbursement (143.300) account. Review mixed PO types.
+Only Return PO events clear pending inventory. Applying the credit moves AP between invoices.
+For a cash refund, PAY-13 uses a sent AP refund or a credit marked Cash Refund.
 
 Deposit, Full and Balance rules require Invoice Type AR and Vendor Type AR - Product. Non-product
 invoices use AR - Non-Product without a fixed linked-account filter. These scopes are separate.

@@ -33,8 +33,8 @@ export const CHART = {
     "name": "AP Refund Invoice",
     "status": "Fully",
     "trigger": "Created AP Refund invoice with a negative invoice amount",
-    "mapping": "Debit Accounts Payable (211.100); credit Cost of Goods Sold (004.010). Amount is the negated invoice amount.",
-    "clarification": ""
+    "mapping": "Debit Accounts Payable (211.100) and credit Unrecovered Return Costs (004.014) for the absolute invoice amount.",
+    "clarification": "Require return evidence. Skip a refund linked to an existing vendor credit."
   },
   "EXP-33": {
     "sheet": "Category - Expenses",
@@ -195,8 +195,8 @@ export const CHART = {
     "name": "Record a display vendor bill",
     "status": "Fully",
     "trigger": "Post display-only bills to Display Library Replenishment. Ordinary product bills use STK-04A/B. Separate mixed PO types before posting.\n\n[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
-    "mapping": "[Field Mapping]\nAmount = Invoices.Invoice Amount - Invoices.Discount Lines Total\nDate = Invoices.Invoice Date\nBranch = Use one verified Securing Branch when the bill belongs to one branch. Otherwise allocate merchandise by the purchase-order cost of MTA quantities and leave shares without branch evidence blank. Display bills use invoice branch, then transaction or Display PO branch. Use Freight from Lines first, then PO freight only when the bill equals the PO total and is its sole invoice. Freight In posts to Overhead.\nDebit = 006.005 when all Related Purchase Orders have PO Type = Display PO. For standard purchases, use 004.010 and 922.000 where applicable. A bill with both Display and other POs requires separate bills. Return and replacement POs use their existing rules.\nCredit = 211.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoices.Invoice ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\n006.005: Display Library Replenishment -> Supabase 006.005\n004.010: Cost of Goods Sold -> Supabase 004.010\n922.000: Freight In -> Supabase 922.000\n211.100: Standard Product -> Supabase 211.100",
-    "clarification": "[Issues]\n- Negative AP Product invoices post with their original sign. Check whether future negative records are credits or offsets."
+    "mapping": "[Field Mapping]\nAmount = Invoices.Invoice Amount - Invoices.Discount Lines Total\nDate = Invoices.Invoice Date\nBranch = Invoice branch, then a single verified transaction branch, then the Display PO transaction branch if all agree. Otherwise leave blank.\nDebit = 006.005 for the full bill when every linked PO is a Display PO.\nCredit = 211.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoices.Invoice ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\n006.005: Display Library Replenishment -> Supabase 006.005\n211.100: Accounts Payable -> Supabase 211.100",
+    "clarification": "The shared AP Product scan routes ordinary bills to STK-04A or STK-04B. EXP-04 posts display bills only."
   },
   "EXP-16": {
     "sheet": "Category - Expenses",
@@ -318,11 +318,11 @@ export const CHART = {
   },
   "INV-08": {
     "row": 9,
-    "name": "Vendor credit memo - returned goods (RGA return for credit)",
+    "name": "Record a vendor credit",
     "status": "Fully",
     "trigger": "[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
-    "mapping": "[Field Mapping]\nAmount = ABS(Invoices.Invoice Amount)\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch; if blank, use Invoices.Branch (from Linked Transaction) if one distinct value\nDebit = 211.100\nCredit = 131.400\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoices.Invoice ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\n211.100: Standard Product -> Supabase 211.100\n131.400: Pending Return Processing -> Supabase 131.400",
-    "clarification": "[Notes]\n- Related Purchase Order is optional.\n- AP credits with or without a PO post a positive amount to the stated debit and credit accounts.",
+    "mapping": "[Field Mapping]\nAmount = ABS(Invoices.Invoice Amount)\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch; if blank, use Invoices.Branch (from Linked Transaction) if one distinct value\nDebit = 211.100\nCredit = 004.014 for returns, otherwise the linked 004.011 or 143.300\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Source Purchase Order for Credits or Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoices.Invoice ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\n211.100: Accounts Payable -> Supabase 211.100\n004.014: Unrecovered Return Costs -> Supabase 004.014",
+    "clarification": "AP - Credit or negative AP - Product return. Use Return PO or return transaction evidence. Other credits need a verified supported account.",
     "sheet": "Category - Expenses"
   },
   "INV-09": {
@@ -348,7 +348,7 @@ export const CHART = {
     "name": "Deposit Invoice is created",
     "status": "Fully",
     "trigger": "[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
-    "mapping": "[Field Mapping]\nUse Invoice Date. Debit 121.100 for Invoice Amount. Credit eligible sales tax and put the remainder in 221.100 until shipment. Use the securing branch of the linked transaction.\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoices.Invoice ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\nUse Total Sales Tax once from the linked transaction. Transactions.States & Sales Tax Rates selects IL 212.100, WI 212.200 or MN 212.300. Other states get no separate tax posting.",
+    "mapping": "[Field Mapping]\nUse Invoice Date. Debit 121.100 for Invoice Amount. Credit the full deposit to 221.100 until shipment. Use the securing branch of the linked transaction.\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoices.Invoice ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\nHold applicable tax in 221.100 until the first positive shipment.",
     "clarification": "",
     "sheet": "Category - Invoice Entry"
   },
@@ -366,7 +366,7 @@ export const CHART = {
     "name": "Shipment against client deposit",
     "status": "Fully",
     "trigger": "[Record]\nShipping Records\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
-    "mapping": "[Field Mapping]\nUse Ship Out Date. Debit 221.100 for newly shipped product and first shipment charges, capped at the deposit net of sales tax. Use the securing branch of the linked transaction.\n\n[Other Field Mapping]\nVendor Reference = Deposit Invoice.Linked Vendors\nClient Reference = Deposit Invoice.Linked Client\nStaff Reference = Deposit Invoice.Linked Staff\nTransaction Reference = Shipping Records.Transaction\nPO Reference = Deposit Invoice.Related Purchase Order\nState References = Linked MTAs.States, and Sales Tax Rates\nSource Record Name = Shipping Records.Date Shipped\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\nCredit freight 004.003 and positive coordination 004.002 once on first positive shipment and product 004.001 for the balance.",
+    "mapping": "[Field Mapping]\nUse Ship Out Date. Debit 221.100 for newly shipped product and first shipment charges, capped at the gross deposit. Use the securing branch of the linked transaction.\n\n[Other Field Mapping]\nVendor Reference = Deposit Invoice.Linked Vendors\nClient Reference = Deposit Invoice.Linked Client\nStaff Reference = Deposit Invoice.Linked Staff\nTransaction Reference = Shipping Records.Transaction\nPO Reference = Deposit Invoice.Related Purchase Order\nState References = Linked MTAs.States, and Sales Tax Rates\nSource Record Name = Shipping Records.Date Shipped\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\nCredit freight 004.003, positive coordination 004.002, and applicable state sales tax payable (212.100, 212.200, or 212.300) once on the first positive shipment. Credit product 004.001 for the balance.",
     "clarification": "Require one funding deposit and one transaction. Keep the legacy cap for pre-2026 openings.",
     "sheet": "Category - Invoice Entry"
   },
@@ -490,12 +490,12 @@ export const CHART = {
   },
   "PAY-13": {
     "sheet": "Category - Expenses",
-    "row": 11,
-    "name": "Vendor sends us a refund, Invoice is not an AP-Credit, Negative payment record against an actual return invoice",
+    "row": 12,
+    "name": "Receive a vendor cash refund",
     "status": "Fully",
     "trigger": "[Record]\nPayments\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
     "mapping": "[Field Mapping]\nAmount = -(Payments.Amount * SUM(Matching Invoices.Payment Proportion For Batch Allocation))\nDate = Payments.Payment Date\nBranch = Invoices.Branch; if blank, use Invoices.Branch (from Linked Transaction) if one distinct value\nDebit = Payments.Account to Pay/Receive\nCredit = 211.100\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Invoices.Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Payments.Payment\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Payments.Reference Number\n\n[Account Mapping]\n112.100: Fifth Third Bank -> Supabase 112.100\n0747: Nickel Operating Account -> Supabase 112.300\n112.200: Fidelity -> Supabase 112.200\n211.100: Standard Product -> Supabase 211.100",
-    "clarification": ""
+    "clarification": "Use the remaining posted AP balance of the refund or existing credit. Record a separate allocation per invoice."
   },
   "PAY-31": {
     "sheet": "Category - Payment",

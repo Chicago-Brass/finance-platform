@@ -51,7 +51,7 @@ export function repeatedMtaLinks(lines: InventorySource[]): Set<string> {
 }
 
 export function customerAllocation(line: InventorySource, records: ReadonlyMap<string, InventorySource["fields"]>, asOf?: string,
-    repeated?: ReadonlySet<string>, shippedOnly = false) {
+    repeated?: ReadonlySet<string>, shippedOnly: boolean | "freeShipment" = false) {
   let assigned = 0, shipped = 0;
   for (const id of customerMtaIds(line.fields)) {
     const f = records.get(id);
@@ -67,7 +67,9 @@ export function customerAllocation(line: InventorySource, records: ReadonlyMap<s
     const job = f[CUSTOMER_MTA.transaction];
     const qty = f[CUSTOMER_MTA.quantity];
     const tenths = typeof qty === "number" ? Math.round(qty * 10) : NaN;
-    if (!Array.isArray(job) || job.length !== 1 || !job.every(id => typeof id === "string" && IDs.test(id)))
+    // A dated, zero-cost shipment can release quantity without attributing dollars to a transaction.
+    const freeUnlinked = shippedOnly === "freeShipment" && (job == null || (Array.isArray(job) && !job.length));
+    if (!freeUnlinked && (!Array.isArray(job) || job.length !== 1 || !job.every(id => typeof id === "string" && IDs.test(id))))
       throw new AllocationError("A linked customer MTA must have exactly one transaction.");
     if (!Number.isSafeInteger(tenths) || tenths <= 0 || Math.abs(Number(qty) * 10 - tenths) > 1e-7)
       throw new AllocationError("A linked customer MTA has no verifiable quantity.");

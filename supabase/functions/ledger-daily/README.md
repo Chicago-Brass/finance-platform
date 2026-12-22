@@ -1,5 +1,7 @@
 # Ledger sync webhook
 
+[Inventory and vendor credit T-chart](../../../knowledge-base/inventory-t-chart.md) - Current Return PO lifecycle, COGS, AP credits and release checks.
+
 `ledger-daily` is the authenticated, scheduler-neutral discovery endpoint in DUAL ENTRY. It reads
 Airtable, evaluates named category functions and calls the shared generic journal writer. The
 writer receives final signed account pairs; it does not categorize or allocate amounts.
@@ -34,11 +36,10 @@ these deposits.
 
 ## Signed vendor returns
 
-Negative product bills linked to a Return PO need a match to the corresponding vendor
-returns before posting. The worker holds unmatched bills to avoid crediting product cost
-twice. A posted STK-04A credit against 131.400 is included in bill history and keeps the
-booked branch for settlement. A signed credit without a discount must match the reduction
-of AP exactly before its FIN amount snapshot can be written.
+INV-08 handles signed vendor returns. A verified credit debits AP and credits 004.014.
+STK-04A skips those credits. Only the inventory worker clears 131.400. Mixed return and
+ordinary PO credits require review. An application moves AP between the bill and credit.
+A cash settlement clears AP without a second recovery.
 
 ## Current category controls
 
@@ -73,12 +74,14 @@ existing rules. PO Type owns classification. Display postings use the invoice br
 verified linked transaction branch. If neither is populated, use the Display PO's transaction
 branch when all referenced transactions agree. Leave conflicting or incomplete branches blank.
 EXP-16 labels bank payments covering only Display bills and debits Accounts Payable (211.100)
-against the linked bank account. EXP-15 retains its stored posting ID for standard and Display bills.
+against the linked bank account. The shared AP Product scan uses the internal key EXP-15. Only display bills post
+under that key (EXP-04 in the T-chart). If inventory routing is off, hold ordinary bills for review.
 
-For standard AP Product bills, EXP-15 allocates merchandise using a verified Securing Branch or
+For standard AP Product bills, STK-04A posts customer goods and STK-04B posts stock.
+The shared calculator allocates merchandise using a verified Securing Branch or
 the purchase-order line cost of quantities assigned to MTA transactions. Shares without source
-evidence stay blank. Freight In (922.000) uses Overhead and only posts a billed amount. EXP-16 and
-PAY-08 apply cash or card payments against the remaining payable by branch after prior
+evidence stay blank. Freight In (922.000) uses Overhead and only posts a billed amount. STK-07 applies
+inventory payments against the remaining payable by branch after prior
 settlements. Each payment keeps one journal and each split retains its invoice reference.
 PAY-10 debits the payable branches for applied AP Product discounts and credits Purchase
 Discounts and Rebates (004.011) to Overhead. Sales Tax discount mapping is unchanged.

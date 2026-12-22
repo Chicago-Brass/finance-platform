@@ -4,6 +4,7 @@ import { salesTaxState } from "../../_shared/sales-tax-accounts.ts";
 import { CARD_LIABILITY_ACCOUNTS, expenseWorkerFields as fields, paymentSentFields } from "../definitions.ts";
 import { DISPLAY_PRODUCT_COST_ACCOUNTS, DISPLAY_REPLENISHMENT_ACCOUNT, OFFSHORE_PAYROLL_ACCOUNTS, OPERATING_EXPENSE_ACCOUNTS, OPERATING_EXPENSE_ACCOUNT_MAPPING, PAYCHEX_LINE_ACCOUNTS, PAYCHEX_VENDOR_ID } from "../rules/expense-accounts.ts";
 import { allocateInvoicePaymentCents } from "./payment-allocation.ts";
+import { isReturnRecovery } from "./vendor-recovery.js";
 import { productBill, productPayment } from "./product-branches.ts";
 
 export function createCategories(client, readProductHistory) {
@@ -50,6 +51,7 @@ export function createCategories(client, readProductHistory) {
         if (!invoiceMatches(data.invoice, "AP - Product")) return;
         const history = await readProductHistory?.(data.invoice.id) ?? [];
         if (history.some(row => row.rule === "STK-04A" || row.rule === "STK-04B")) return;
+        if (data.invoice.value(I.amount) < 0 && await isReturnRecovery(client, data.invoice)) return;
         const bill = await productBill(client, data.invoice);
         const original = history.find(row => row.rule === "EXP-15" && row.transactionType);
         const name = original?.transactionType ?? (bill.display ? "Display vendor bill" : "Every time a product invoice is created");
@@ -140,7 +142,9 @@ export function createCategories(client, readProductHistory) {
     async function handleRefundInvoice(data, results) {
         if (!invoiceMatches(data.invoice, "AP - Refund")) return;
         const cents = moneyUnits(data.invoice.value(I.amount), 2, "Invoice Amount");
-        if (cents < 0) await addResult(results, data, "AP Refund Invoice", "211.100", "004.010", -cents, [data.invoice]);
+        if (cents >= 0 || ids(data.invoice,I.sourceCredits).length) return;
+        if (!await isReturnRecovery(client, data.invoice)) throw new Error("Verify a return before recognizing the vendor refund.");
+        await addResult(results, data, "AP Refund Invoice", "211.100", "004.014", -cents, [data.invoice]);
     }
 
     async function salesTaxAccount(invoice) {

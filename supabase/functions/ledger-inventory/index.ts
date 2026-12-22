@@ -1,4 +1,7 @@
-import { stageStockCount } from "./count-review.ts";
+import { readReturnOrders, sameReturnClose } from "./return-po.ts";
+import { postReturnOrder } from "./return-po-store.ts";
+import { readCountRelease } from "./count-release.ts";
+import { checkHistoricalOverage, stageStockCount } from "./count-review.ts";
 import { readReturnedStock } from "./returned-source.ts";
 import postgres, { type TransactionSql } from "npm:postgres@3.4.9";
 import { postPayment, type LedgerPaymentEvent, type PostingResult } from "../ledger-payment/ledger.ts";
@@ -14,7 +17,7 @@ import { isCustomerReturnCandidate, loadCustomerReturnSources, prepareCustomerRe
 import { RETURN_MTA_TABLE } from "../_shared/schedule-mta.ts";
 import { ledgerWritebackToken } from "../_shared/ledger-writeback-token.ts";
 import { planCustomerReturn, type CustomerReturn } from "./customer-returns.ts";
-import { loadCountAdjustments, planStockCount, type StockCountAdjustment } from "./count-adjustments.ts";
+import { historicalOverageRequest, loadCountAdjustments, planStockCount, type HistoricalOverage, type StockCountAdjustment } from "./count-adjustments.ts";
 import { mirrorStockSnapshot, readDevelopLedgerReferences, syncInventorySourceLinks, syncLedgerLinks } from "../_shared/ledger-links.ts";
 import { reverseJournals } from "../ledger-reversal/reversal.ts";
 import { accountingDate } from "../_shared/accounting-date.ts";
@@ -57,11 +60,12 @@ async function developReferences(tableId: string, recordId: string) {
   });
 }
 
-async function postStockCount(run: InventoryAttemptRun, input: StockCountAdjustment) {
-  const { event, identity } = planStockCount(input);
+async function postStockCount(run: InventoryAttemptRun, input: StockCountAdjustment, historical?: HistoricalOverage) {
+  const { event, identity } = planStockCount(input, historical);
   run.event(event);
   return await db().begin(async tx => {
     await lock(tx, [input.id]);
+    if (historical) await checkHistoricalOverage(tx, input.id, identity);
     return stageStockCount(db(), tx, { event, identity });
   });
 }
@@ -69,6 +73,7 @@ async function postStockCount(run: InventoryAttemptRun, input: StockCountAdjustm
 const componentReview = "The return item and unit cost differ from the original assembly. Match the component to the vendor credit.";
 
 async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerReturn, componentConflict = false) {
+  if (input.outcome === "Request Back to Vendor") throw new Error("Use the Return PO instead.");
   const planned = planCustomerReturn(input);
   run.event(planned.event);
   return await db().begin(async tx => {
@@ -108,7 +113,13 @@ async function postCustomerReturn(run: InventoryAttemptRun, input: CustomerRetur
       from ledger_private.inventory_customer_returns r
       cross join lateral jsonb_to_recordset(r.plan->'allocations') as a(original text, quantity integer)
       where a.original=any(${originals}::text[]) group by a.original`;
-    const { event, allocations } = planCustomerReturn(input, new Map(prior.map(row => [row.original, row.quantity])));
+    const vendor = await tx`select item->>'original' as original,item->>'id' as id,(item->>'quantity')::integer as qty
+      from ledger_private.return_po_events e cross join lateral jsonb_array_elements(e.evidence->'items') item
+      where e.evidence->>'status'<>'Cancelled' and (item->>'original'=any(${originals}::text[]) or item->>'id'=${input.id})`;
+    if (vendor.some(item => item.id === input.id)) throw new Error("The return is already on a vendor Return PO.");
+    const used = new Map(prior.map(row => [row.original, row.quantity]));
+    for (const row of vendor) used.set(row.original,(used.get(row.original) ?? 0) + row.qty);
+    const { event, allocations } = planCustomerReturn(input, used);
     const result = await postPayment(db(), event, { transaction: tx, inventory: true });
     requirePosted(result);
     if (result.postedCount !== 1 || result.journalEntryIds.length !== 1)
@@ -303,20 +314,25 @@ async function postReturnedMovement(attempt: InventoryAttemptRun, line: Paramete
     const plan = await returnedMovement(tx, line, date, expectedCents);
     if (!plan) return { status: "unchanged" };
     if (dryRun) return { status: "ready", ...plan };
-    const { event, move, next } = plan;
-    attempt.event(event);
-    const result = await postPayment(db(), event, { transaction: tx, inventory: true, allowAdditionalCategories: true });
-    requirePosted(result);
-    if (result.postedCount !== 1) throw new Error("Expected one new stock movement.");
-    await tx`insert into ledger_private.inventory_snapshots values
-      (${line.id}, ${next.ordered}, ${next.available}, ${date}, ${next.version})
-      on conflict (line_record_id) do update set available_tenths=excluded.available_tenths,
-      observed_on=excluded.observed_on,version=excluded.version`;
-    await tx`insert into ledger_private.inventory_movements values
-      (${line.id}, ${next.version}, ${move.quantity}, ${move.cents}, ${result.journalEntryIds[0]}::uuid)`;
-    await attempt.save(tx, "succeeded");
-    return { status: "posted", move, journalEntryIds: result.journalEntryIds };
+    return saveStockMovement(tx, attempt, line.id, plan);
   });
+}
+
+async function saveStockMovement(tx: TransactionSql, attempt: InventoryAttemptRun, lineId: string,
+  plan: NonNullable<Awaited<ReturnType<typeof returnedMovement>>>) {
+  const { event, move, next } = plan;
+  attempt.event(event);
+  const result = await postPayment(db(), event, { transaction: tx, inventory: true, allowAdditionalCategories: true });
+  requirePosted(result);
+  if (result.postedCount !== 1) throw new Error("Expected one new stock movement.");
+  await tx`insert into ledger_private.inventory_snapshots values
+    (${lineId}, ${next.ordered}, ${next.available}, ${next.date}, ${next.version})
+    on conflict (line_record_id) do update set available_tenths=excluded.available_tenths,
+    observed_on=excluded.observed_on,version=excluded.version`;
+  await tx`insert into ledger_private.inventory_movements values
+    (${lineId}, ${next.version}, ${move.quantity}, ${move.cents}, ${result.journalEntryIds[0]}::uuid)`;
+  await attempt.save(tx, "succeeded");
+  return { status: "posted", move, journalEntryIds: result.journalEntryIds };
 }
 
 async function syncOpsLine(recordId: string, dryRun: boolean, runKey?: string, deadline = Date.now() + 80_000, deferReturnLinks = false) {
@@ -679,7 +695,7 @@ async function syncCustomerReturn(recordId: string, token: string, opsToken: str
   // Register before reading Airtable so a temporary API or writeback failure can be retried.
   if (!dryRun) await returnRetry(recordId, false);
   const evidence = await loadCustomerReturnSources(client, recordId, ops);
-  if (!isCustomerReturnCandidate(evidence.returns[0])) {
+  if (!isCustomerReturnCandidate(evidence.returns[0]) || evidence.returns[0]?.fields.fld9Azgp37tOlRAGK === "Request Back to Vendor") {
     if (!dryRun) await returnRetry(recordId, true);
     return { status: "skipped", reason: "No resolved customer return outcome, or Reverse Ledger is checked." };
   }
@@ -736,6 +752,37 @@ Deno.serve(async request => {
     const text = await request.text();
     if (text.length > 300_000) return Response.json({ error: "Inventory request exceeds the size limit." }, { status: 413 });
     const input = JSON.parse(text);
+    if (develop && service && input.mode === "return-po-post")
+      return Response.json(await postReturnOrder(sql!, input.order, input.dryRun !== false));
+    if (production && input.mode === "return-po-sync") {
+      const token = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT");
+      const schedule = ledgerWritebackToken(RETURN_MTA_TABLE, production);
+      if (!token || !schedule) throw new Error("Missing linked source access for Return POs.");
+      const deadline = Date.now() + 85_000;
+      // Read settled IDs once. New or changing orders still take the per-PO transaction lock.
+      const saved = await sql!.begin(async tx => {
+        await tx`set local role service_role`;
+        return await tx`select po_id, opening_id, closing_id, evidence->>'date' as opened,
+          evidence->>'status' as status, evidence->>'endDate' as closed from ledger_private.return_po_events`;
+      });
+      const known = new Map(saved.map(row => [String(row.po_id),row]));
+      const orders = await readReturnOrders(new AirtableClient(token,deadline,fetch,{readOnly:true}),
+        new AirtableClient(schedule,deadline,fetch,{readOnly:true}), input.recordId, new Set(known.keys()));
+      const results = [];
+      for (const order of orders) {
+        try {
+          const prior = known.get(order.id);
+          if (prior?.closing_id && prior.opened === order.date && sameReturnClose(order, prior.status, prior.closed)) {
+            results.push({id:order.id,status:"duplicate",journalEntryIds:[prior.opening_id,prior.closing_id]});
+            continue;
+          }
+          results.push({id:order.id,...await postReturnOrder(sql!,order,input.dryRun !== false)});
+        } catch (error) {
+          results.push({id:order.id,status:"waiting",reason:error instanceof Error ? error.message : "Review the Return PO."});
+        }
+      }
+      return Response.json({checked:results.length,results});
+    }
     if (input.mode === "sync-commitments" && production) {
       const token = Deno.env.get("LEDGER_AP_LINKED_AIRTABLE_READ_PAT") ?? Deno.env.get("AIRTABLE_PAT");
       if (!token) return Response.json({ error: "OPS read access is unavailable." }, { status: 503 });
@@ -804,20 +851,51 @@ Deno.serve(async request => {
       if (!Array.isArray(input.lines) || !Array.isArray(input.bills)) throw new Error("Provide the OPS lines and their complete bill history.");
       return Response.json(buildPlan(input.lines, input.bills));
     }
+    if (input.mode === "release-count-overage" && production) {
+      const count = historicalOverageRequest(service, input);
+      if (!count) throw new Error("Explicit historical overage review is required.");
+      const token = ledgerWritebackToken(OPS_LINE, production);
+      const scheduleToken = ledgerWritebackToken(RETURN_MTA_TABLE, production);
+      if (!token || !scheduleToken) throw new Error("OPS and Schedule access required.");
+      const deadline = Date.now() + 90_000;
+      const read = (pat: string) => new AirtableClient(pat, deadline, fetch, { readOnly: true });
+      const plan = await readCountRelease(read(token), read(scheduleToken), count, input);
+      const dryRun = input.dryRun !== false;
+      const attempt = new InventoryAttemptRun(input.runKey);
+      if (!dryRun) run = attempt;
+      const result = await db().begin(async tx => {
+        await lock(tx, [count.id, input.mtaId]);
+        if (await checkHistoricalOverage(tx, count.id, plan.identity, true) === "waiting")
+          return { status: "waiting", reason: "The inventory count is awaiting approval." };
+        if (dryRun) return { status: "ready", ...plan };
+        return saveStockMovement(tx, attempt, count.id, plan);
+      });
+      if (result.status === "posted") {
+        await syncLedgerLinks(db(), { tableId: OPS_LINE, recordId: count.id }, token, fetch, deadline);
+        await mirrorStockSnapshot(count.id, plan.next.ordered, plan.next.available, token, deadline);
+      }
+      return Response.json(result);
+    }
     if (input.mode === "stock-count-sync" && production) {
       const token = ledgerWritebackToken(OPS_LINE, production);
       if (!token) return Response.json({ error: "OPS ledger writeback is unavailable." }, { status: 503 });
       if (typeof input.recordId !== "string" || !IDs.test(input.recordId)) throw new Error("Provide one OPS PO line ID.");
       const deadline = Date.now() + 90_000;
       const client = new AirtableClient(token, deadline, fetch, { readOnly: true });
-      const { ready, held } = await loadCountAdjustments(client, input.from, input.to, input.recordId);
+      if (input.historicalOverage && !service) return Response.json({ error: "Service access required." }, { status: 403 });
+      const historical = historicalOverageRequest(service, input);
+      const { ready, held } = await loadCountAdjustments(client, input.from, input.to, input.recordId, historical);
+      if (historical && input.dryRun === true && ready.length) await db().begin(async tx => {
+        await lock(tx, [historical.id]);
+        await checkHistoricalOverage(tx, historical.id, ready[0].plan.identity);
+      });
       if (input.dryRun === true && service) return Response.json(ready.length ? {
-        status: "ready", rule: ready[0].plan.event.categories[0].ruleCode, date: ready[0].input.adjustedOn,
+        status: "ready", rule: ready[0].plan.event.categories[0].ruleCode, date: ready[0].input.adjustedOn, amountCents: ready[0].plan.identity.amountCents,
       } : { status: "skipped", reason: held[0]?.reason ?? "No eligible OPS count adjustment in the date range." });
       if (input.dryRun === true) return Response.json({ error: "Use service authentication for a preview." }, { status: 401 });
       if (held.length || !ready.length) throw new Error(held[0]?.reason ?? "The OPS line has no eligible count adjustment in this date range.");
       run = new InventoryAttemptRun(input.runKey);
-      const result = await postStockCount(run, ready[0].input);
+      const result = await postStockCount(run, ready[0].input, historical);
       if (result.status === "rejected") {
         await run.finish(db(), "succeeded");
         return Response.json(result);

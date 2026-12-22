@@ -3,14 +3,33 @@ import type { AirtableClient } from "../ledger-daily/airtable.ts";
 import { OPS_BASE as OPS } from "../_shared/ops-po-line.ts";
 import { OPS_LINE, IDs, orderedCents, prorate, validDate, type AllocatedCommitment } from "./plan.ts";
 import { InventoryAttemptRun } from "./tracking.ts";
-import { AllocationError, CUSTOMER_MTA_SOURCE_FIELDS, customerAllocation, readCustomerMtas, repeatedMtaLinks, type InventorySource } from "./customer-allocations.ts";
+import { AllocationError, CUSTOMER_MTA_SOURCE_FIELDS, customerAllocation, customerMtaIds, readCustomerMtas, repeatedMtaLinks, type InventorySource } from "./customer-allocations.ts";
 
 const ORDERS = "tbluu8xLl2sH5K6Bl";
 const PO = { confirmed: "fldnOBGoogIDSpfOZ", type: "fldHPzffArRiUOPQq", status: "fld2Hl3xfBE8uEvgj",
   adjustment: "fldyZuyA1aVuppuhW", lines: "fldwQapzS10261spQ" };
-const LINE = { po: "fld7nm9bfocUuT8td", type: "fldRazqEU2g0dMr07", quantity: "fldMSFjEYFAPyvdFm",
+const LINE = { disposed: "fldPabsQCU720JJA8", disposalDate: "fldpPlEQAO5pAQ2xY", reverse: "fldXO0mOsft92BcAA",
+  split: "fld1BrGdejEp3RBAm", item: "fldO4j2lDldc7G7GJ", assigned: "fldpkCYUeVKm10Hqh",
+  po: "fld7nm9bfocUuT8td", type: "fldRazqEU2g0dMr07", quantity: "fldMSFjEYFAPyvdFm",
   unitCost: "fldEMUpFMD4XupgTv", rounding: "fldob6YNdYhSm7uUu", returned: "fldLSM3z1FZcz2XJs" };
 const confirmed = ["Confirmed", "Partially Received", "Fully Received"];
+
+// OPS can leave an unpriced stock split alongside the original, fully assigned line.
+// Do not charge the original units or their copied rounding twice.
+function redundantSplit(fields: InventorySource["fields"], siblings: InventorySource[]) {
+  const item = fields[LINE.item];
+  if (!fields[LINE.split] || fields[LINE.unitCost] != null || !Array.isArray(item) || item.length !== 1 ||
+      fields[LINE.assigned] !== 0 || customerMtaIds(fields).length) return false;
+  const originals = siblings.filter(({ fields: other }) => {
+    const items = other[LINE.item];
+    return !other[LINE.split] && Array.isArray(items) && items.length === 1 && items[0] === item[0];
+  });
+  const original = originals[0]?.fields;
+  return originals.length === 1 && original[LINE.type] === "Standard Item" && !original[LINE.returned] &&
+    typeof original[LINE.unitCost] === "number" && original[LINE.assigned] === original[LINE.quantity] &&
+    Number(original[LINE.quantity]) >= Number(fields[LINE.quantity]) && customerMtaIds(original).length > 0 &&
+    original[LINE.rounding] === fields[LINE.rounding];
+}
 
 export function calculateCommitments(orders: InventorySource[], lines: InventorySource[], mtas: InventorySource[], asOf: string,
     onHold?: (id: string, reason: string) => void) {
@@ -40,6 +59,10 @@ export function calculateCommitments(orders: InventorySource[], lines: Inventory
           throw new AllocationError("The confirmed PO has a missing or unrelated line.");
         if (l[LINE.type] === "Return Item" || l[LINE.type] === "Display Item" || l[LINE.returned]) continue;
 
+        // A dated warehouse disposal retires the isolated line without reporting a customer shipment.
+        const disposedOn = l[LINE.disposalDate];
+        if (l[LINE.disposed] === true && !l[LINE.reverse] && typeof disposedOn === "string" &&
+            validDate(disposedOn) && disposedOn >= date && disposedOn <= asOf && !customerMtaIds(l).length) continue;
         const q = Number(l[LINE.quantity] ?? 0);
         if (q === 0) continue;
         const ordered = Math.round(q * 10);
@@ -47,10 +70,12 @@ export function calculateCommitments(orders: InventorySource[], lines: Inventory
         const cents = orderedCents(q, Number(unitCost), Number(l[LINE.rounding] ?? 0));
         if (!Number.isSafeInteger(ordered) || ordered <= 0 || Math.abs(q * 10 - ordered) > 1e-7)
           throw new AllocationError("The ordered PO line quantity could not be verified.");
+        if (unitCost == null && redundantSplit(l, ids.flatMap(key => lineById.get(key) ?? []))) continue;
         if (typeof unitCost !== "number" || !Number.isSafeInteger(cents) || cents < 0)
           throw new AllocationError("The original PO line cost is missing or invalid.");
         // A shipment cannot consume more than this PO line contributed.
-        const shipped = Math.min(ordered, customerAllocation(line, mtaById, asOf, repeated, true).shipped);
+        const shipped = Math.min(ordered, customerAllocation(line, mtaById, asOf, repeated,
+          unitCost === 0 && cents === 0 ? "freeShipment" : true).shipped);
         totals.quantity += ordered;
         totals.cents += cents;
         totals.shippedQuantity += shipped;
@@ -88,7 +113,8 @@ export async function saveCommitments(tx: TransactionSql, candidates: AllocatedC
 // Never infer cancellation from missing lines, a failed lookup or a missing status.
 export function withdrawnOrders(orders: InventorySource[]) {
   return orders.filter(({ fields }) =>
-    fields[PO.status] === "Sent, Not Confirmed" || fields[PO.status] === "Cancelled"
+    fields[PO.status] === "Sent, Not Confirmed" || fields[PO.status] === "Cancelled" ||
+    ["Replacement PO", "Display PO", "Return PO"].includes(String(fields[PO.type]))
   ).map(row => row.id);
 }
 

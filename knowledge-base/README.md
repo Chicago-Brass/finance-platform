@@ -1,5 +1,7 @@
 # Repository knowledge base
 
+[Inventory and vendor credit T-chart](inventory-t-chart.md) - Current Return PO lifecycle, COGS, AP credits and release checks.
+
 Chicago Brass Finance is a Next.js reporting application and an Airtable-to-Supabase journal
 pipeline. These guides describe the repository, data contracts and operating procedures.
 

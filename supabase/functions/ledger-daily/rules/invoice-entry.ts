@@ -33,7 +33,7 @@ export const INVOICE_CATEGORIES: CategoryDefinition[] = [
     }),
     invoice("INV-07", "Fixed asset invoice", asset),
     payment("INV-17", "Fixed asset invoice paid", asset),
-    invoice("INV-08", "Vendor return credit", q => and(q.eq(T.invoices, I.type, "AP"), q.eq(T.invoices, I.vendorTypeAP, "AP - Credit"))),
+    invoice("INV-08", "Vendor return credit", q => and(q.eq(T.invoices, I.type, "AP"), or(q.eq(T.invoices, I.vendorTypeAP, "AP - Credit"), and(q.eq(T.invoices, I.vendorTypeAP, "AP - Product"), `${q.field(T.invoices, I.amount)}<0`)))),
     deferred("INV-09", "Vendor price credit"),
     invoice("INV-10", "Non-product client invoice", nonProduct),
     payment("INV-18", "Non-product client invoice paid", nonProduct),

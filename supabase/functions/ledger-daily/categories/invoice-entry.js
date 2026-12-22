@@ -11,7 +11,8 @@ const FIXED_ASSET_ACCOUNTS = new Map([
     ["recMMetXo1rbkC23L", "151.100"], // Automobiles
 ]);
 
-export function createCategories(client, customerBalance) {
+import { isReturnRecovery, recoveryOrders } from "./vendor-recovery.js";
+export function createCategories(client, customerBalance, readProductHistory) {
     const { TABLES: T, INVOICE_FIELDS: I, PAYMENT_FIELDS: P, SHIPPING_FIELDS: S, MTA_FIELDS: M, ACCOUNT_FIELDS: A } = fields;
 
     const shipmentHistories = new Map();
@@ -24,12 +25,9 @@ export function createCategories(client, customerBalance) {
         const gross = moneyUnits(invoice.value(I.amount), 2, "Deposit Invoice Amount");
         if (!gross) return;
         const category = "Deposit Invoice Created";
-        const context = invoiceContext(data, [invoice]);
-        const pairs = [];
-        const charges = await invoiceCharges(invoice, gross);
-        addResult(pairs, category, "121.100", "221.100", gross - charges.tax, context);
-        if (charges.tax) addResult(pairs, category, "121.100", charges.payable, charges.tax, context);
-        results.push({ category, postings: pairs.flatMap(pair => pair.postings) });
+        // Validate the linked charges now, but keep the gross deposit in the liability until shipment.
+        await invoiceCharges(invoice, gross);
+        await addInvoice(results, data, category, "121.100", "221.100");
     }
     async function handleDepositPayment(data, results) {
         if (!sent(data)) return;
@@ -81,11 +79,13 @@ export function createCategories(client, customerBalance) {
         const shippedCents = shipmentValue(history[index]);
         const shippedThrough = checkedTotal(shippedBefore, shippedCents);
         function earnedThrough(billedMerchandise) {
-            if (legacy) return { freight: Math.min(fees.freight, billedMerchandise), coordination: 0, total: Math.min(depositCents, billedMerchandise) };
+            if (legacy) return { freight: Math.min(fees.freight, billedMerchandise), coordination: 0, tax: 0, total: Math.min(depositCents, billedMerchandise) };
             const freight = billedMerchandise > 0 ? fees.freight : 0;
             const coordination = billedMerchandise > 0 ? fees.coordination : 0;
             const charges = checkedTotal(freight, coordination);
-            return { freight, coordination, total: checkedTotal(Math.min(billedMerchandise, depositCents - charges), charges) };
+            const tax = billedMerchandise > 0 ? fees.tax : 0;
+            const revenue = checkedTotal(Math.min(billedMerchandise, depositCents - charges), charges);
+            return { freight, coordination, tax, total: checkedTotal(revenue, tax) };
         }
         const before = earnedThrough(shippedBefore);
         const through = earnedThrough(shippedThrough);
@@ -97,7 +97,10 @@ export function createCategories(client, customerBalance) {
         const context = { ...invoiceContext(data, deposits), sourceRecordIds: mtaIds.slice().sort(),
             transactionRecordIds: transactionIds,
             stateRecordIds: [...new Set(mtas.flatMap(mta => ids(mta, M.states)))].sort() };
-        addRevenueSplit(results, "Shipment Against Customer Deposit", "221.100", release, { freight: freightRelease, coordination: coordinationRelease }, context);
+        addRevenueSplit(results, "Shipment Against Customer Deposit", "221.100", release, {
+            freight: freightRelease, coordination: coordinationRelease,
+            tax: through.tax - before.tax, payable: fees.payable,
+        }, context);
         results.at(-1).entryKey = JSON.stringify([deposit.id, checkedTotal(shippedCents, legacy ? 0 : checkedTotal(freightRelease, coordinationRelease)), "airtable-history"]);
     }
     async function shipmentHistory(transaction) {
@@ -308,10 +311,21 @@ export function createCategories(client, customerBalance) {
     }
     async function handleVendorReturn(data, results) {
         const invoice = data.invoice;
-        if (invoice.text(I.type) !== "AP" || invoice.text(I.vendorTypeAP) !== "AP - Credit" || invoice.value(I.cancelled)) return;
-        // Post the credit memo as a positive return amount in the stated account direction.
-        addResult(results, "Vendor Credit Memo - Returned Goods", "211.100", "131.400",
-            Math.abs(moneyUnits(invoice.value(I.amount), 2, "Invoice Amount")), invoiceContext(data, [invoice]));
+        if (invoice.text(I.type) !== "AP" || invoice.value(I.cancelled)) return;
+        const signedProduct = invoice.text(I.vendorTypeAP) === "AP - Product" && invoice.value(I.amount) < 0;
+        if (!signedProduct && invoice.text(I.vendorTypeAP) !== "AP - Credit") return;
+        const amount = Math.abs(moneyUnits(invoice.value(I.amount), 2, "Invoice Amount"));
+        if (!amount) return;
+        const refs = invoiceContext(data, [invoice]);
+        refs.poRecordIds = recoveryOrders(invoice);
+        let account = "004.014";
+        if (!await isReturnRecovery(client, invoice)) {
+            if (signedProduct) return;
+            account = await singleAccount(invoice, I.accounts, "Non-return vendor credit");
+            if (!["004.011", "143.300"].includes(account)) throw new Error("Verify the vendor credit classification before posting.");
+        }
+        if (signedProduct && (await readProductHistory?.(invoice.id) ?? []).some(row => ["STK-04A","STK-04B","EXP-15"].includes(row.rule))) return;
+        addResult(results, "Vendor Credit Memo", "211.100", account, amount, refs);
     }
     async function handleVendorPriceCredit() { throw new Error("Not yet implemented: vendor price credit is deferred."); }
 

@@ -10,7 +10,7 @@ if(!url||!['127.0.0.1','localhost'].includes(new URL(url).hostname))throw Error(
 const sql=postgres(url,{prepare:false,max:1,onnotice(){}});
 after(()=>sql.end());
 const invoiceTable='tbldQXuqNEp8G5pfs';
-const category=ruleCode=>({ruleCode,transactionType:'Synthetic category toggle',postings:[{debitAccount:{number:'004.010'},creditAccount:{number:'211.100'},amount:'5.25'}]});
+const category=ruleCode=>({ruleCode,transactionType:'Synthetic category toggle',postings:[{debitAccount:{number:ruleCode==='EXP-15'?'006.005':'004.010'},creditAccount:{number:'211.100'},amount:'5.25'}]});
 const event=recordId=>({invoiceRecordId:recordId,eventType:'entry_requested',entryDate:'2026-11-01',categories:[category('EXP-15')]});
 
 test('existing and newly registered rules default enabled without changing the active label',async()=>{

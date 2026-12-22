@@ -83,10 +83,14 @@ Entry row 4 content changed, with bold section tags/account labels and a white b
 
 ## Vendor return credits
 
-Invoice Entry row 9 (INV-08) is fully implemented and enabled. It requires Invoice Type AP,
-Vendor Type AP - Credit and a nonempty Related Purchase Order. It debits Accounts Payable
-211.100 and credits Inventory - Pending Return Processing 131.400. Amount is the negated
-Invoice Amount, not ABS; Invoice Date, branch and reference arrays come from the source invoice.
+INV-08 records a vendor credit on the invoice date. It debits AP (211.100) for the absolute
+invoice amount. A verified return credits Unrecovered Return Costs (004.014), including a
+negative AP Product bill linked to a Return PO. With no PO, all linked transaction types must
+indicate a return to qualify as a return recovery. A non-return AP credit needs a linked
+rebate (004.011) or display reimbursement (143.300) account. Review mixed PO types.
+Only Return PO events clear pending inventory. Applying the credit moves AP between invoices.
+For a cash refund, PAY-13 uses a sent AP refund or a credit marked Cash Refund.
+
 The existing invoice-owned journal links, deduplication and dedicated reversal apply unchanged.
 Price-only credits without a PO (INV-09, row 10) remain deferred and disabled.
 

@@ -157,7 +157,11 @@ test('mixed PO types require separate bills while mixed bank payments retain one
 
 test('AP Refund invoices recognize the credit once on the invoice source',async()=>{
  const f=fixture({vendor:'AP - Refund'});
- assert.deepEqual(postings(await f.evaluate('EXP-32',INVOICE)).map(pair),[['211.100','004.010',1000]]);
+ f.po.fields[F.PURCHASE_ORDER_FIELDS.type]={name:'Return PO'};
+ assert.deepEqual(postings(await f.evaluate('EXP-32',INVOICE)).map(pair),[['211.100','004.014',1000]]);
+ f.invoice.fields[I.sourceCredits]=links('credit');
+ assert.deepEqual(postings(await f.evaluate('EXP-32',INVOICE)),[]);
+ f.invoice.fields[I.sourceCredits]=[];
  assert.deepEqual(postings(await f.evaluate('EXP-15',INVOICE)),[]);
  f.invoice.fields[I.amount]=1000;
  assert.deepEqual(postings(await f.evaluate('EXP-32',INVOICE)),[]);

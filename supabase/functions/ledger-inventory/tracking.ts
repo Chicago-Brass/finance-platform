@@ -4,7 +4,7 @@ import { FIN_INVOICE, OPS_LINE } from "./plan.ts";
 import { customerReturnRules, RETURN_MTA_TABLE } from "./customer-returns.ts";
 import { stockCountRules } from "./count-adjustments.ts";
 
-const tracked = new Set(["STK-01", "STK-02", "STK-03A", "STK-03B", "STK-04A", "STK-04B", "STK-05", "STK-06", "STK-07",
+const tracked = new Set(["STK-09A","STK-09B","STK-09C","STK-01", "STK-02", "STK-03A", "STK-03B", "STK-04A", "STK-04B", "STK-05", "STK-06", "STK-07",
   ...Object.values(customerReturnRules).map(rule => rule.code), ...Object.values(stockCountRules).map(rule => rule.code)]);
 const OPS_PO = "tbluu8xLl2sH5K6Bl";
 const FIN_PAYMENT = "tblR61NG9i0giid28";
@@ -25,9 +25,9 @@ export class InventoryAttemptRun {
   }
 
   event(event: LedgerPaymentEvent) {
-    const source = event.inventoryReturnRecordId ?? event.inventoryLineRecordId ?? event.invoiceRecordId ?? event.paymentRecordId;
+    const source = event.inventoryReturnPoId ?? event.inventoryReturnRecordId ?? event.inventoryLineRecordId ?? event.invoiceRecordId ?? event.paymentRecordId;
     if (!source) return;
-    const table = event.inventoryReturnRecordId ? RETURN_MTA_TABLE :
+    const table = event.inventoryReturnPoId ? OPS_PO : event.inventoryReturnRecordId ? RETURN_MTA_TABLE :
       event.inventoryLineRecordId ? OPS_LINE : event.invoiceRecordId ? FIN_INVOICE : FIN_PAYMENT;
     for (const { ruleCode } of event.categories) {
       if (tracked.has(ruleCode)) this.add(ruleCode, table, source);

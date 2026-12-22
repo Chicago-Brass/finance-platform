@@ -47,5 +47,15 @@ test("FIN customer and credit bills use inventory codes without changing the sig
   }
   const display = structuredClone(bill);
   display.categories[0].postings[0].debitAccount.number = "006.005";
+  assert.throws(() => customerBillEvent(display), /Separate ordinary/);
+  display.categories[0].postings.pop();
+  assert.equal(customerBillEvent(display, false), display);
   assert.equal(customerBillEvent(display), display);
+});
+
+test("ordinary bills cannot fall back to display when inventory is disabled", () => {
+  assert.throws(() => customerBillEvent(bill, false), /Enable STK-04A/);
+  const freight = structuredClone(bill);
+  freight.categories[0].postings.shift();
+  assert.throws(() => customerBillEvent(freight, false), /Enable STK-04A/);
 });

@@ -200,7 +200,7 @@ test("unmatched signed Return PO bills cannot credit product cost again", async 
   const { INVOICE_FIELDS: I, PURCHASE_ORDER_FIELDS: PO } = expenseWorkerFields;
   const invoice = { value: key => ({ [I.amount]: -50, [I.purchaseOrders]: [{ id: "po" }] })[key] };
   const client = { readRecords: async () => [{ text: key => key === PO.type ? "Return PO" : "" }] };
-  await assert.rejects(productBill(client, invoice), /131\.400/);
+  await assert.rejects(productBill(client, invoice), /EXP-08/);
   const bill = await productBillForSettlement({}, invoice, [
     { source: "bill", rule: "STK-04A", account: "131.400", branch: "Chicago", cents: -5000 },
   ]);

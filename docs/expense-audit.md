@@ -1,5 +1,9 @@
 # Expense category implementation
 
+[Inventory and vendor credit T-chart](../knowledge-base/inventory-t-chart.md) - Current Return PO lifecycle, COGS, AP credits and release checks.
+
+> Historical audit. The product invoice scan below uses internal EXP-15. Today EXP-04 posts only display bills. STK-04A handles customer goods and STK-04B handles stock, including their billed freight.
+
 Updated 13 November 2026 against the live T-Chart, FIN schema and deployed category modules.
 The current review covers Expense and Invoice Entry; Payment and Other rules stay disabled.
 

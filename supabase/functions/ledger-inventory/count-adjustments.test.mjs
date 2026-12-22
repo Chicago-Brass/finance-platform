@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadCountAdjustments, planStockCount } from "./count-adjustments.ts";
+import { historicalOverageRequest, loadCountAdjustments, planStockCount } from "./count-adjustments.ts";
 
 const id = n => "rec" + String(n).padStart(14, "0");
 const line = { id: id(1), item: id(2), adjustedOn: "2026-12-13", lineSource: "Inventory Adjustment", quantity: 2, unitCost: 8.91 };
@@ -50,7 +50,7 @@ test("unknown direction, blank adjustment date, zero count, negative overage and
 test("the Airtable intake selects only adjustment contexts, preserves blank dates for review, and excludes legacy rows", async () => {
   const fields = {
     fldpESgdr8JuTzKPH: "Test", fldayJNnIJ5RD6txl: "Shortage", fldny3SKxnByse1Gr: line.adjustedOn,
-    fldgZAYnEEhJzv43v: line.lineSource, fldMSFjEYFAPyvdFm: line.quantity, fldEMUpFMD4XupgTv: line.unitCost,
+    fldgZAYnEEhJzv43v: line.lineSource, fldMSFjEYFAPyvdFm: line.quantity, fldEMUpFMD4XupgTv: 87.34, fldNAYy2DlwsLPxKg: 93.03,
     fldO4j2lDldc7G7GJ: [id(2)],
   };
   const fake = {
@@ -62,21 +62,27 @@ test("the Airtable intake selects only adjustment contexts, preserves blank date
       assert.match(formula, /\{Adjustment Context\}="Overage"/);
       assert.match(formula, /NOT\(\{Inventory Adjusted\}\)/);
       assert.ok(selected.includes("fldO4j2lDldc7G7GJ"));
+      assert.ok(selected.includes("fldNAYy2DlwsLPxKg"));
+      assert.ok(!selected.includes("fldEMUpFMD4XupgTv"));
       return { records: [
         { id: id(1), fields },
         { id: id(2), fields: { ...fields, fldny3SKxnByse1Gr: undefined } },
         { id: id(3), fields: { ...fields, fldXO0mOsft92BcAA: true } },
         { id: id(4), fields: { ...fields, fldFqpyWo0yFpaaLV: [id(5)] } },
+        { id: id(6), fields: { ...fields, fldNAYy2DlwsLPxKg: undefined } },
+        { id: id(7), fields: { ...fields, fldNAYy2DlwsLPxKg: 0 } },
       ] };
     },
     async readSourceRecords() { return []; },
   };
   const result = await loadCountAdjustments(fake, "2026-12-01", "2026-12-13");
   assert.equal(result.ready.length, 1);
-  assert.equal(result.held.length, 3);
+  assert.deepEqual(posting(result.ready[0].plan), ["STK-12A", "009.102", "131.300", "186.06"]);
+  assert.equal(result.held.length, 5);
   assert.match(result.held[0].reason, /Inventory Adjusted date/);
   assert.match(result.held[1].reason, /Reverse Ledger is checked/);
   assert.match(result.held[2].reason, /dedicated unassigned/);
+  for (const row of result.held.slice(3)) assert.match(row.reason, /Original Cost/);
 });
 
 test("placeholder items cannot acquire stock value from a catalog price", () => {
@@ -107,4 +113,26 @@ test("a direct return link blocks count intake even without a return MTA", async
     assert.equal(result.ready.length, 0);
     assert.match(result.held[0].reason, /return transaction/);
   }
+});
+
+test("historical overages require a service request for one day, source and positive exact cents", () => {
+  const request = { historicalOverage: true, expectedCents: 1782, recordId: line.id, from: line.adjustedOn, to: line.adjustedOn };
+  assert.equal(historicalOverageRequest(false, {}), undefined);
+  assert.throws(() => historicalOverageRequest(false, request), /service/);
+  for (const change of [{ historicalOverage: "yes" }, { expectedCents: 0 }, { expectedCents: 1.1 }, { recordId: "" },
+    { from: "2026-12-12" }, { from: "2027-01-01", to: "2027-01-01" }])
+    assert.throws(() => historicalOverageRequest(true, { ...request, ...change }), /service/);
+  assert.deepEqual(historicalOverageRequest(true, request), { id: line.id, date: line.adjustedOn, expectedCents: 1782 });
+});
+
+test("only assigned overages on reciprocal adjustment POs can enter historical review", () => {
+  const order = { id: id(3), type: "Standard PO", status: "Inventory Adjustment", inventoryAdjustment: true, linksBack: true };
+  const source = { ...line, context: "Overage", assigned: true, purchaseOrder: order };
+  const historical = { id: line.id, date: line.adjustedOn, expectedCents: 1782 };
+  assert.throws(() => planStockCount(source), /unassigned/);
+  assert.deepEqual(posting(planStockCount(source, historical)), ["STK-12B", "131.300", "009.102", "17.82"]);
+  for (const change of [{ id: id(4) }, { adjustedOn: "2026-12-14" }, { assigned: undefined }, { context: "Shortage" },
+    { purchaseOrder: undefined }, { purchaseOrder: { ...order, linksBack: false } }, { lineSource: undefined },
+    { returned: true }, { disposed: true }, { unitCost: 8.92 }])
+    assert.throws(() => planStockCount({ ...source, ...change }, historical));
 });

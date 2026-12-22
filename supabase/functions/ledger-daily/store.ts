@@ -182,7 +182,8 @@ export class DatabaseLedgerStore implements LedgerStore {
       select e.source_record_id as "recordId",array_agg(distinct e.source_entry_key) as "postingKeys",
         coalesce(sum(l.debit-l.credit) filter(where l.account_code='221.100'),0)::text release,
         coalesce(sum(l.credit-l.debit) filter(where l.account_code='004.003'),0)::text freight,
-        coalesce(sum(l.credit-l.debit) filter(where l.account_code='004.002'),0)::text coordination
+        coalesce(sum(l.credit-l.debit) filter(where l.account_code='004.002'),0)::text coordination,
+        coalesce(sum(l.credit-l.debit) filter(where l.account_code in ('212.100','212.200','212.300')),0)::text tax
       from active e join public.journal_lines l on l.entry_id=e.id group by 1 order by 1`);
   }
   async listAmountWritebacks(tableId: string): Promise<string[]> {
@@ -254,7 +255,7 @@ export class DatabaseLedgerStore implements LedgerStore {
     try {
       const inventory = await this.inventoryBill?.(event);
       if (inventory) return inventory;
-      const routed = this.inventoryBill ? customerBillEvent(event) : event;
+      const routed = customerBillEvent(event, Boolean(this.inventoryBill));
       return await postAndSync(this.sql, routed, this.token, this.fetcher, { allowAdditionalCategories: true,
         deadline: this.deadline, writeback: this.writeback, sourceCalculatedShipments: true, sourceAmount,
         inventory: routed !== event || (event.categories.length === 1 && event.categories[0].ruleCode === "STK-07") });

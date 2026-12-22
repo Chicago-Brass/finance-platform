@@ -34,6 +34,7 @@ export type ShipmentAmountReview = {
   release: string;
   freight: string;
   coordination?: string;
+  tax?: string;
 };
 export type RunState = {
   repostId?: string;

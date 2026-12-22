@@ -234,7 +234,7 @@ export const CARD_REBATE_INCOME = "010.001";
 // Current Expense chart entry points. Native automation field groups above remain unchanged.
 export const expenseWorkerFields = {
   TABLES: { ...expenseFields.TABLES, payments: paymentSentFields.TABLES.payments, prepay: prepayFields.TABLE, depreciation: depreciationFields.TABLE, purchaseOrders: "tblKYrjzqdjVydWwf" },
-  INVOICE_FIELDS: { ...expenseFields.INVOICE_FIELDS, ...LOAN_INVOICE_LINKS, paymentProportion: "fld9UHq6aOrCVzmwL", manualJournals: INVOICE_MANUAL_FIELD, discountTotal: "fldsPglrh1E185nU4", status: "fld2YNpvvqweloE6S", cancelled: "fldbovm1ab4HOZDBe", prepayLogs: "fldINdIcixfdPbgw0", noVendorBill: "fldYZBfXWpNCWd0sg",
+  INVOICE_FIELDS: { ...expenseFields.INVOICE_FIELDS, creditOrders: "fldY3RLbuN2XpH9jy", transactionTypes: "fldtFw9mcH5oRR4bo", sourceCredits: paymentSentFields.INVOICE_FIELDS.sourceCredits, ...LOAN_INVOICE_LINKS, paymentProportion: "fld9UHq6aOrCVzmwL", manualJournals: INVOICE_MANUAL_FIELD, discountTotal: "fldsPglrh1E185nU4", status: "fld2YNpvvqweloE6S", cancelled: "fldbovm1ab4HOZDBe", prepayLogs: "fldINdIcixfdPbgw0", noVendorBill: "fldYZBfXWpNCWd0sg",
     lineFreight: "fldkYIjJT4WPz46eR", poFreight: "fldYDH7AJbrrPZpt9", poTotal: "fldGhQCySbyUOXQIG" },
   PURCHASE_ORDER_FIELDS: { invoices: "fldMH4h278hsKVkLB", type: "fldU7VrLhERezq4UY", transactions: "fldLKPkMDlN5hT8T5" },
   LINE_FIELDS: { ...expenseFields.LINE_FIELDS, status: "fldmIVFZRPfKf0QoX", vendorType: "fldflW5cKyjNYB0SJ" },
@@ -265,6 +265,7 @@ export const invoiceWorkerFields = {
     salesTax: "fldS9O2k2JUbbU3Sq", // Total Sales Tax rolls up the entire transaction.
     payments: "fldeNFOgl9OBHPlNm", originalCreditPayment: "fldaM48U1oEQRnI4Z", ...INVOICE_BRANCH_FIELDS, vendors: "fld77UN3hpnMagzkj",
     clients: "fld9aY5ze2BbaoWG5", staff: "fldJXrFmx3Y6Szxa5", transactions: "fldxUmaAhUJjAGnrw",
+    creditOrders: expenseWorkerFields.INVOICE_FIELDS.creditOrders, transactionTypes: expenseWorkerFields.INVOICE_FIELDS.transactionTypes,
     purchaseOrders: "fldcIaoLYHgegP17m", states: "fld3kO1XElo5S3Hhy",
   },
   PAYMENT_FIELDS: { ...expenseWorkerFields.PAYMENT_FIELDS, generatedCredits: "fldTFJk0nOKA1Us6O" },

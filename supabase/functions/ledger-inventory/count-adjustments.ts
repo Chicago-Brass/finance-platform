@@ -12,7 +12,7 @@ export const stockCountRules = {
 const PO = "tbluu8xLl2sH5K6Bl", VENDOR = "tblPVl7P9QsZJZ6VV";
 const LINE = {
   name: "fldpESgdr8JuTzKPH", context: "fldayJNnIJ5RD6txl", date: "fldny3SKxnByse1Gr", origin: "fldgZAYnEEhJzv43v",
-  quantity: "fldMSFjEYFAPyvdFm", cost: "fldEMUpFMD4XupgTv", item: "fldO4j2lDldc7G7GJ",
+  quantity: "fldMSFjEYFAPyvdFm", originalCost: "fldNAYy2DlwsLPxKg", item: "fldO4j2lDldc7G7GJ",
   po: "fld7nm9bfocUuT8td", returned: "fldLSM3z1FZcz2XJs", disposed: "fldPabsQCU720JJA8",
   transactions: TRANSACTION_LINK, assignments: "fldvzstom7nrfI7F7", returnMta: "fldFqpyWo0yFpaaLV", reverse: OPS_LINE_LEDGER.reverse,
 };
@@ -35,7 +35,21 @@ function units(value: number, places: number) {
   return Math.sign(value) * Math.round(Number(`${digits}e${Number(exponent) + places}`));
 }
 
-export function planStockCount(input: StockCountAdjustment) {
+export type HistoricalOverage = { id: string; date: string; expectedCents: number };
+
+export function historicalOverageRequest(service: boolean, input: {
+  historicalOverage?: boolean; recordId?: string; from?: string; to?: string; expectedCents?: number;
+}): HistoricalOverage | undefined {
+  if (input.historicalOverage === undefined || input.historicalOverage === false) return;
+  const { recordId, from, to, expectedCents } = input;
+  if (!service || input.historicalOverage !== true || typeof recordId !== "string" || !IDs.test(recordId) ||
+      typeof from !== "string" || !validDate(from) || !from.startsWith("2026-") || from !== to ||
+      typeof expectedCents !== "number" || !Number.isSafeInteger(expectedCents) || expectedCents <= 0)
+    throw new Error("Historical overages require service access, one OPS line, one 2026 count date and exact expected cents.");
+  return { id: recordId, date: from, expectedCents };
+}
+
+export function planStockCount(input: StockCountAdjustment, historical?: HistoricalOverage) {
   if (!IDs.test(input.id) || !IDs.test(input.item) || !Object.hasOwn(stockCountRules, input.context) || !validDate(input.adjustedOn))
     throw new Error("A count adjustment requires an item, Adjustment Context and Inventory Adjusted date.");
   if (input.name?.trim().toUpperCase() === "ALL.STRIKE.PLATE")
@@ -44,7 +58,10 @@ export function planStockCount(input: StockCountAdjustment) {
   const dedicated = order ? IDs.test(order.id) && order.linksBack && order.type === "Standard PO" &&
     order.inventoryAdjustment === true && order.status === "Inventory Adjustment" && !order.returnOrder :
     input.lineSource === "Inventory Adjustment";
-  if (!dedicated || (input.lineSource && input.lineSource !== "Inventory Adjustment") || input.returned || input.disposed || input.assigned)
+  if (historical && (input.id !== historical.id || input.adjustedOn !== historical.date || !input.assigned ||
+      input.context !== "Overage" || !order || input.lineSource !== "Inventory Adjustment"))
+    throw new Error("Historical review requires the specified assigned overage on a dedicated adjustment PO and line.");
+  if (!dedicated || (input.lineSource && input.lineSource !== "Inventory Adjustment") || input.returned || input.disposed || (input.assigned && !historical))
     throw new Error("Record the count difference on a dedicated unassigned inventory adjustment line.");
   const signedQuantity = units(input.quantity, 1);
   const unitCostCents = units(input.unitCost, 2);
@@ -54,10 +71,13 @@ export function planStockCount(input: StockCountAdjustment) {
       (input.context === "Overage" && signedQuantity < 0))
     throw new Error("Provide the nonzero count difference with a quantity sign consistent with Adjustment Context.");
   if (!Number.isSafeInteger(unitCostCents) || unitCostCents <= 0)
-    throw new Error("The count difference requires a verified positive PO Line Cost.");
+    throw new Error("The count difference requires a verified positive Original Cost (Main).");
+  // FIN Original Cost Extended uses OPS Original Cost (Main) times Quantity. Context sets the posting direction.
   const amountCents = prorate(unitCostCents, quantityTenths, 10);
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0)
     throw new Error("The count adjustment must round to a positive ledger amount.");
+  if (historical && amountCents !== historical.expectedCents)
+    throw new Error("Original Cost Extended differs from the expected overage.");
   const rule = stockCountRules[input.context];
   const event: LedgerPaymentEvent = {
     inventoryLineRecordId: input.id,
@@ -82,7 +102,7 @@ function idFor(values: unknown) {
     values[0] as string : undefined;
 }
 
-export async function loadCountAdjustments(client: AirtableClient, from: string, through: string, recordId?: string) {
+export async function loadCountAdjustments(client: AirtableClient, from: string, through: string, recordId?: string, historical?: HistoricalOverage) {
   if (!validDate(from) || !validDate(through) || from > through || (recordId !== undefined && !IDs.test(recordId)))
     throw new Error("Provide an inclusive adjustment date range and an optional OPS PO line ID.");
   const context = await client.sourceField(OPS_BASE, OPS_LINE, LINE.context);
@@ -115,7 +135,7 @@ export async function loadCountAdjustments(client: AirtableClient, from: string,
       if (f[LINE.po]?.length && (!poId || !order)) throw new Error("The original adjustment PO link is unresolved.");
       const input: StockCountAdjustment = {
         id: row.id, name: f[LINE.name], item: idFor(f[LINE.item]) ?? "", context: f[LINE.context], adjustedOn: f[LINE.date],
-        quantity: f[LINE.quantity], unitCost: f[LINE.cost], lineSource: f[LINE.origin],
+        quantity: f[LINE.quantity], unitCost: f[LINE.originalCost], lineSource: f[LINE.origin],
         returned: f[LINE.returned] || (f[LINE.returnMta]?.length ? true : undefined),
         disposed: f[LINE.disposed], assigned: f[LINE.assignments]?.length ? true : undefined,
         ...(poId && order && { purchaseOrder: { id: poId, type: order[ORDER.type], status: order[ORDER.status],
@@ -123,7 +143,7 @@ export async function loadCountAdjustments(client: AirtableClient, from: string,
           returnOrder: order[ORDER.originalForReturn]?.length ? true : undefined },
           vendorNames: (order[ORDER.vendors] ?? []).map((id: string) => vendors.get(id)).filter((name: unknown) => typeof name === "string") }),
       };
-      const plan = planStockCount(input);
+      const plan = planStockCount(input, historical);
       if (input.adjustedOn >= from && input.adjustedOn <= through) ready.push({ input, plan });
     } catch (error) {
       held.push({ id: row.id, context: f[LINE.context], reason: error instanceof Error ? error.message : String(error) });

@@ -47,19 +47,21 @@ for(const[code,debit,credit,amount]of cases)test('current Invoice Entry mapping 
 });
 test('vendor returns normalize either source sign to a positive credit and retain ownership and references',async()=>{
  const f=fixture(),category=INVOICE_CATEGORIES.find(c=>c.code==='INV-08');
+ f.put('tblKYrjzqdjVydWwf',id(33),{fldU7VrLhERezq4UY:{name:'Return PO'}});
+ f.invoice.fields[I.transactionTypes]=['Return Transaction'];
  f.invoice.fields[I.type]={name:'AP'};f.invoice.fields[I.vendorTypeAP]={name:'AP - Credit'};
  f.invoice.fields[I.vendors]=links(id(30));f.invoice.fields[I.staff]=links(id(31));f.invoice.fields[I.transactions]=links(id(32));f.invoice.fields[I.purchaseOrders]=links(id(33));f.invoice.fields[I.states]=links(id(34));
  for(const [source,amount]of [[-123.45,'123.45'],[123.45,'123.45']]){
   f.invoice.fields[I.amount]=source;
   const packet=await createCategoryEvaluator(f.client)(category,f.invoice),p=packet.categories[0].postings[0];
   assert.equal(packet.source.tableId,T.invoices);assert.equal(packet.source.recordId,f.invoice.id);assert.equal(packet.invoiceRecordId,f.invoice.id);assert.equal(packet.paymentRecordId,undefined);
-  assert.equal(packet.entryDate,'2026-11-01');assert.equal(p.amount,amount);assert.equal(p.debitAccount.number,'211.100');assert.equal(p.creditAccount.number,'131.400');
+  assert.equal(packet.entryDate,'2026-11-01');assert.equal(p.amount,amount);assert.equal(p.debitAccount.number,'211.100');assert.equal(p.creditAccount.number,'004.014');
   assert.deepEqual(p.vendorRecordIds,[id(30)]);assert.deepEqual(p.clientRecordIds,[id(9)]);assert.deepEqual(p.staffRecordIds,[id(31)]);assert.deepEqual(p.transactionRecordIds,[id(32)]);assert.deepEqual(p.poRecordIds,[id(33)]);assert.deepEqual(p.stateRecordIds,[id(34)]);assert.deepEqual(p.branch,['Chicago']);
  }
  for(const mutate of [()=>f.invoice.fields[I.type]={name:'AR'},()=>{f.invoice.fields[I.type]={name:'AP'};f.invoice.fields[I.vendorTypeAP]={name:'AP - Product'};},()=>{f.invoice.fields[I.vendorTypeAP]={name:'AP - Credit'};f.invoice.fields[I.cancelled]=true;}]){
   mutate();assert.equal(await createCategoryEvaluator(f.client)(category,f.invoice),null);
  }
- f.invoice.fields[I.cancelled]=false;f.invoice.fields[I.purchaseOrders]=[];assert.equal((await createCategoryEvaluator(f.client)(category,f.invoice)).categories[0].postings[0].creditAccount.number,'131.400');f.invoice.fields[I.purchaseOrders]=links(id(33));
+ f.invoice.fields[I.cancelled]=false;f.invoice.fields[I.purchaseOrders]=[];assert.equal((await createCategoryEvaluator(f.client)(category,f.invoice)).categories[0].postings[0].creditAccount.number,'004.014');f.invoice.fields[I.purchaseOrders]=links(id(33));
  const q={field:(_t,f)=>'{'+f+'}',eq:(_t,f,v)=>'{'+f+'}='+JSON.stringify(v),includes:(_t,f,v)=>'FIND('+JSON.stringify(v)+',{'+f+'})>0'};assert.equal(category.status,'implemented');assert(!category.filter(q).includes(I.purchaseOrders));assert(category.filter(q).includes('AP - Credit'));
  f.invoice.fields[I.amount]=0;assert.equal(await createCategoryEvaluator(f.client)(category,f.invoice),null);
  f.invoice.fields[I.amount]=null;await assert.rejects(()=>createCategoryEvaluator(f.client)(category,f.invoice),/Invoice Amount/);
@@ -386,13 +388,13 @@ for(const [state,account] of [['IL','212.100'],['WI','212.200'],['MN','212.300']
   assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['004.001','10100.00']]);
  });
 }
-test('deposit plus balance collects tax once, releases fees once and stops at the net deposit',async()=>{
+test('deposit plus balance collects tax once, releases tax and fees once and stops at the gross deposit',async()=>{
  const f=taxableOrder('IL','Deposit Invoice');
  f.invoice.fields[I.amount]=5050;
  const balance=f.put(T.invoices,id(55),{...f.invoice.fields,[I.kind]:{name:'Balance Invoice'}});
  f.put(T.transactions,id(7),{[F.TRANSACTION_FIELDS.invoices]:links(balance.id,f.invoice.id),[F.TRANSACTION_FIELDS.taxState]:'IL'});
  const deposit=await f.evaluate('INV-12');
- assert.deepEqual(creditsOf(deposit),[['221.100','4350.00'],['212.100','700.00']]);
+ assert.deepEqual(creditsOf(deposit),[['221.100','5050.00']]);
  assert.deepEqual(creditsOf(await f.evaluate('INV-15',balance)),[['004.001','5050.00']]);
  f.payment.fields[P.amount]=5050;
  assert.deepEqual(creditsOf(await f.evaluate('INV-13')),[['121.100','5050.00']]);
@@ -400,7 +402,7 @@ test('deposit plus balance collects tax once, releases fees once and stops at th
  const first=f.addShipment(60,1200,70,'2026-11-03');
  const second=f.addShipment(61,7800,71,'2026-11-04');
  const third=f.addShipment(62,20,72,'2026-11-05');
- assert.deepEqual(creditsOf(await f.evaluate('INV-14',first)),[['004.003','100.00'],['004.002','300.00'],['004.001','1200.00']]);
+ assert.deepEqual(creditsOf(await f.evaluate('INV-14',first)),[['004.003','100.00'],['004.002','300.00'],['212.100','700.00'],['004.001','1200.00']]);
  assert.deepEqual(creditsOf(await f.evaluate('INV-14',second)),[['004.001','2750.00']]);
  assert.equal(await f.evaluate('INV-14',third),null);
 });
@@ -412,7 +414,7 @@ test('conflicting deposits and missing tax state require source review',async()=
  await assert.rejects(f.evaluate('INV-12',second),/multiple deposit/);
  await assert.rejects(taxableOrder('').evaluate('INV-15'),/missing its sales tax state/);
  f.invoice.fields[I.kind]={name:'Balance Invoice'};
- assert.deepEqual(creditsOf(await f.evaluate('INV-12',second)),[['221.100','9400.00'],['212.200','700.00']]);
+ assert.deepEqual(creditsOf(await f.evaluate('INV-12',second)),[['221.100','10100.00']]);
 });
 test('tax rounds to cents, skips zero invoices, excludes negative coordination and preserves signed credits',async()=>{
  const f=taxableOrder('MN');
@@ -422,4 +424,22 @@ test('tax rounds to cents, skips zero invoices, excludes negative coordination a
  assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['004.003','100.00'],['212.300','80.98'],['004.001','19.02']]);
  Object.assign(f.invoice.fields,{[I.amount]:-200,[I.salesTax]:-80.975,[I.coordination]:[],[I.freight]:0});
  assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['212.300','-80.98'],['004.001','-119.02']]);
+});
+
+test('a signed product return has one owner, while linked non-return credits retain their account',async()=>{
+ const f=fixture(),rule=INVOICE_CATEGORIES.find(c=>c.code==='INV-08');
+ f.invoice.fields[I.type]={name:'AP'};
+ f.invoice.fields[I.vendorTypeAP]={name:'AP - Product'};
+ f.invoice.fields[I.creditOrders]=links(id(33));
+ f.put('tblKYrjzqdjVydWwf',id(33),{fldU7VrLhERezq4UY:{name:'Return PO'}});
+ const p=(await f.evaluate('INV-08')).categories[0].postings[0];
+ assert.equal(p.creditAccount.number,'004.014');assert.deepEqual(p.poRecordIds,[id(33)]);
+ assert.equal(await createCategoryEvaluator(f.client,null,null,async()=>[{rule:'STK-04A'}])(rule,f.invoice),null);
+ f.invoice.fields[I.creditOrders]=[];
+ f.invoice.fields[I.vendorTypeAP]={name:'AP - Credit'};
+ await assert.rejects(()=>f.evaluate('INV-08'),/classification/);
+ for (const code of ['004.011','143.300']) {
+  f.invoice.fields[I.accounts]=links(f.account(code));
+  assert.equal((await f.evaluate('INV-08')).categories[0].postings[0].creditAccount.number,code);
+ }
 });

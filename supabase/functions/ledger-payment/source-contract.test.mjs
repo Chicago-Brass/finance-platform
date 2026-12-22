@@ -67,3 +67,68 @@ test('shipping events use their own identity and reject ambiguous or disguised s
  await assert.rejects(()=>postPayment(sql,event),error=>error===sentinel);
  for(const bad of [{...event,eventType:'sent'},{...event,paymentRecordId:id(1)},{...event,invoiceLineRecordId:id(1)},{...event,source:{tableId:INVOICES,recordId:id(7)}},{paymentRecordId:id(7),eventType:'sent',entryDate:event.entryDate,categories:[],source:{tableId:'tblrnXm1HN9y6HPxY',recordId:id(7)}}])await assert.rejects(()=>postPayment(sql,bad),error=>error.name==='PostingError');
 });
+
+test('return PO transitions require one protected PO identity and reject legacy MTA routing',async()=>{
+  const po={inventoryReturnPoId:id(5),eventType:'created',entryDate:'2026-12-01',
+    categories:[{ruleCode:'STK-09A',transactionType:'Open return',postings:[]}]};
+  const reached=new Error('Transaction reached');
+  const sql={begin(){throw reached;}};
+  await assert.rejects(()=>postPayment(sql,po),/Return PO/);
+  for(const ruleCode of ['STK-09A','STK-09B','STK-09C']){
+    const event={...po,categories:[{...po.categories[0],ruleCode}]};
+    await assert.rejects(()=>postPayment(sql,event,{inventory:true}),err=>err===reached);
+    await assert.rejects(()=>postPayment(sql,{...event,inventoryReturnPoId:undefined,invoiceRecordId:id(6)},{inventory:true}),/Return PO/);
+    await assert.rejects(()=>postPayment(sql,{...event,inventoryReturnRecordId:id(6)},{inventory:true}),/only one source/);
+    await assert.rejects(()=>postPayment(sql,{...event,categories:[{...event.categories[0],entryKey:'another'}]},{inventory:true}),/Return PO/);
+  }
+  await assert.rejects(()=>postPayment(sql,{...po,inventoryReturnPoId:undefined,inventoryReturnRecordId:id(1),categories:[{ruleCode:'STK-09'}]},{inventory:true}),/Return PO/);
+});
+
+test('closing a Return PO requires the opening branch and cost and excludes a second outcome',async()=>{
+  const po=id(1);
+  const opening={id:'opened',entry_date:'2026-10-12',source_event_type:'created',source_system:'airtable',
+    source_table:'tbluu8xLl2sH5K6Bl',source_record_id:po,rule_code:'STK-09A',status:'posted',source_entry_key:''};
+  const headers=[opening];
+  const tx=async strings=>{
+    const query=strings.join('?');
+    if(query.includes('from public.accounts'))return ['004.014','131.400','004.010'].map(code=>({code,is_postable:true}));
+    if(query.includes('from public.ledger_rules'))return [{rule_code:'STK-09B',enabled:true}];
+    if(query.includes('from public.journal_entries'))return headers;
+    if(query.includes('from public.journal_lines'))return [{account_code:'131.400',debit:'10.00',credit:'0.00',branch:'Chicago'}];
+    if(query.includes('ledger_source_cancellations'))throw Error('Ready to post');
+    return [];
+  };
+  const close=(amount,branch)=>postPayment({},{
+    inventoryReturnPoId:po,entryDate:'2026-11-01',eventType:'created',
+    categories:[{ruleCode:'STK-09B',transactionType:'Close return',postings:[
+      {debitAccount:{number:'004.014'},creditAccount:{number:'131.400'},amount,branch}
+    ]}]
+  },{inventory:true,allowAdditionalCategories:true,transaction:tx});
+  await assert.rejects(()=>close('10.01','Chicago'),/Closing cost/);
+  await assert.rejects(()=>close('10.00','Milwaukee'),/Closing cost/);
+  await assert.rejects(()=>close('10.00','Chicago'),/Ready to post/);
+  headers.push({...opening,id:'cancelled',rule_code:'STK-09C'});
+  await assert.rejects(()=>close('10.00','Chicago'),/open vendor return/);
+  headers.length=0;
+  await assert.rejects(()=>close('10.00','Chicago'),/open vendor return/);
+});
+
+test('all bill applications on one payment share one remaining vendor credit',async()=>{
+  const tx=async strings=>{
+    const query=strings.join('?');
+    if(query.includes('from public.accounts'))return [{code:'211.100',is_postable:true}];
+    if(query.includes('from public.ledger_rules'))return [{rule_code:'PAY-11',enabled:true}];
+    if(query.includes('as remaining'))return [{remaining:'12.00'}];
+    if(query.includes('ledger_source_cancellations'))throw Error('Ready to post');
+    return [];
+  };
+  const use=amount=>postPayment({},{
+    paymentRecordId:id(5),entryDate:'2026-11-01',eventType:'sent',
+    categories:[1,2].map(n=>({ruleCode:'PAY-11',transactionType:'Apply credit',entryKey:id(n),postings:[
+      {debitAccount:{number:'211.100'},creditAccount:{number:'211.100'},amount,
+       debitInvoiceRecordId:id(n),creditInvoiceRecordId:id(3)}
+    ]}))
+  },{transaction:tx});
+  await assert.rejects(()=>use('6.01'),/exceeds the unused/);
+  await assert.rejects(()=>use('6.00'),/Ready to post/);
+});
