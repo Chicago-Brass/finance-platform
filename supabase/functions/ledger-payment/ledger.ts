@@ -405,6 +405,12 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
         event.categories.some(category => category.ruleCode === "EXP-16" || category.ruleCode === "PAY-08"))
       throw new PostingError("This vendor payment has already been posted by inventory.", "23505");
     if (originals.some((header) => !header.source_event_type)) throw new PostingError("Existing source journals lack lifecycle metadata; review them before replaying this event.", "23505");
+    // A classification change must never create a second AP debit for the same invoice.
+    if (source.tableId === INVOICE_TABLE) {
+      const owners = new Set([...originals.map(h => h.rule_code), ...event.categories.map(c => c.ruleCode)]);
+      if (owners.has("EXP-37") && owners.has("INV-08"))
+        throw new PostingError("A vendor credit and a purchase rebate cannot both post for one invoice.", "23505");
+    }
     const priorRules = originals.filter((header) => header.source_event_type === event.eventType).map((header) => JSON.stringify([header.rule_code, header.source_entry_key])).sort();
     const plans: { header: JournalHeader; lines: JournalLine[] }[] = [];
     const currentRules: string[] = [];
@@ -479,7 +485,7 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
               existing.source_event_type !== "sent" || inventoryAccountTotals(prior, "payment") !== inventoryAccountTotals(lines, "payment"))
             throw new PostingError("The posted vendor payment date, amount, account, or invoice allocation changed.", "23505");
         } else {
-          const expected = retainDirectPayrollExpense(ruleCode, actual, lines);
+          const expected = retainPostedClassification(ruleCode, actual, lines);
           assertReplay(existing, header, prior, adjusted ? netLines(expected) : expected, adjusted);
         }
         result.results.push({ ...resultIdentity, status: "duplicate", journalEntryId: existing.id! });
@@ -553,7 +559,12 @@ function normalizeReclassifiedBill(lines: JournalLine[], adjustments: JournalHea
     : lines;
 }
 
-function retainDirectPayrollExpense(ruleCode: string, original: JournalLine[], lines: JournalLine[]): JournalLine[] {
+function retainPostedClassification(ruleCode: string, original: JournalLine[], lines: JournalLine[]): JournalLine[] {
+  // Preserve a reviewed branch when a rebate invoice has no source branch on replay.
+  if (ruleCode === "EXP-37" && original.length === 2 && original[0].branch &&
+      original[0].branch === original[1].branch && lines.every(line => !line.branch)) {
+    return lines.map(line => ({ ...line, branch: original[0].branch }));
+  }
   // Some historical EXP-23 payments were booked directly to expense before monthly accruals began.
   if (ruleCode !== "EXP-23" || !original.some(line => line.account_code === "005.103") ||
       original.some(line => line.account_code === "241.300")) return lines;
@@ -585,10 +596,10 @@ async function guardVendorCreditUse(tx: TransactionSql, plans: {header: JournalH
     const [balance] = await tx`select sum(l.debit-l.credit)::text as remaining
       from public.journal_entries e join public.journal_lines l on l.entry_id=e.id
       where l.account_code='211.100' and l.invoice_ref=${[id]}::text[]
-        and e.rule_code in ('INV-08','EXP-32','PAY-11','PAY-13') and e.reverses_entry_id is null
+        and e.rule_code in ('INV-08','EXP-32','EXP-37','PAY-11','PAY-13') and e.reverses_entry_id is null
         and (e.status='posted' or (e.status='pending' and e.rule_code in ('PAY-11','PAY-13')))
         and not exists (select 1 from public.journal_entries r where r.reverses_entry_id=e.id and r.status='posted')
-      having bool_or(e.rule_code in ('INV-08','EXP-32'))`;
+      having bool_or(e.rule_code in ('INV-08','EXP-32','EXP-37'))`;
     // Pre-cutover source credits can exist only in FIN. Their source check lives in the payment calculator.
     if (balance && uses.get(id)! > parseCents(balance.remaining))
       throw new PostingError("Payment exceeds the unused vendor credit or refund.", "23505");
@@ -839,9 +850,9 @@ export async function adjustSourceAmount(
       }
       const adjustments = headers.filter(header => adjustsJournal(header, base));
       const original = normalizeReclassifiedBill(postedRules ? postedLines.get(base.id!)! : await readLines(tx, base.id!), adjustments);
-      const newLines = retainDirectPayrollExpense(ruleCode, original, sourceLines);
+      const newLines = retainPostedClassification(ruleCode, original, sourceLines);
       const oldLines = prior
-        ? retainDirectPayrollExpense(ruleCode, original, expandPostings(source, prior.category.postings, catalog, auditLink))
+        ? retainPostedClassification(ruleCode, original, expandPostings(source, prior.category.postings, catalog, auditLink))
         : original;
       let posted = netLines(original);
       let baselineVerified = !!postedRules || differenceLines(oldLines, posted).length === 0;

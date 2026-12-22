@@ -14,16 +14,16 @@ export const CHART = {
     "row": 38,
     "name": "Vendor purchase rebate invoice",
     "status": "Fully",
-    "trigger": "Uncanceled negative AP Non-Sales Tax invoice with one linked account, 004.011",
+    "trigger": "Uncanceled negative AP - Credit or AP - Expenses (Non-Sales Tax) invoice with one linked account, 004.011",
     "mapping": "Use the absolute invoice amount, invoice date and normalized invoice branch. Debit 211.100 and credit 004.011.",
-    "clarification": "Standalone vendor rebates are separate from early-payment discount lines and card rebates."
+    "clarification": "Use EXP-37 even for rebates linked to a Return PO. Early-payment discount lines and card rebates use separate rules."
   },
   "EXP-38": {
     "sheet": "Category - Expenses",
     "row": 39,
     "name": "Vendor purchase rebate receipt",
     "status": "Fully",
-    "trigger": "Sent negative regular bank payment linked to one eligible, fully matched posted rebate invoice",
+    "trigger": "Sent negative regular bank payment linked to one fully matched posted AP - Expenses (Non-Sales Tax) rebate invoice",
     "mapping": "Use the absolute payment amount and Payment Date. Carry the invoice branch. Debit the linked bank and credit 211.100.",
     "clarification": "The original rebate must be posted and available in full before the receipt can post."
   },
@@ -321,8 +321,8 @@ export const CHART = {
     "name": "Record a vendor credit",
     "status": "Fully",
     "trigger": "[Record]\nInvoices\n\n[Primary]\nEvery day at 11:00 PM America/Chicago\n\n[Secondary]\nDashboard Sync Button\nManual Webhook (full or single record)",
-    "mapping": "[Field Mapping]\nAmount = ABS(Invoices.Invoice Amount)\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch; if blank, use Invoices.Branch (from Linked Transaction) if one distinct value\nDebit = 211.100\nCredit = 004.014 for returns, otherwise the linked 004.011 or 143.300\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Source Purchase Order for Credits or Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoices.Invoice ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\n211.100: Accounts Payable -> Supabase 211.100\n004.014: Unrecovered Return Costs -> Supabase 004.014",
-    "clarification": "AP - Credit or negative AP - Product return. Use Return PO or return transaction evidence. Other credits need a verified supported account.",
+    "mapping": "[Field Mapping]\nAmount = ABS(Invoices.Invoice Amount)\nDate = Invoices.Invoice Date\nBranch = Invoices.Branch; if blank, use Invoices.Branch (from Linked Transaction) if one distinct value\nDebit = 211.100\nCredit = 004.014 for returns, otherwise the linked 143.300\n\n[Other Field Mapping]\nVendor Reference = Invoices.Linked Vendors\nClient Reference = Invoices.Linked Client\nStaff Reference = Invoices.Linked Staff\nTransaction Reference = Invoices.Linked Transaction\nPO Reference = Source Purchase Order for Credits or Related Purchase Order\nState References = Invoices.States & Sales Tax Rates\nSource Record Name = Invoices.Invoice ID\nClient Names = Primary names of linked client records, when available\nVendor Names = Primary names of linked vendor records, when available\nReference Number = Invoices.Invoice ID (Short), when one linked invoice is identified\n\n[Account Mapping]\n211.100: Accounts Payable -> Supabase 211.100\n004.014: Unrecovered Return Costs -> Supabase 004.014",
+    "clarification": "AP - Credit or negative AP - Product return. Exclude 004.011 rebates handled by EXP-37. Use Return PO or return transaction evidence. Other credits need a verified supported account.",
     "sheet": "Category - Expenses"
   },
   "INV-09": {

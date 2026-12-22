@@ -441,10 +441,13 @@ test('cash settles only the remaining vendor credit, without another recovery',a
  const f=fixture(),rule=PAYMENT_CATEGORIES.find(c=>c.code==='PAY-13');
  f.invoice.fields[I.vendorTypeAP]={name:'AP - Credit'};
  f.invoice.fields[I.application]={name:'Cash Refund'};
- const history=async()=>[{account:'211.100',rule:'INV-08',cents:2000},{account:'211.100',rule:'PAY-11',cents:-770}];
+ let owner='INV-08';
+ const history=async()=>[{account:'211.100',rule:owner,cents:2000},{account:'211.100',rule:'PAY-11',cents:-770}];
  const evaluate=()=>createCategoryEvaluator(f.client,null,null,history)(rule,f.payment);
  const p=pair(await evaluate(),'0747','211.100','12.30');
  assert.deepEqual(p.invoiceRecordIds,['invoice']);
+ owner='EXP-37';
+ pair(await evaluate(),'0747','211.100','12.30');
  f.payment.fields[P.amount]=-12.31;
  await assert.rejects(evaluate,/remaining posted vendor credit/);
  f.payment.fields[P.amount]=-12.3;

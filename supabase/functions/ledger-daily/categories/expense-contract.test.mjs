@@ -186,6 +186,13 @@ test('standalone vendor rebate bills and full receipts use the linked accounts a
  f.payment.fields[P.sent]=false;
  assert.deepEqual(postings(await f.evaluate('EXP-38',PAYMENT)),[]);
  f.invoice.fields[I.vendorType]={name:'AP - Credit'};
+ f.payment.fields[P.sent]=true;
+ assert.deepEqual(postings(await f.evaluate('EXP-37',INVOICE)).map(pair),[['211.100','004.011',2091.53]]);
+ assert.deepEqual(postings(await f.evaluate('EXP-38',PAYMENT)),[]);
+ f.invoice.fields[I.cancelled]=true;
+ assert.deepEqual(postings(await f.evaluate('EXP-37',INVOICE)),[]);
+ f.invoice.fields[I.cancelled]=false;
+ f.invoice.fields[I.amount]=10;
  assert.deepEqual(postings(await f.evaluate('EXP-37',INVOICE)),[]);
 });
 

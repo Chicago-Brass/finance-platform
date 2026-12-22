@@ -28,7 +28,8 @@ AP means Accounts Payable (211.100). GRNI means goods received but not yet invoi
 | STK-12A | Approved shortage | 009.102 | 131.300 |
 | STK-12B | Approved overage | 131.300 | 009.102 |
 | EXP-04 / EXP-15 internal | Display-only vendor bill | 006.005 | AP |
-| EXP-08 / INV-08 internal | Vendor issues a return credit invoice | AP on credit invoice | 004.014 |
+| EXP-37 | Negative AP credit or non-sales-tax expense invoice linked only to 004.011 | AP | 004.011 |
+| EXP-08 / INV-08 internal | Vendor issues a return credit invoice excluding 004.011 rebates | AP on credit invoice | 004.014 |
 | EXP-09 / PAY-11 internal | Apply credit to bill | AP on bill | AP on source credit |
 | EXP-10 / EXP-32 internal | Direct return refund invoice without a previously booked credit | AP on refund invoice | 004.014 |
 | EXP-11 / PAY-13 internal | Vendor sends cash | Linked bank | AP on refund or existing credit |

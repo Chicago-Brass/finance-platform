@@ -15,7 +15,9 @@ const paychexInvoice = (q: FormulaBuilder) => and(expenseInvoice(q), q.includes(
 const staffInvoice = (q: FormulaBuilder) => invoiceType(q, "AP - Staff");
 const prepaidInvoice = (q: FormulaBuilder) => and(invoiceType(q, "AP - Assets"), q.eq(T.invoices, I.prepaid, 1), `${q.field(T.invoices, I.accounts)}!=""`);
 const invoiceAccount = (q: FormulaBuilder, code: string) => q.includes(T.invoices, I.accounts, code);
-const vendorRebate = (q: FormulaBuilder) => and(expenseInvoice(q), invoiceAccount(q, "004.011"), `${q.field(T.invoices, I.amount)}<0`);
+const rebateFields = (q: FormulaBuilder) => and(invoiceAccount(q, "004.011"),
+    `NOT(FIND("::split::",ARRAYJOIN(${q.field(T.invoices, I.accounts)},"::split::")))`, `${q.field(T.invoices, I.amount)}<0`);
+const vendorRebate = (q: FormulaBuilder) => and(expenseInvoice(q), rebateFields(q));
 const operatingAccounts = (q: FormulaBuilder) => or(...OPERATING_EXPENSE_ACCOUNTS.map(code => invoiceAccount(q, code)));
 const lineAccounts = (q: FormulaBuilder, codes: string[]) => and(or(...codes.map(code => q.includes(T.lines, L.accounts, code))), `LEN(${q.field(T.lines, L.amount)}&"")>0`);
 const fromInvoices = (filter: CategoryDefinition["filter"], linksFieldId: string = I.payments): CategoryDefinition["related"] => ({ tableId: T.invoices, filter, linksFieldId });
@@ -39,7 +41,8 @@ function linePayment(code: string, name: string, codes: string[], vendor = "AP -
 const deferred = (code: string, name: string, tableId: string = T.invoices) => expense(code, name, tableId, () => "FALSE()", { status: "deferred" });
 
 export const EXPENSE_CATEGORIES: CategoryDefinition[] = [
-    expense("EXP-37", "Vendor purchase rebate invoice", T.invoices, vendorRebate),
+    expense("EXP-37", "Vendor purchase rebate invoice", T.invoices,
+        q => and(or(expenseInvoice(q), invoiceType(q, "AP - Credit")), rebateFields(q))),
     expense("EXP-38", "Vendor purchase rebate receipt", T.payments,
         q => and(q.eq(T.payments, P.sent, 1), `${q.field(T.payments, P.amount)}<0`), { related: fromInvoices(vendorRebate) }),
     expense("EXP-01", "Operating expense invoice", T.invoices, q => and(expenseInvoice(q), operatingAccounts(q), q.eq(T.invoices, I.noVendorBill, 0))),

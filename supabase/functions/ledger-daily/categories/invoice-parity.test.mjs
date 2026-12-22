@@ -438,8 +438,10 @@ test('a signed product return has one owner, while linked non-return credits ret
  f.invoice.fields[I.creditOrders]=[];
  f.invoice.fields[I.vendorTypeAP]={name:'AP - Credit'};
  await assert.rejects(()=>f.evaluate('INV-08'),/classification/);
- for (const code of ['004.011','143.300']) {
-  f.invoice.fields[I.accounts]=links(f.account(code));
-  assert.equal((await f.evaluate('INV-08')).categories[0].postings[0].creditAccount.number,code);
- }
+ f.invoice.fields[I.accounts]=links(f.account('143.300'));
+ assert.equal((await f.evaluate('INV-08')).categories[0].postings[0].creditAccount.number,'143.300');
+ f.invoice.fields[I.accounts]=links(f.account('004.011'));
+ assert.equal(await f.evaluate('INV-08'),null);
+ f.invoice.fields[I.creditOrders]=links(id(33));
+ assert.equal(await f.evaluate('INV-08'),null);
 });

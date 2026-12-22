@@ -314,6 +314,9 @@ export function createCategories(client, customerBalance, readProductHistory) {
         if (invoice.text(I.type) !== "AP" || invoice.value(I.cancelled)) return;
         const signedProduct = invoice.text(I.vendorTypeAP) === "AP - Product" && invoice.value(I.amount) < 0;
         if (!signedProduct && invoice.text(I.vendorTypeAP) !== "AP - Credit") return;
+        // Rebate classification takes precedence even when the credit links a Return PO.
+        const linkedAccount = ids(invoice, I.accounts).length ? await singleAccount(invoice, I.accounts, "Vendor credit") : null;
+        if (linkedAccount === "004.011") return;
         const amount = Math.abs(moneyUnits(invoice.value(I.amount), 2, "Invoice Amount"));
         if (!amount) return;
         const refs = invoiceContext(data, [invoice]);
@@ -321,8 +324,8 @@ export function createCategories(client, customerBalance, readProductHistory) {
         let account = "004.014";
         if (!await isReturnRecovery(client, invoice)) {
             if (signedProduct) return;
-            account = await singleAccount(invoice, I.accounts, "Non-return vendor credit");
-            if (!["004.011", "143.300"].includes(account)) throw new Error("Verify the vendor credit classification before posting.");
+            if (linkedAccount !== "143.300") throw new Error("Verify the vendor credit classification before posting.");
+            account = linkedAccount;
         }
         if (signedProduct && (await readProductHistory?.(invoice.id) ?? []).some(row => ["STK-04A","STK-04B","EXP-15"].includes(row.rule))) return;
         addResult(results, "Vendor Credit Memo", "211.100", account, amount, refs);

@@ -226,7 +226,9 @@ export async function runAmountAdjustments({ client, runs, ledger, job, amountRu
           if (!matches.length) throw new Error("Changed source no longer matches an amount posting rule.");
           const { event: matched } = matches[0];
           category = matches[0].category;
-          if (tableId === INVOICES && category.code === "INV-08" &&
+          const vendorCredit = category.code === "INV-08" || (category.code === "EXP-37" &&
+            source.text(invoiceWorkerFields.INVOICE_FIELDS.vendorTypeAP) === "AP - Credit");
+          if (tableId === INVOICES && vendorCredit &&
               (Number(baseline) >= 0 || Number(target) >= 0 ||
                 source.text(paymentSentFields.INVOICE_FIELDS.application) !== "Credit to Another Order" ||
                 hasValue(source.value(VENDOR_CREDIT_FIELDS.recipientInvoices)) ||
@@ -243,7 +245,7 @@ export async function runAmountAdjustments({ client, runs, ledger, job, amountRu
               : undefined;
             const paymentRules = receiptRule ? [receiptRule] : cashPaymentRules;
             if (!Array.isArray(links) || !links.length || !paymentRules.length || links.some(link => typeof link?.id !== "string") ||
-                (discountInvoice ? links.length !== 1 : ["EXP-32", "INV-08"].includes(category.code) ||
+                (discountInvoice ? links.length !== 1 : category.code === "EXP-32" || vendorCredit ||
                   (invoiceType !== "AP" && (!receiptRule || links.length !== 1)) ||
                   INVOICE_CREDIT_FIELDS.some(field => hasValue(source.value(field)))))
               throw new Error("Invoice has linked payments or credits and needs allocation review.");

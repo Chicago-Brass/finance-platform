@@ -36,6 +36,12 @@ these deposits.
 
 ## Signed vendor returns
 
+EXP-37 owns uncanceled negative AP - Credit and AP - Expenses (Non-Sales Tax)
+invoices linked solely to 004.011. Debit 211.100 and credit 004.011 once per invoice.
+INV-08 excludes these rebates even with a return PO. AP credits settle via PAY-11
+or PAY-13. EXP-38 remains for non-sales-tax expense receipts only. PAY-10 continues
+to handle separate early-payment discount lines.
+
 INV-08 handles signed vendor returns. A verified credit debits AP and credits 004.014.
 STK-04A skips those credits. Only the inventory worker clears 131.400. Mixed return and
 ordinary PO credits require review. An application moves AP between the bill and credit.

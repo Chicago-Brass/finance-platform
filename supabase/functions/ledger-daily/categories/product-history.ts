@@ -65,7 +65,7 @@ export function readProductHistory(sql: Sql): ReadProductHistory {
           where reversal.reverses_entry_id=e.id and reversal.status in ('posted','pending'))
         and l.invoice_ref @> ${[invoiceId]}::text[] and cardinality(l.invoice_ref)=1
         and ((e.rule_code in ('EXP-15','STK-04A','STK-04B') and e.source_record_id=${invoiceId} and (l.account_code in ('004.010','922.000','131.300','131.400') or l.account_code=any(${DISPLAY_PRODUCT_COST_ACCOUNTS}::text[])))
-          or (e.rule_code in ('STK-07','EXP-16','PAY-08','PAY-10','PAY-11','PAY-12','PAY-30','INV-08','EXP-32','PAY-13') and l.account_code='211.100'))
+          or (e.rule_code in ('STK-07','EXP-16','PAY-08','PAY-10','PAY-11','PAY-12','PAY-30','INV-08','EXP-32','EXP-37','PAY-13') and l.account_code='211.100'))
       group by 1,2,3,4`;
     return rows.map(row => {
       const cents = Number(row.cents);

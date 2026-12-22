@@ -155,15 +155,16 @@ export function createCategories(client, readProductHistory) {
         return state;
     }
 
-    async function vendorRebateCents(invoice) {
-        if (!invoiceMatches(invoice, "AP - Expenses (Non-Sales Tax)") || !(invoice.value(I.amount) < 0)) return null;
+    async function vendorRebateCents(invoice, includeCredits = false) {
+        const eligible = invoiceMatches(invoice, "AP - Expenses (Non-Sales Tax)") || (includeCredits && invoiceMatches(invoice, "AP - Credit"));
+        if (!eligible || !(invoice.value(I.amount) < 0)) return null;
         const accounts = ids(invoice, I.accounts);
         if (accounts.length !== 1 || (await accountNumbers(accounts))[0] !== "004.011") return null;
         return -moneyUnits(invoice.value(I.amount), 2, "Vendor rebate invoice amount");
     }
 
     async function handleVendorRebateInvoice(data, results) {
-        const cents = await vendorRebateCents(data.invoice);
+        const cents = await vendorRebateCents(data.invoice, true);
         if (cents) await addResult(results, data, "Vendor purchase rebate invoice", "211.100", "004.011", cents, [data.invoice]);
     }
 

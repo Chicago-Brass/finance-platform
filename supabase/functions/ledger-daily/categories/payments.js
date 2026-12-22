@@ -209,7 +209,7 @@ export function createCategories(client, customerBalance, loanOpening, readProdu
             const available=history.filter(item=>item.account==="211.100" && item.source!==data.payment.id)
                 .reduce((balance,item)=>balance+item.cents,0);
             if ((readProductHistory || links.length || credits.includes(row)) &&
-                (cents<=0 || cents>available || !history.some(item=>["INV-08","EXP-32"].includes(item.rule))))
+                (cents<=0 || cents>available || !history.some(item=>["INV-08","EXP-32","EXP-37"].includes(item.rule))))
                 throw new Error("Refund exceeds the remaining posted vendor credit or the credit is missing.");
             postings.push({debitAccount:{number:account},creditAccount:{number:"211.100"},amount:(cents/100).toFixed(2),...context(data,[credit])});
         }
