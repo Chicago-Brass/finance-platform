@@ -41,6 +41,8 @@ function events({ id, fields: data }, source, suffix, amount, from, to) {
 
 export function salesMilestones(record, from, to) {
   if (record.fields[fields.type]?.includes("Display Transaction")) return [];
+  // A conversion qualifies the sale even when it predates the delivery window.
+  if (!record.fields[fields.converted]) return [];
   return events(record, fields, "", record.fields[fields.amount], from, to);
 }
 

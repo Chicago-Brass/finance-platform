@@ -133,9 +133,11 @@ and disposals use the storage branch except Milwaukee journal 39. Customer dispo
 remain in 004.012. This comparison does not post inventory or change opening balances.
 
 Product Revenue (004.001) and COGS (004.010) use FIN MTA Extended Price and Extended Cost.
-Exclude Display. Include signed returns. Each view requires only its own calendar date, with no
-status, return reason or other date requirement. Converted uses Converted Date (Rollup).
-Delivered uses Delivered Date. For a full 2026 comparison each date runs from January 1 through
+Exclude Display and include signed returns. Converted uses Converted Date (Rollup).
+Delivered uses Delivered Date. Delivered Product Revenue also requires a nonblank Converted
+Date (Rollup), even if it falls outside the reporting period. Delivered COGS requires no
+conversion date. Neither account filters by status or return reason.
+For a full 2026 comparison the reporting date runs from January 1 through
 December 31 inclusive. Scheduled scans run through the current Chicago date.
 
 Coordination (004.002) uses FIN Transactions.Coordination once per transaction, by Clear to Purchase

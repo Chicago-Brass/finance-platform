@@ -36,10 +36,11 @@ test("only display transactions are excluded from sales", () => {
   }
 });
 
-test("delivery is independent of conversion and status", () => {
+test("sales require a conversion date regardless of status", () => {
   assert.equal(evaluate({ status: "Order" }).length, 2);
   assert.deepEqual(evaluate({ status: "Quote" }).map(row => row.milestone), ["converted", "delivered"]);
-  assert.deepEqual(evaluate({ converted: null }).map(row => row.milestone), ["delivered"]);
+  for (const converted of [null, undefined, ""]) assert.deepEqual(evaluate({ converted }), []);
+  assert.deepEqual(evaluate({ converted: "2025-12-31" }).map(row => row.milestone), ["delivered"]);
 });
 
 test("zero is a recorded amount and multiple branches remain unassigned", () => {
@@ -54,6 +55,14 @@ test("returns reduce the two sales totals using their signed extended price", ()
     ["converted", -125.37], ["delivered", -125.37],
   ]);
   assert.deepEqual(evaluate({ type: ["Return Transaction"], amount: 0 }).map(row => row.amount), [0, 0]);
+});
+
+test("missing conversion excludes only product revenue on a delivered item", () => {
+  const record = { id: "item", fields: {
+    [fields.delivered]: end, [fields.amount]: 100, [fields.cost]: 60, [fields.freight]: 8,
+  } };
+  assert.deepEqual(scanPhase("items", start, end).rows([record]).map(row => row.milestone),
+    ["delivered-freight", "delivered-cogs"]);
 });
 
 test("delivered freight follows the item date, even when no product sale qualifies", () => {
