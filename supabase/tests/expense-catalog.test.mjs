@@ -70,7 +70,7 @@ test('Expense account metadata has the approved legs per category, with current 
  assert.equal(row('EXP-15','debit').account_code,'004.010');assert.equal(row('EXP-15','credit').account_code,'211.100');
  assert.equal(row('EXP-23','debit').account_code,'241.300');assert.equal(row('EXP-23','credit').account_selector,'expense_payment_account');
  assert.deepEqual(rows.filter(r=>r.rule_code==='EXP-23' && r.side==='debit').map(r=>r.account_code),['241.300','005.103']);
- assert.deepEqual(rows.filter(r=>r.rule_code==='EXP-33' && r.side==='debit').map(r=>r.account_code),['007.008','007.009','007.010']);
+ assert.deepEqual(rows.filter(r=>r.rule_code==='EXP-33' && r.side==='debit').map(r=>r.account_code),['212.100','212.200','212.300']);
  assert.equal(row('EXP-02','credit').account_selector,'credit_card');
  for(const code of ['EXP-14','EXP-16','EXP-17','EXP-18','EXP-19','EXP-20','EXP-21','EXP-26','EXP-27']){
   assert.equal(row(code,'debit').account_code,'211.100');assert.equal(row(code,'credit').account_selector,'expense_payment_account');
@@ -97,6 +97,7 @@ test('reapplying the Expense and current catalog migrations plus seed preserves 
  await sql.unsafe(fs.readFileSync(new URL('../migrations/20261216230500_restore_ledger_conformance_mappings.sql',import.meta.url),'utf8'));
  await sql.unsafe(fs.readFileSync(new URL('../migrations/20261217203131_add_sales_tax_expense.sql',import.meta.url),'utf8'));
  await sql.unsafe(fs.readFileSync(new URL('../migrations/20261217213630_align_tax_and_payroll_rule_catalog.sql',import.meta.url),'utf8'));
+ await sql.unsafe(fs.readFileSync(new URL('../migrations/20261223000100_state_sales_tax_payable.sql',import.meta.url),'utf8'));
  assert.deepEqual(await unrelated(),before,'Replaying current chart metadata must preserve business metadata, enabled switches and journals.');
  assert.deepEqual(await lineRows(),pairs,'The old seed cannot restore obsolete Expense payroll/tax legs.');
  const removed=await sql`select rule_code,active,enabled from public.ledger_rules where rule_code in ('INV-01','INV-03','INV-04','INV-05','INV-06') order by rule_code`;

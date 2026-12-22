@@ -262,6 +262,7 @@ export const invoiceWorkerFields = {
     amount: "fldm5nXoW7MrwjkhW", paymentProportion: "fld9UHq6aOrCVzmwL", date: "fldSungTQU5nIEIvi", accounts: "fldT5u0prSS8G1H4x",
     freight: "fld7NZi8HXnSEfZyN",
     coordination: "fldeikkZvNv5M1rTe",
+    salesTax: "fldS9O2k2JUbbU3Sq", // Total Sales Tax rolls up the entire transaction.
     payments: "fldeNFOgl9OBHPlNm", originalCreditPayment: "fldaM48U1oEQRnI4Z", ...INVOICE_BRANCH_FIELDS, vendors: "fld77UN3hpnMagzkj",
     clients: "fld9aY5ze2BbaoWG5", staff: "fldJXrFmx3Y6Szxa5", transactions: "fldxUmaAhUJjAGnrw",
     purchaseOrders: "fldcIaoLYHgegP17m", states: "fld3kO1XElo5S3Hhy",
@@ -269,7 +270,7 @@ export const invoiceWorkerFields = {
   PAYMENT_FIELDS: { ...expenseWorkerFields.PAYMENT_FIELDS, generatedCredits: "fldTFJk0nOKA1Us6O" },
   SHIPPING_FIELDS: { shipped: "fldT5SpQIhqNKSpsq", date: "fldGfOdjTKM2AqznR",
     mtas: "fldkAdTo7X05U5HuJ", transactions: "fldOG66uC3CWkKSAO" },
-  TRANSACTION_FIELDS: { invoices: "fldm8qyxxm7LQMvuB", number: "fldF3GSkEg033ncMH", type: "fldCRUjUEAJbxVgVf", branch: "fldAJSuXdZEY64gqN" },
+  TRANSACTION_FIELDS: { taxState: "fldu47slQmiZyfjwH", invoices: "fldm8qyxxm7LQMvuB", number: "fldF3GSkEg033ncMH", type: "fldCRUjUEAJbxVgVf", branch: "fldAJSuXdZEY64gqN" },
   MTA_FIELDS: { amount: "fldElYiiX73vjQxDC", legacyAmount: "fldfkUx44zs8bTvB2", transactions: "fld6RupcJ9OHRhYIz", branch: "fldio1eQK3rm26DJW", states: "fldUDSoJo5Iu3Yx1G" },
   ACCOUNT_FIELDS: paymentSentFields.ACCOUNT_FIELDS,
 } as const;

@@ -195,11 +195,11 @@ test('sales tax payment posts only the matching allocation when Sent',async()=>{
  f.payment.fields[P.sent]=false;
  assert.deepEqual(postings(await f.evaluate('EXP-34',PAYMENT)),[]);
 });
-test('sales tax invoices expense the bill and keep the linked state for routing',async()=>{
- for(const [account,expense] of [['212.100','007.008'],['212.200','007.009'],['212.300','007.010'],['007.009','007.009']]){
+test('sales tax invoices clear the state liability and keep the linked state for routing',async()=>{
+ for(const [account,payable] of [['212.100','212.100'],['212.200','212.200'],['212.300','212.300'],['007.009','212.200']]){
   const f=fixture({vendor:'AP - Expenses (Sales Tax)',account});
   f.invoice.fields[I.amount]=60;
-  assert.deepEqual(postings(await f.evaluate('EXP-33',INVOICE)).map(pair),[[expense,'211.100',60]]);
+  assert.deepEqual(postings(await f.evaluate('EXP-33',INVOICE)).map(pair),[[payable,'211.100',60]]);
   assert.deepEqual(postings(await f.evaluate('EXP-01',INVOICE)),[]);
   f.invoice.fields[I.branch]=null;
   f.invoice.fields[I.transactionBranch]=['Overhead'];
@@ -644,7 +644,7 @@ test('a sales-tax bill records gross tax, net cash, and one separate discount',a
   const invoice=postings(await f.evaluate('EXP-33',INVOICE))[0];
   const payment=postings(await f.evaluate('EXP-34',PAYMENT))[0];
   const adjustment=(await createCategoryEvaluator(f.client)(CATEGORIES.find(c=>c.code==='PAY-10'),line)).categories[0].postings[0];
-  assert.deepEqual(pair(invoice),['007.009','211.100',gross]);
+  assert.deepEqual(pair(invoice),['212.200','211.100',gross]);
   assert.deepEqual(pair(payment),['211.100','112.100',Math.round(net*100)/100]);
   assert.deepEqual(pair(adjustment),['211.100','004.011',discount]);
   for(const posting of [invoice,payment,adjustment])assert.deepEqual(posting.branch,['Milwaukee']);

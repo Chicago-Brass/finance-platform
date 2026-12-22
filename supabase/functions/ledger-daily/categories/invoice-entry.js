@@ -1,4 +1,5 @@
 // Invoice Entry categories. The source owns its journal links; the generic writer records final account pairs.
+import { salesTaxPayable } from "../../_shared/sales-tax-accounts.ts";
 import { combinedInvoiceBranches, invoiceBranches } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, CARD_REBATE_INCOME, invoiceWorkerFields as fields } from "../definitions.ts";
 import { OPERATING_EXPENSE_ACCOUNT_MAPPING } from "../rules/expense-accounts.ts";
@@ -19,7 +20,16 @@ export function createCategories(client, customerBalance) {
 
     async function handleDepositInvoice(data, results) {
         if (!isDeposit(data.invoice)) return;
-        await addInvoice(results, data, "Deposit Invoice Created", "121.100", "221.100");
+        const invoice = data.invoice;
+        const gross = moneyUnits(invoice.value(I.amount), 2, "Deposit Invoice Amount");
+        if (!gross) return;
+        const category = "Deposit Invoice Created";
+        const context = invoiceContext(data, [invoice]);
+        const pairs = [];
+        const charges = await invoiceCharges(invoice, gross);
+        addResult(pairs, category, "121.100", "221.100", gross - charges.tax, context);
+        if (charges.tax) addResult(pairs, category, "121.100", charges.payable, charges.tax, context);
+        results.push({ category, postings: pairs.flatMap(pair => pair.postings) });
     }
     async function handleDepositPayment(data, results) {
         if (!sent(data)) return;
@@ -39,14 +49,15 @@ export function createCategories(client, customerBalance) {
         if (!deposits.length) return;
         if (deposits.length !== 1) throw new Error("Transaction must identify exactly one deposit invoice; multiple deposit allocation is not defined.");
         const deposit = deposits[0];
-        const depositCents = moneyUnits(deposit.value(I.amount), 2, "Deposit Invoice Amount");
-        if (depositCents < 0) throw new Error("Deposit invoice amount must be nonnegative.");
+        const gross = moneyUnits(deposit.value(I.amount), 2, "Deposit Invoice Amount");
+        if (gross < 0) throw new Error("Deposit invoice amount must be nonnegative.");
         // Pre-2026 deposits already released against the historical opening balance.
         const legacy = deposit.text(I.date).slice(0, 10) < "2026-01-01";
         const owner = firstCustomerInvoice(invoices);
         const fees = owner?.id === deposit.id
-            ? revenueFees(deposit, depositCents, !legacy)
-            : { freight: 0, coordination: 0 };
+            ? orderCharges(deposit, transaction, gross, legacy)
+            : { freight: 0, coordination: 0, tax: 0 };
+        const depositCents = gross - fees.tax;
         const history = await shipmentHistory(transaction);
         const index = history.findIndex(shipment => shipment.id === data.record.id);
         if (index < 0) throw new Error("Current shipment is missing from the linked transaction history.");
@@ -124,21 +135,41 @@ export function createCategories(client, customerBalance) {
         // Transaction freight can be present even on an approved zero-dollar full invoice.
         if (gross === 0) return;
         const context = invoiceContext(data, [invoice]);
-        if (invoice.text(I.kind) !== "Full Invoice" || !(invoice.value(I.freight) || invoice.value(I.coordination)?.some(value => value != null && value !== 0))) {
-            addResult(results, category, "121.100", "004.001", gross, context);
-            return;
-        }
-        const transactionIds = ids(invoice, I.transactions);
-        if (transactionIds.length !== 1) throw new Error("A full invoice with freight or coordination must link exactly one transaction.");
-        const transaction = await client.readRecord(T.transactions, transactionIds[0], Object.values(fields.TRANSACTION_FIELDS));
-        if (!transaction) throw new Error("Freight transaction is missing.");
+        const charges = invoice.text(I.kind) === "Full Invoice"
+            ? await invoiceCharges(invoice, gross)
+            : { freight: 0, coordination: 0, tax: 0 };
+        addRevenueSplit(results, category, "121.100", gross, charges, context);
+    }
+
+    // These lookups repeat on every invoice. Only the owner can split them.
+    async function invoiceCharges(invoice, gross) {
+        const none = { freight: 0, coordination: 0, tax: 0 };
+        if (!invoice.value(I.salesTax) && !invoice.value(I.freight) &&
+            !invoice.value(I.coordination)?.some(value => value)) return none;
+        const links = ids(invoice, I.transactions);
+        if (links.length !== 1) throw new Error("Customer charges require exactly one transaction.");
+        const transaction = await client.readRecord(T.transactions, links[0], Object.values(fields.TRANSACTION_FIELDS));
+        if (!transaction) throw new Error("Customer transaction is missing.");
         const invoiceIds = ids(transaction, fields.TRANSACTION_FIELDS.invoices);
-        if (!invoiceIds.includes(invoice.id)) throw new Error("Transaction does not link this full invoice.");
+        if (!invoiceIds.includes(invoice.id)) throw new Error("Transaction does not link this invoice.");
         const invoices = await client.readRecords(T.invoices, invoiceIds, Object.values(I));
-        const fees = firstCustomerInvoice(invoices)?.id === invoice.id
-            ? revenueFees(invoice, gross)
-            : { freight: 0, coordination: 0 };
-        addRevenueSplit(results, category, "121.100", gross, fees, context);
+        if (invoices.filter(isDeposit).length > 1)
+            throw new Error("Correct multiple deposit invoices in Airtable before posting.");
+        if (firstCustomerInvoice(invoices)?.id !== invoice.id) return none;
+        return orderCharges(invoice, transaction, gross);
+    }
+
+    function orderCharges(invoice, transaction, gross, legacy = false) {
+        const amount = legacy ? 0 : moneyUnits(invoice.value(I.salesTax) ?? 0, 2, "Total Sales Tax");
+        const code = transaction.text(fields.TRANSACTION_FIELDS.taxState);
+        if (amount && !code.trim()) throw new Error("Taxable transaction is missing its sales tax state.");
+        const payable = salesTaxPayable(code);
+        const tax = payable ? amount : 0;
+        if (tax && (Math.sign(tax) !== Math.sign(gross) || Math.abs(tax) > Math.abs(gross)))
+            throw new Error("Sales tax must fit on the first customer invoice.");
+        if (gross < 0 && !invoice.value(I.freight) && !invoice.value(I.coordination)?.some(value => value))
+            return { freight: 0, coordination: 0, payable, tax };
+        return { ...revenueFees(invoice, gross - tax, !legacy), payable, tax };
     }
     function recordOrder(a, b) {
         return (a.createdTime ?? "").localeCompare(b.createdTime ?? "") || a.id.localeCompare(b.id);
@@ -155,16 +186,18 @@ export function createCategories(client, customerBalance) {
         const lookup = includeCoordination ? invoice.value(I.coordination) ?? [] : [];
         if (!Array.isArray(lookup) || lookup.length > 1)
             throw new Error("First invoice coordination must identify one transaction amount.");
-        const coordination = moneyUnits(lookup[0] ?? 0, 2, "Coordination (from Linked Transaction)");
-        if (coordination < 0 || checkedTotal(freight, coordination) > cap)
+        // Only positive coordination fees are split. A negative amount stays in the invoice net.
+        const coordination = Math.max(0, moneyUnits(lookup[0] ?? 0, 2, "Coordination (from Linked Transaction)"));
+        if (checkedTotal(freight, coordination) > cap)
             throw new Error("Freight and coordination must both fit on the first customer invoice.");
         return { freight, coordination };
     }
-    function addRevenueSplit(results, category, debit, total, { freight, coordination }, context) {
+    function addRevenueSplit(results, category, debit, total, { freight, coordination, tax = 0, payable }, context) {
         const pairs = [];
         if (freight) addResult(pairs, category, debit, "004.003", freight, context);
         if (coordination) addResult(pairs, category, debit, "004.002", coordination, context);
-        addResult(pairs, category, debit, "004.001", total - freight - coordination, context);
+        if (tax) addResult(pairs, category, debit, payable, tax, context);
+        addResult(pairs, category, debit, "004.001", total - freight - coordination - tax, context);
         if (pairs.length) results.push({ category, postings: pairs.flatMap(pair => pair.postings) });
     }
     async function handleBalancePayment(data, results, overpaymentOnly) {

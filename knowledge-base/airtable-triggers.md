@@ -103,7 +103,7 @@ remain OFF; only source-owned reversal automations remain active.
 
 | T-Chart / runtime | Owner and trigger | Posting |
 | --- | --- | --- |
-| EXP-33 / EXP-33 | Active AP sales-tax invoice linked to one supported state account | At the invoice date, debit the state expense (IL 007.008, WI 007.009, MN 007.010) and credit 211.100 for the gross invoice before discounts. |
+| EXP-33 / EXP-33 | Active AP sales-tax invoice linked to one supported state account | At the invoice date, debit the state liability (IL 212.100, WI 212.200, MN 212.300) and credit 211.100 for the gross invoice before discounts. |
 | EXP-34 / EXP-34 | Sent, uncancelled regular payment linked to an eligible sales-tax invoice | At the payment date, debit 211.100 and credit the linked payment account for the eligible share. |
 | EXP-07 / PAY-10 | Eligible early-payment discount on a fully paid AP product or state sales-tax invoice | Debit 211.100 and credit 004.011. |
 | EXP-28 / EXP-23 | Sent, uncancelled regular payment linked to a Fully Paid AP - Staff invoice with eligible 005.103 lines | At the payment date, debit 241.300 and credit the linked payment account for the validated 13th-month portion. Corrected historical payouts booked to 005.103 retain that account on replay. |

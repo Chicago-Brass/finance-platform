@@ -185,15 +185,15 @@ export function createCategories(client, readProductHistory) {
             - moneyUnits(invoice.value(I.discountTotal) ?? 0, 4, "Discount Lines Total");
         const grossCents = moneyUnits(grossUnits / 10000, 2, "Gross Sales Tax Invoice Amount");
         const state = await salesTaxAccount(invoice);
-        await addResult(results, data, "AP Sales Tax Invoice", state.expenseAccount, "211.100", grossCents, [invoice],
-            { branch: [salesTaxBranch(invoice, state.expenseAccount)] });
+        await addResult(results, data, "AP Sales Tax Invoice", state.payableAccount, "211.100", grossCents, [invoice],
+            { branch: [salesTaxBranch(invoice, state.payableAccount)] });
     }
 
     async function handleSalesTaxPayment(data, results) {
         if (!sent(data)) return;
         const invoices = data.invoices.filter(invoice => invoiceMatches(invoice, "AP - Expenses (Sales Tax)"));
         const states = await Promise.all(invoices.map(salesTaxAccount));
-        const branches = [...new Set(invoices.map((invoice, i) => salesTaxBranch(invoice, states[i].expenseAccount)))];
+        const branches = [...new Set(invoices.map((invoice, i) => salesTaxBranch(invoice, states[i].payableAccount)))];
         await addPayment(results, data, "AP Sales Tax Payment", invoices, "211.100", undefined, { branch: branches });
     }
 

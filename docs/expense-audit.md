@@ -95,11 +95,11 @@ See the [reversal guide](ledger-reversal.md) for editor links and the immutable-
   invoice debits 241.300 and credits the linked payment account for its validated 13th-month
   portion. Corrected historical payouts booked to 005.103 retain that account on replay and
   amount verification. Automatic runtime EXP-22 stays deferred.
-- EXP-33 expenses gross sales-tax bills to the state expense account (Illinois 007.008, Wisconsin
-  007.009, Minnesota 007.010) and credits regular Accounts Payable. EXP-34 settles that payable on
+- EXP-33 debits the gross state tax liability (Illinois 212.100, Wisconsin
+  212.200, Minnesota 212.300) and credits regular Accounts Payable. EXP-34 settles that payable on
   payment. The linked legacy or expense account identifies the state. Use invoice branch first,
   followed by the state branch mapping. PAY-10 (T-Chart EXP-07) uses the same branch rule for
-  sales-tax discounts. The P&L reads the expense invoices.
+  sales-tax discounts. The liability settlement stays off the P&L.
 - The historical account correction updated the original sales-tax journal lines. The original
   journal IDs, source links, and booked invoice amount changes remain the audit trail.
 - Conditional overlap notes remain for old Payment rules; those rules are disabled.

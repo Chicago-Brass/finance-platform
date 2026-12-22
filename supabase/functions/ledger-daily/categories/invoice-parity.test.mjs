@@ -364,3 +364,62 @@ test('only the first positive shipment releases freight and coordination within 
  f.invoice.fields[I.amount]=7500;
  await assert.rejects(()=>f.evaluate('INV-14',first),/must both fit/);
 });
+
+function taxableOrder(state, kind = 'Full Invoice') {
+ const f=fixture();
+ Object.assign(f.invoice.fields,{[I.kind]:{name:kind},[I.amount]:10100,[I.salesTax]:700,
+   [I.transactions]:links(id(7)),[I.freight]:100,[I.coordination]:[300]});
+ f.put(T.transactions,id(7),{[F.TRANSACTION_FIELDS.invoices]:links(f.invoice.id),[F.TRANSACTION_FIELDS.taxState]:state});
+ return f;
+}
+const creditsOf=packet=>packet.categories[0].postings.map(p=>[p.creditAccount.number,p.amount]);
+for(const [state,account] of [['IL','212.100'],['WI','212.200'],['MN','212.300'],['MI',null],['IN',null]]){
+ test('full invoice uses the transaction tax state '+state+' once and leaves AR gross',async()=>{
+  const f=taxableOrder(state);
+  const packet=await f.evaluate('INV-15');
+  assert.deepEqual(creditsOf(packet),[['004.003','100.00'],['004.002','300.00'],
+   ...(account?[[account,'700.00']]:[]),['004.001',account?'9000.00':'9700.00']]);
+  assert.ok(packet.categories[0].postings.every(p=>p.debitAccount.number==='121.100'));
+  f.payment.fields[P.amount]=10100;
+  assert.deepEqual(creditsOf(await f.evaluate('INV-16')),[['121.100','10100.00']]);
+  f.invoice.fields[I.kind]={name:'Balance Invoice'};
+  assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['004.001','10100.00']]);
+ });
+}
+test('deposit plus balance collects tax once, releases fees once and stops at the net deposit',async()=>{
+ const f=taxableOrder('IL','Deposit Invoice');
+ f.invoice.fields[I.amount]=5050;
+ const balance=f.put(T.invoices,id(55),{...f.invoice.fields,[I.kind]:{name:'Balance Invoice'}});
+ f.put(T.transactions,id(7),{[F.TRANSACTION_FIELDS.invoices]:links(balance.id,f.invoice.id),[F.TRANSACTION_FIELDS.taxState]:'IL'});
+ const deposit=await f.evaluate('INV-12');
+ assert.deepEqual(creditsOf(deposit),[['221.100','4350.00'],['212.100','700.00']]);
+ assert.deepEqual(creditsOf(await f.evaluate('INV-15',balance)),[['004.001','5050.00']]);
+ f.payment.fields[P.amount]=5050;
+ assert.deepEqual(creditsOf(await f.evaluate('INV-13')),[['121.100','5050.00']]);
+ f.shipping.fields[S.shipped]=false;
+ const first=f.addShipment(60,1200,70,'2026-11-03');
+ const second=f.addShipment(61,7800,71,'2026-11-04');
+ const third=f.addShipment(62,20,72,'2026-11-05');
+ assert.deepEqual(creditsOf(await f.evaluate('INV-14',first)),[['004.003','100.00'],['004.002','300.00'],['004.001','1200.00']]);
+ assert.deepEqual(creditsOf(await f.evaluate('INV-14',second)),[['004.001','2750.00']]);
+ assert.equal(await f.evaluate('INV-14',third),null);
+});
+test('conflicting deposits and missing tax state require source review',async()=>{
+ const f=taxableOrder('WI','Deposit Invoice');
+ const second=f.put(T.invoices,id(55),{...f.invoice.fields});
+ f.put(T.transactions,id(7),{[F.TRANSACTION_FIELDS.invoices]:links(f.invoice.id,second.id),[F.TRANSACTION_FIELDS.taxState]:'WI'});
+ await assert.rejects(f.evaluate('INV-12'),/multiple deposit/);
+ await assert.rejects(f.evaluate('INV-12',second),/multiple deposit/);
+ await assert.rejects(taxableOrder('').evaluate('INV-15'),/missing its sales tax state/);
+ f.invoice.fields[I.kind]={name:'Balance Invoice'};
+ assert.deepEqual(creditsOf(await f.evaluate('INV-12',second)),[['221.100','9400.00'],['212.200','700.00']]);
+});
+test('tax rounds to cents, skips zero invoices, excludes negative coordination and preserves signed credits',async()=>{
+ const f=taxableOrder('MN');
+ Object.assign(f.invoice.fields,{[I.amount]:0,[I.salesTax]:80.975,[I.coordination]:[-300]});
+ assert.equal(await f.evaluate('INV-15'),null);
+ f.invoice.fields[I.amount]=200;
+ assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['004.003','100.00'],['212.300','80.98'],['004.001','19.02']]);
+ Object.assign(f.invoice.fields,{[I.amount]:-200,[I.salesTax]:-80.975,[I.coordination]:[],[I.freight]:0});
+ assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['212.300','-80.98'],['004.001','-119.02']]);
+});
