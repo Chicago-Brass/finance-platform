@@ -27,6 +27,7 @@ export type AccountActivityLine = {
   clientNames: string[];
   vendorNames: string[];
   referenceNumber: string | null;
+  invoiceReference?: string | null;
   sourceRecordName: string | null;
   debit: number;
   credit: number;
@@ -70,7 +71,8 @@ export function toActivityLine(row: LedgerRow, details?: JournalPartyDetails): A
     notes: row.notes,
     auditLink: row.audit_link,
     clientNames: details?.client_names ?? [],
-    vendorNames: details?.vendor_names ?? [],
+    vendorNames: details?.vendor_names?.length ? details.vendor_names : details?.payment_display?.vendor_names ?? [],
+    invoiceReference: [...new Set(Object.values(details?.payment_display?.invoice_labels ?? {}))].sort().join(", ") || null,
     referenceNumber: details?.reference_number ?? null,
     sourceRecordName: details?.source_record_name ?? null,
     debit: cents(row.debit ?? 0),
@@ -176,7 +178,7 @@ export function filterActivityLines(lines: AccountActivityLine[], filters: Activ
     if (filters.side === "debit" && !line.debit) return false;
     if (filters.side === "credit" && !line.credit) return false;
     if (!search) return true;
-    return `${formatJournalNumber(line.entry, line.isReversal)} entry ${line.entry} ${offsetLabel(line)} ${line.notes ?? ""} ${line.date} ${line.clientNames?.join(" ") ?? ""} ${line.vendorNames?.join(" ") ?? ""} ${line.referenceNumber ?? ""} ${line.sourceRecordName ?? ""} ${line.entryRelation ?? ""}`.toLocaleLowerCase().includes(search);
+    return `${formatJournalNumber(line.entry, line.isReversal)} entry ${line.entry} ${offsetLabel(line)} ${line.notes ?? ""} ${line.date} ${line.clientNames?.join(" ") ?? ""} ${line.vendorNames?.join(" ") ?? ""} ${line.referenceNumber ?? ""} ${line.invoiceReference ?? ""} ${line.sourceRecordName ?? ""} ${line.entryRelation ?? ""}`.toLocaleLowerCase().includes(search);
   });
 }
 

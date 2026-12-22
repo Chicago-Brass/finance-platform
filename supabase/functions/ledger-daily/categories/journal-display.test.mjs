@@ -32,3 +32,28 @@ test("display labels follow the journal's posted links and tolerate unavailable 
   await addJournalDisplay(client, event);
   assert.equal(event.categories[0].display.referenceNumber, undefined);
 });
+
+test("payments retain the payment reference and use staff and both application legs", async () => {
+  const field = (id, linkedTableId) => ({ id, type: linkedTableId ? "multipleRecordLinks" : "singleLineText", options: { linkedTableId } });
+  const table = (id, ...fields) => ({ id, primaryFieldId: "name", fields: [field("name"), ...fields] });
+  const schema = { tables: [table(TABLES.invoices, field(short), field(INVOICE_FIELDS.clients, "clients"),
+    field(INVOICE_FIELDS.vendors, "vendors"), field(INVOICE_FIELDS.staff, "staff")), table("clients"), table("vendors"), table("staff"), table(TABLES.payments)] };
+  const client = new AirtableClient("test-only", Date.now() + 70_000, async url => {
+    if (url.includes("/meta/")) return Response.json(schema);
+    const records = url.includes("/staff?") ? [{ id:"s", fields:{name:"Staff One"} }]
+      : url.includes("/vendors?") ? [{ id:"v", fields:{name:"Vendor One"} }]
+      : ["staff","credit","bill"].map(id => ({id, fields:{[short]:"INV."+id, [INVOICE_FIELDS.staff]:["s"],
+        [INVOICE_FIELDS.vendors]:id === "staff" ? [] : ["v"]}}));
+    return Response.json({ records });
+  });
+  await client.initialize();
+  const event = { source: {tableId: TABLES.payments, recordId:"p"}, referenceNumber:"ACH-42", categories:[
+    { postings:[{amount:"1",invoiceRecordId:"staff"}] },
+    { postings:[{amount:"5",debitInvoiceRecordId:"credit",creditInvoiceRecordIds:["bill"]},{amount:"0",invoiceRecordId:"staff"}] }
+  ]};
+  await addJournalDisplay(client,event);
+  assert.equal(event.referenceNumber,"ACH-42");
+  assert.deepEqual(event.categories[0].display.vendorNames,["Staff One"]);
+  assert.deepEqual(event.categories[1].display.vendorNames,["Vendor One"]);
+  assert.deepEqual(event.categories[1].display.invoiceLabels,{credit:"INV.credit",bill:"INV.bill"});
+});

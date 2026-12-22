@@ -216,3 +216,18 @@ See [Expense rules](../../../docs/expense-audit.md),
 [reversal](../../../docs/ledger-reversal.md), and
 [testing](../../../knowledge-base/testing.md). Category and boundary tests use synthetic inputs;
 `sh supabase/tests/check-payment-posting.sh` uses a disposable loopback database only.
+
+### Payment references in AP and AR
+
+The payment reference remains Reference Number, falling back to Check / Reference Number.
+For each nonzero posting, capture Invoice ID (Short) for the linked invoices, including
+separate debit and credit invoice links. The writer retains only IDs on the journal lines.
+The account drawer searches and displays each line's own invoice numbers. The journal
+drawer labels the related Airtable links. A payment covering several bills can therefore
+show different invoices on different lines.
+
+Use the linked vendor or, when absent, Linked Staff for payroll. Prefer linked clients
+and use an unambiguous transaction client when available. Keep vendors in the vendor
+column when no client is linked. Leave missing names blank. Payment display metadata
+is separate from accounting amounts and check references. For immutable historical
+entries, public.payment_display also supplies missing payee labels. Reversals inherit it.

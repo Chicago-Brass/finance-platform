@@ -46,6 +46,7 @@ export interface LedgerPosting {
   [key: string]: unknown;
 }
 interface JournalDisplayFields {
+  invoiceLabels?: Record<string, string>;
   clientNames?: string[];
   vendorNames?: string[];
   referenceNumber?: string;
@@ -125,6 +126,7 @@ interface JournalHeader {
   vendor_type?: string | null;
   client_names?: string[] | null;
   vendor_names?: string[] | null;
+  invoice_labels?: Record<string, string>;
   reference_number?: string | null;
   status?: string;
   reverses_entry_id?: string | null;
@@ -1089,6 +1091,7 @@ function postingHeader(source: LedgerSource, event: LedgerPaymentEvent, category
     reconciliation_payment_record_id: category.reconciliationPaymentId,
     client_names: displayNames(category.display?.clientNames), vendor_names: displayNames(category.display?.vendorNames),
     vendor_type: source.tableId === PAYMENT_TABLE ? displayText(event.vendorType) : null,
+    invoice_labels: source.tableId === PAYMENT_TABLE ? category.display?.invoiceLabels : undefined,
     reference_number: displayText(category.display?.referenceNumber ?? (source.tableId === PAYMENT_TABLE ? event.referenceNumber : null)),
   };
 }
@@ -1147,6 +1150,15 @@ async function createEntry(tx: TransactionSql, header: JournalHeader, lines: Jou
       ${header.source_system}, ${header.source_table}, ${header.source_record_id}, ${header.source_entry_key}, ${header.posting_cycle ?? null}::uuid, ${header.external_ref},
       ${header.source_record_name ?? null}, ${header.client_names ?? null}::text[], ${header.vendor_names ?? null}::text[], ${header.reference_number ?? null}, ${header.vendor_type ?? null}, ${header.adjusts_entry_id ?? null}::uuid)
     returning id::text`;
+  // Store only labels for invoices on the actual posting legs. Leave the bank reference intact.
+  if (header.invoice_labels) {
+    const ids = new Set(lines.flatMap(line => line.invoice_ref));
+    const labels = Object.fromEntries(Object.entries(header.invoice_labels).filter(([id, label]) => ids.has(id) && displayText(label)));
+    if (Object.keys(labels).length) {
+      await tx`insert into public.payment_display (entry_id, invoice_labels)
+        values (${created.id}::uuid, ${tx.json(labels)}::jsonb)`;
+    }
+  }
   if (header.reconciliation_payment_record_id) {
     await tx`insert into reconciliation_private.payment_links (journal_entry_id, payment_record_id)
       values (${created.id}::uuid, ${header.reconciliation_payment_record_id})`;

@@ -156,7 +156,7 @@ export async function prefetchInvoiceContext(client: AirtableClient, category: C
   if (category.code === "PAY-10" || category.code === "PAY-16") {
     await prefetch(tables.payments, linked(invoices, invoiceFields.payments), LINKED_SETTLEMENT_FIELDS);
   }
-  if (includeDisplay && invoices.length) await prefetchJournalDisplay(client, invoices, tableId !== tables.payments,
+  if (includeDisplay && invoices.length) await prefetchJournalDisplay(client, invoices, true,
     tableId === tables.payments && ["EXP-16", "PAY-08", "STK-07"].includes(category.code) ? sources : []);
   if (["EXP-15", "EXP-16", "PAY-08", "PAY-10", "STK-07"].includes(category.code)) {
     await prefetchProductContext(client, invoices, category.code !== "EXP-15");

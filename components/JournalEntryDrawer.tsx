@@ -116,7 +116,7 @@ export function JournalEntryDetails({ entry, selectedLineId, linkedInvoices = []
     ["Source link", sourceUrl ? <JournalSourceAction href={sourceUrl} /> : null],
     ["Related invoices", invoiceLinks.length ? <span className="journal-links">
       {invoiceLinks.map((href, index) => <a key={href} href={href} target="_blank" rel="noopener noreferrer">
-        {invoiceLinks.length === 1 ? "View invoice" : `View invoice ${index + 1}`} <ReportIcon name="externalLink" />
+        {entry.payment_display?.invoice_labels[href.split("/").pop() ?? ""] || (invoiceLinks.length === 1 ? "View invoice" : `View invoice ${index + 1}`)} <ReportIcon name="externalLink" />
       </a>)}
     </span> : null],
   ];

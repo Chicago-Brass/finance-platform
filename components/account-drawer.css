@@ -138,3 +138,10 @@ tr.is-drilled > th, tr.is-drilled > td { background: #dbe7f4; }
 :is(.drill-drawer, .report-analytics) :is(.drill-activity-scroll, .sidebar-record-scroll, .journal-content, .analytics-panel, .monitor-scroll, .progress-drawer-body, .period-review-body, .reconciliation-detail) {
   overflow-x: hidden;
 }
+
+.account-drawer .drill-activity-scroll:has(.with-invoices) { overflow-x: auto; }
+.drill-table.with-invoices { min-width: 920px; }
+.drill-table.with-invoices .drill-col-source { width: 15%; }
+.drill-table.with-invoices .drill-col-standard { width: 10%; }
+.drill-table.with-invoices .drill-col-invoices { width: 12%; }
+.drill-table.with-invoices .drill-col-party { width: 10%; }

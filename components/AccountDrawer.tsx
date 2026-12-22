@@ -80,6 +80,7 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
   const dates = `${formatDate(from)} to ${formatDate(to)}`;
   const direction = data?.account.normalBalance === "credit" ? "credits minus debits" : "debits minus credits";
   const title = data ? `${data.account.code} ${data.account.name}` : target.label;
+  const showInvoices = target.code === "211.100" || target.code === "121.100";
   const exportRequest = useRef(false);
   const [exportState, setExportState] = useState<"idle" | "loading" | "error">("idle");
   const exportView = async () => {
@@ -95,11 +96,12 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
         { label: "Entry #", width: 12 }, { label: "Source record name", width: 46, wrap: true },
         { label: "Debit", width: 16, currency: true }, { label: "Credit", width: 16, currency: true },
         { label: "Client", width: 24, wrap: true }, { label: "Vendor", width: 24, wrap: true }, { label: "Reference #", width: 20 },
+        ...(showInvoices ? [{ label: "Invoice Ref.", width: 32, wrap: true }] : []),
         { label: "Date", width: 16, date: true }, { label: "Airtable Link", width: 16, linkLabel: "Open Airtable" },
         { label: "Ledger Link", width: 16, linkLabel: "Open Ledger" },
         { label: "Entry relationship", width: 26 },
       ], exported.map(line => [formatJournalNumber(line.entry, line.isReversal), line.sourceRecordName, line.debit / 100, line.credit / 100,
-        line.clientNames?.join(", "), line.vendorNames?.join(", "), line.referenceNumber, line.date, safeAuditLink(line.auditLink), journalLedgerUrl(line.entry, line.date), line.entryRelation ?? null]),
+        line.clientNames?.join(", "), line.vendorNames?.join(", "), line.referenceNumber, ...(showInvoices ? [line.invoiceReference] : []), line.date, safeAuditLink(line.auditLink), journalLedgerUrl(line.entry, line.date), line.entryRelation ?? null]),
       [["Total", null, totals.debit / 100, totals.credit / 100]]);
       setExportState("idle");
     } catch { setExportState("error"); }
@@ -148,12 +150,12 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
       <SidebarRecordFilters filters={filters} onChange={setFilters} options={list.options} showOffset />
       {!list.pending && !list.error && <>
             <div className="drill-lines" tabIndex={0} role="region" aria-label="Account ledger lines">
-              <SidebarTable className="drill-table">
+              <SidebarTable className={showInvoices ? "drill-table with-invoices" : "drill-table"}>
                 <colgroup>
                   <col className="drill-col-entry" /><col className="drill-col-source" />
                   <col className="drill-col-standard" /><col className="drill-col-standard" />
                   <col className="drill-col-party" /><col className="drill-col-party" />
-                  <col className="drill-col-standard" /><col className="drill-col-standard" />
+                  <col className="drill-col-standard" />{showInvoices && <col className="drill-col-invoices" />}<col className="drill-col-standard" />
                   <col className="drill-col-audit" />
                 </colgroup>
                 <thead><tr>
@@ -161,10 +163,11 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
                   <ColumnHeader scope="col">Client</ColumnHeader>
                   <ColumnHeader scope="col">Vendor</ColumnHeader>
                   <ColumnHeader scope="col" title="Reference number" aria-label="Reference number">Ref. #</ColumnHeader>
+                  {showInvoices && <ColumnHeader scope="col">Invoice Ref.</ColumnHeader>}
                   <ColumnHeader scope="col">Date</ColumnHeader><ColumnHeader scope="col" className="drill-audit" aria-label="Audit link">Audit</ColumnHeader>
                 </tr></thead>
                 <tbody>
-                  {visible.map(line => <AccountActivityRow key={line.id} line={line} selected={line.id === target.lineId} />)}
+                  {visible.map(line => <AccountActivityRow key={line.id} line={line} showInvoices={showInvoices} selected={line.id === target.lineId} />)}
                 </tbody>
               </SidebarTable>
             </div>
@@ -183,7 +186,7 @@ export function AccountDrawer({ target, range, accounts = [], onSelect, onClose 
   </DetailDrawer>;
 }
 
-const AccountActivityRow = memo(function AccountActivityRow({ line, selected }: { line: AccountActivityLine; selected: boolean }) {
+const AccountActivityRow = memo(function AccountActivityRow({ line, selected, showInvoices }: { line: AccountActivityLine; selected: boolean; showInvoices: boolean }) {
   const audit = safeAuditLink(line.auditLink);
   const clients = line.clientNames?.join(", ");
   const vendors = line.vendorNames?.join(", ");
@@ -192,9 +195,10 @@ const AccountActivityRow = memo(function AccountActivityRow({ line, selected }: 
     <td><span className="drill-copy">{line.sourceRecordName || line.entryRelation}</span></td>
     <td className="num">{line.debit ? money(line.debit) : <span className="drill-muted">-</span>}</td>
     <td className="num">{line.credit ? money(line.credit) : <span className="drill-muted">-</span>}</td>
-    <td>{clients && <span className="drill-copy">{clients}</span>}</td>
-    <td>{vendors && <span className="drill-copy">{vendors}</span>}</td>
-    <td>{line.referenceNumber && <span className="drill-copy">{line.referenceNumber}</span>}</td>
+    <td>{clients && <span className="drill-copy" title={clients}>{clients}</span>}</td>
+    <td>{vendors && <span className="drill-copy" title={vendors}>{vendors}</span>}</td>
+    <td>{line.referenceNumber && <span className="drill-copy" title={line.referenceNumber}>{line.referenceNumber}</span>}</td>
+    {showInvoices && <td><span className="drill-copy" title={line.invoiceReference ?? undefined}>{line.invoiceReference}</span></td>}
     <td><time dateTime={line.date}>{formatDate(line.date)}</time></td>
     <td className="drill-audit">
       {audit && <a className="drill-source" href={audit} target="_blank" rel="noopener noreferrer" aria-label={`Open the source record for entry ${line.entry}`}><Icon path="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></a>}
