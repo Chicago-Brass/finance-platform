@@ -9,7 +9,7 @@ Operating Expense rows 2/3 share a reviewed 37-account hardcoded allowlist. Dedi
 bank-fee, depreciation, income-tax and deferred bad-debt accounts are excluded. COGS 004.010
 is also excluded. The FIN checkbox is a review aid and is never queried by the worker.
 
-- The reviewed set has 83 rules. It includes 29 Expense, 10 Invoice Entry, 19 Payment,
+- The reviewed set has 84 rules. It includes 29 Expense, 11 Invoice Entry, 19 Payment,
   17 Inventory, one Manual and seven Other rules.
 - EXP-37 handles qualifying 004.011 rebate credits. INV-08 excludes these credits.
 - STK-09A opens a return PO, STK-09B clears it on completion and STK-09C reverses
@@ -45,3 +45,22 @@ obsolete/black rows absent. Payment/Other switches were unchanged. Financial cou
 132 journal headers and 264 lines. `ledger-daily` version 15 was downloaded and all 27 runtime
 files matched the repo; invalid authentication returned 401. No hosted posting or reversal test
 was run in this finalization. The default 30-day window and explicit date/source overrides remain.
+
+### Shipped item sales tax
+
+TAX-01 runs during the existing nightly ledger-mta-sales scan, outside invoice discovery.
+FIN MTAs own the source IDs. The worker uses Shipped Out Date, Ordered or Delivered status,
+one Illinois, Wisconsin or Minnesota state link, and nonzero signed MTA Sales Tax Amount.
+It reads the item branch separately from the state. Billing, payment and exemption labels
+do not override the signed source amount. Returns swap the debit and credit.
+Full and deposit billing defer tax in 212.900. Shipping releases only pretax deposit revenue.
+An eligible MTA debits 212.900 and credits the state payable. State bills and payments keep
+their existing accounts. Review unmatched deferred balances by transaction.
+
+Only a finished scan can publish tax. A unique item key and serialized publishing protect
+against duplicate scans. The posted amount is the change in the rounded state-month sum,
+in ship-date and item-ID order within each new batch. A zero-cent item retains its source
+for rounding without creating an empty journal. Closed dates wait for reopening. Check
+ledger_private.shipped_tax_sources where issue is not null for closed, changed, missing
+or reversed items. Review source changes before replacing any posted data. The link is
+stored on the journal. FIN MTAs have no Ledger References field.

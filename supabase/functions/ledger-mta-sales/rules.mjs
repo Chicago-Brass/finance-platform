@@ -2,6 +2,8 @@ import { FIN, FIN_BASE } from "../_shared/fin-tables.ts";
 export const base = FIN_BASE;
 export const table = FIN.mtas;
 export const fields = {
+  shipped: "fldm01jlIaq2lpt0a", tax: "fldEAPvvg68gTnHff",
+  states: "fldUDSoJo5Iu3Yx1G", transactions: "fld6RupcJ9OHRhYIz",
   converted: "fldiaClvqzvPXb82e",
   delivered: "fldNbSLBGLbuutyGm",
   status: "fld9CPwkdfROfucvm",
@@ -110,7 +112,7 @@ export async function readDeliveredDiscounts(token) {
 const phases = {
   items: {
     table, fields,
-    filter: from => `OR({Converted Date (Rollup)}>=DATETIME_PARSE('${from}'),{Delivered Date}>=DATETIME_PARSE('${from}'))`,
+    filter: from => `OR({Shipped Out Date}>=DATETIME_PARSE('${from}'),{Converted Date (Rollup)}>=DATETIME_PARSE('${from}'),{Delivered Date}>=DATETIME_PARSE('${from}'))`,
     rules: [salesMilestones, freightMilestones, cogsMilestones],
   },
   transactions: {
@@ -132,4 +134,21 @@ export function scanPhase(phase, from, to) {
     url,
     rows: records => records.flatMap(record => source.rules.flatMap(rule => rule(record, from, to))),
   };
+}
+
+// FIN state link IDs differ from the AP mirror. Never infer a state from branch.
+const taxStates = new Set(["recBmKx69AVyxG2zq", "recXE4yWfx0BOo2r8", "recVTQDzEPNrhDfze"]);
+export function shippedTax({id, fields: f}, from, to) {
+  const shipped = f[fields.shipped];
+  if (!shipped || shipped < from || shipped > to || !["Ordered", "Delivered"].includes(f[fields.status])) return [];
+  const states = f[fields.states] ?? [];
+  const tax = f[fields.tax];
+  if (!states.some(state => taxStates.has(state)) || tax == null || tax === 0) return [];
+  const sales = f[fields.transactions] ?? [];
+  const branches = f[fields.branch] ?? [];
+  if (states.length !== 1 || sales.length > 1 || branches.length > 1 || !Number.isFinite(tax) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(shipped)) throw new Error("Ambiguous FIN tax item " + id);
+  const branch = branches[0];
+  return [{item:id, shipped, state_id:states[0], tax, sale:sales[0] ?? null,
+    branch: !branch ? null : ["Chicago","Milwaukee","Minneapolis"].includes(branch) ? branch : "Overhead"}];
 }

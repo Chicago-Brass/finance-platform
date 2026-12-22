@@ -170,3 +170,16 @@ test("converted fees need positive amounts and use their own inclusive calendar 
     for (const amount of [0, -1]) { f[key] = amount; assert.deepEqual(run(), []); }
   }
 });
+
+import { shippedTax } from "./rules.mjs";
+test("shipped item tax is independent of invoice, conversion and delivery", () => {
+  const run = changes => shippedTax({id:"item",fields:{
+    [fields.shipped]:start,[fields.status]:"Ordered",[fields.tax]:2.125,
+    [fields.states]:["recBmKx69AVyxG2zq"],...changes}},start,end);
+  assert.equal(run({})[0].tax,2.125);
+  assert.equal(run({[fields.status]:"Delivered",[fields.tax]:-3})[0].tax,-3);
+  for (const changes of [{[fields.status]:"Cancelled"},{[fields.tax]:0},{[fields.states]:["other"]},
+    {[fields.shipped]:null},{[fields.shipped]:"2099-01-01"}]) assert.deepEqual(run(changes),[]);
+  assert.throws(()=>run({[fields.states]:["recBmKx69AVyxG2zq","recVTQDzEPNrhDfze"]}));
+  assert.match(scanPhase("items",start,end).url.searchParams.get("filterByFormula"),/Shipped Out Date/);
+});

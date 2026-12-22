@@ -1,3 +1,4 @@
+import { shippedTax } from "./rules.mjs";
 import { readDeliveredInventory } from "./inventory.mjs";
 import postgres from "npm:postgres@3.4.9";
 import { FIN, FIN_BASE } from "../_shared/fin-tables.ts";
@@ -80,6 +81,7 @@ Deno.serve(async request => {
         if (!response.ok) {
           const error = await response.json().catch(() => ({}));
           if (cursor && error.error?.type === "LIST_RECORDS_ITERATOR_NOT_AVAILABLE") {
+            if (!transactions) await tx`delete from ledger_private.shipped_tax_scan where scan_id = ${scan.id}`;
             await tx`
               delete from ledger_private.mta_sales_scan_items where scan_id = ${scan.id}
                 and (milestone in ('delivered-coordination', 'converted-coordination')) = ${transactions}
@@ -90,6 +92,16 @@ Deno.serve(async request => {
           throw new Error(`Airtable MTA read failed (${response.status}).`);
         }
         const data = await response.json();
+        if (!transactions) {
+          const tax = data.records.flatMap((record: unknown) => shippedTax(record, scan.date_from, scan.date_to));
+          if (tax.length) await tx`
+            insert into ledger_private.shipped_tax_scan(scan_id,item,shipped,state_id,tax,sale,branch)
+            select ${scan.id},item,shipped,state_id,tax,sale,branch from jsonb_to_recordset(${tx.json(tax)})
+              as t(item text,shipped date,state_id text,tax numeric,sale text,branch text)
+            on conflict(scan_id,item) do update set shipped=excluded.shipped,state_id=excluded.state_id,
+              tax=excluded.tax,sale=excluded.sale,branch=excluded.branch
+          `;
+        }
         const items = rows(data.records);
         if (items.length) await tx`
           insert into ledger_private.mta_sales_scan_items(scan_id, record_id, milestone, event_date, branch, amount)
@@ -110,6 +122,7 @@ Deno.serve(async request => {
           ]);
           await tx`select ledger_private.refresh_delivered_inventory(${tx.json(inventory)}::jsonb)`;
           await tx`select ledger_private.refresh_delivered_discounts(${tx.json(discounts)}::jsonb)`;
+          await tx`select ledger_private.publish_shipped_tax(${scan.id}, ${scan.date_from}, ${scan.date_to})`;
           await tx`select ledger_private.publish_mta_sales_scan(${scan.id})`;
           return { done: true, scanId: scan.id };
         }
