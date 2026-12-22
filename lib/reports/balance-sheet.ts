@@ -71,14 +71,16 @@ export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapsho
   const unusedPayrollAccounts = new Set(["241.100", "241.200", "241.400", "241.500", "241.600"]);
   const liabilityGroup = (row: AccountBalance) => {
     if (row.account_number.startsWith("232.")) return "long-term";
+    // Billed tax awaiting shipment is separate from amounts owed to a state.
+    if (row.account_number === "212.900") return "deferred-tax";
     if (salesTaxAccounts.has(row.account_number)) return "tax_payable";
     if (row.account_number.startsWith("242.") || row.account_subtype === "credit_card" || row.account_number === "231.200") return "other-current";
     return row.account_subtype;
   };
-  const currentLiabilityLabels = { payable: "Accounts payable", customer_funds: "Customer deposits and credits", tax_payable: "Sales tax payable", accrued_payroll: "Accrued payroll and benefits", "other-current": "Other current liabilities" };
+  const currentLiabilityLabels = { payable: "Accounts payable", customer_funds: "Customer deposits and credits", tax_payable: "Sales tax payable", "deferred-tax": "Deferred sales tax", accrued_payroll: "Accrued payroll and benefits", "other-current": "Other current liabilities" };
   const currentLiabilityGroups = Object.entries(currentLiabilityLabels).flatMap(([subtype, label]) => {
     const rows = liabilities.filter(row => liabilityGroup(row) === subtype);
-    if (subtype === "tax_payable" && rows.length === 0) return [];
+    if ((subtype === "tax_payable" || subtype === "deferred-tax") && rows.length === 0) return [];
     const liability = group(subtype, label, rows, true, 3);
     if (subtype === "accrued_payroll") {
       liability.lines = liability.lines.filter(line =>

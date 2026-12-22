@@ -55,6 +55,37 @@ const lines = [
   line('Personnel total', 'subtotal', 1, {a:25,b:30}), line('Net income', 'grandTotal', 0, {a:-37.34,b:-30}),
 ];
 
+test('Deferred sales tax remains drillable and distinct from state payables through a partial shipment', () => {
+  const { getBalanceSheet } = load(path.join(root, 'lib/reports/balance-sheet.ts'));
+  const balances = (key, to, shipped) => ({
+    period: {key, label:key, from:'2026-01-01', to},
+    accounts: [
+      ['121.100','Receivable','asset','receivable',108,0],
+      ['004.001','Product Sales','revenue','sales',0,100],
+      ['212.100','Illinois Sales Tax Payable','liability','tax_payable',0,shipped],
+      ['212.900','Deferred Sales Tax','liability','tax_payable',shipped,8],
+    ].map(([account_number,account_name,account_type,account_subtype,total_debit,total_credit]) =>
+      ({account_number,account_name,account_type,account_subtype,total_debit,total_credit})),
+  });
+  for (const summary of [false, true]) {
+    const report = getBalanceSheet({asOf:'2026-03-31', grain:'month', summary},
+      [balances('billed','2026-01-31',0),balances('partial','2026-02-28',3.01),balances('shipped','2026-03-31',8)], new Map([[2026,[]]]), 3);
+    const values = id => report.lines.find(row => row.id === id).values;
+    assert.deepEqual(values('t-tax_payable'), {billed:0,partial:3.01,shipped:8});
+    assert.deepEqual(values('t-deferred-tax'), {billed:8,partial:4.99,shipped:0});
+    assert.deepEqual(values('t-current-liabilities'), {billed:8,partial:8,shipped:8});
+    assert.ok(report.checks[0].ok);
+    if (!summary) {
+      assert.deepEqual(Object.values(values('212.900')).map(format.formatReportAmount), ['$8.00','$4.99','$0.00']);
+      assert.deepEqual(view.drillTargets(report).filter(target => target.code.startsWith('212.')).map(target => target.code),
+        ['212.100','212.900']);
+      const markup = renderToStaticMarkup(React.createElement(view.ReportView, {report,display:display(),
+        drill:{mode:'balance',from:'2026-01-01',to:'2026-03-31'}}));
+      assert.match(markup, /title="Open 212\.900 details"/);
+    }
+  }
+});
+
 test('Account drawer opens its header immediately with separate loading areas and no false zero amounts', () => {
   const markup = renderToStaticMarkup(React.createElement(drawer.AccountDrawer, {
     target: { code: '112.100', label: 'Operating bank' }, range: { mode: 'period', from: '2026-01-01', to: '2026-11-05' },
