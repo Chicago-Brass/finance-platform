@@ -71,22 +71,19 @@ export function getBalanceSheet(options: BalanceSheetOptions, snapshots: Snapsho
   const unusedPayrollAccounts = new Set(["241.100", "241.200", "241.400", "241.500", "241.600"]);
   const liabilityGroup = (row: AccountBalance) => {
     if (row.account_number.startsWith("232.")) return "long-term";
-    if (salesTaxAccounts.has(row.account_number) || row.account_number.startsWith("242.") || row.account_subtype === "credit_card" || row.account_number === "231.200") return "other-current";
+    if (salesTaxAccounts.has(row.account_number)) return "tax_payable";
+    if (row.account_number.startsWith("242.") || row.account_subtype === "credit_card" || row.account_number === "231.200") return "other-current";
     return row.account_subtype;
   };
   const currentLiabilityLabels = { payable: "Accounts payable", customer_funds: "Customer deposits and credits", tax_payable: "Sales tax payable", accrued_payroll: "Accrued payroll and benefits", "other-current": "Other current liabilities" };
   const currentLiabilityGroups = Object.entries(currentLiabilityLabels).flatMap(([subtype, label]) => {
     const rows = liabilities.filter(row => liabilityGroup(row) === subtype);
     if (subtype === "tax_payable" && rows.length === 0) return [];
-    const includesSalesTax = subtype === "other-current" && snapshots.some(({ accounts }) =>
-      accounts.some(row => salesTaxAccounts.has(row.account_number) && accountCents(row, true) !== 0));
     const liability = group(subtype, label, rows, true, 3);
-    liability.lines = liability.lines.flatMap(line => {
-      if (salesTaxAccounts.has(line.id)) return [];
-      if (subtype === "accrued_payroll" && unusedPayrollAccounts.has(line.id) && Object.values(line.values).every(value => value === 0)) return [];
-      if (includesSalesTax && line.id === "t-other-current") return [{ ...line, label: line.label + " (includes sales tax payable)" }];
-      return [line];
-    });
+    if (subtype === "accrued_payroll") {
+      liability.lines = liability.lines.filter(line =>
+        !unusedPayrollAccounts.has(line.id) || Object.values(line.values).some(value => value !== 0));
+    }
     return [liability];
   });
   const longTermGroups = [group("long-term-debt", "Notes and loans payable", liabilities.filter(row => liabilityGroup(row) === "long-term"), true, 3)];

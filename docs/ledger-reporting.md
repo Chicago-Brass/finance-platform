@@ -213,7 +213,7 @@ Unknown subtypes remain in the relevant broad account-type group rather than bei
 | Remaining assets, including suspense | Other assets / Other asset accounts |
 | Liability subtype payable | Current liabilities / Accounts payable |
 | Liability subtype customer_funds | Current liabilities / Customer deposits and credits |
-| Liability subtype tax_payable, excluding 242.* | Current liabilities / Sales tax payable |
+| 212.100 Illinois, 212.200 Wisconsin, 212.300 Minnesota and other tax_payable liabilities excluding 242.* | Current liabilities / Sales tax payable. Detail shows clickable state rows and a subtotal. Summary shows the subtotal only. |
 | Liability subtype accrued_payroll | Current liabilities / Accrued payroll and benefits |
 | Liability subtype credit_card, 231.200 and 242.* | Current liabilities / Other current liabilities |
 | Liability 232.* | Long-term liabilities / Notes and loans payable |
