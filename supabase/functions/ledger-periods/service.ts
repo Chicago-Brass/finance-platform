@@ -4,6 +4,7 @@ import { postCappedShipment, verifyPendingShipment } from "../_shared/shipping-d
 import type { Sql, TransactionSql } from "npm:postgres@3.4.9";
 import {
   postPayment,
+  checkCustomerTaxRouting,
   type LedgerPaymentEvent,
 } from "../ledger-payment/ledger.ts";
 import {
@@ -193,6 +194,15 @@ export async function reviewRequest(
         last_error=null,updated_at=now() where id=${requestId}::uuid`;
       let ids: string[];
       if (request.journal_ids.length) {
+        // Frozen requests bypass postPayment. Old tax-bearing customer journals need a fresh calculation.
+        if (request.kind === "posting" && (request.payload.invoiceRecordId || request.payload.shippingRecordId)) {
+          const routes = await tx<{ rule_code: string; account_code: string }[]>`
+            select distinct e.rule_code, l.account_code
+            from public.journal_entries e join public.journal_lines l on l.entry_id=e.id
+            where e.posting_request_id=${requestId}::uuid and e.id=any(${request.journal_ids}::uuid[])
+              and e.status='pending' and e.rule_code in ('INV-12','INV-14','INV-15')`;
+          for (const route of routes) checkCustomerTaxRouting(route.rule_code, [route]);
+        }
         const settlement = (request.payload as LedgerPaymentEvent).customerSettlement;
         if (request.kind === "posting" && settlement)
           await verifyCustomerSettlement(tx, lookup.source_record_id, settlement, entryDate);

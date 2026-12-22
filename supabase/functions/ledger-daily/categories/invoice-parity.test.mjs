@@ -375,8 +375,8 @@ function taxableOrder(state, kind = 'Full Invoice') {
  return f;
 }
 const creditsOf=packet=>packet.categories[0].postings.map(p=>[p.creditAccount.number,p.amount]);
-for(const [state,account] of [['IL','212.100'],['WI','212.200'],['MN','212.300'],['MI',null],['IN',null]]){
- test('full invoice uses the transaction tax state '+state+' once and leaves AR gross',async()=>{
+for(const [state,account] of [['IL','212.900'],['WI','212.900'],['MN','212.900'],['MI',null],['IN',null]]){
+ test('full invoice defers applicable tax by transaction state '+state+' once and leaves AR gross',async()=>{
   const f=taxableOrder(state);
   const packet=await f.evaluate('INV-15');
   assert.deepEqual(creditsOf(packet),[['004.003','100.00'],['004.002','300.00'],
@@ -388,13 +388,13 @@ for(const [state,account] of [['IL','212.100'],['WI','212.200'],['MN','212.300']
   assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['004.001','10100.00']]);
  });
 }
-test('deposit plus balance collects tax once, releases tax and fees once and stops at the gross deposit',async()=>{
+test('deposit defers tax once, balance excludes tax and shipment releases only fees and product up to the net deposit',async()=>{
  const f=taxableOrder('IL','Deposit Invoice');
  f.invoice.fields[I.amount]=5050;
  const balance=f.put(T.invoices,id(55),{...f.invoice.fields,[I.kind]:{name:'Balance Invoice'}});
  f.put(T.transactions,id(7),{[F.TRANSACTION_FIELDS.invoices]:links(balance.id,f.invoice.id),[F.TRANSACTION_FIELDS.taxState]:'IL'});
  const deposit=await f.evaluate('INV-12');
- assert.deepEqual(creditsOf(deposit),[['221.100','5050.00']]);
+ assert.deepEqual(creditsOf(deposit),[['221.100','4350.00'],['212.900','700.00']]);
  assert.deepEqual(creditsOf(await f.evaluate('INV-15',balance)),[['004.001','5050.00']]);
  f.payment.fields[P.amount]=5050;
  assert.deepEqual(creditsOf(await f.evaluate('INV-13')),[['121.100','5050.00']]);
@@ -402,7 +402,7 @@ test('deposit plus balance collects tax once, releases tax and fees once and sto
  const first=f.addShipment(60,1200,70,'2026-11-03');
  const second=f.addShipment(61,7800,71,'2026-11-04');
  const third=f.addShipment(62,20,72,'2026-11-05');
- assert.deepEqual(creditsOf(await f.evaluate('INV-14',first)),[['004.003','100.00'],['004.002','300.00'],['212.100','700.00'],['004.001','1200.00']]);
+ assert.deepEqual(creditsOf(await f.evaluate('INV-14',first)),[['004.003','100.00'],['004.002','300.00'],['004.001','1200.00']]);
  assert.deepEqual(creditsOf(await f.evaluate('INV-14',second)),[['004.001','2750.00']]);
  assert.equal(await f.evaluate('INV-14',third),null);
 });
@@ -414,16 +414,16 @@ test('conflicting deposits and missing tax state require source review',async()=
  await assert.rejects(f.evaluate('INV-12',second),/multiple deposit/);
  await assert.rejects(taxableOrder('').evaluate('INV-15'),/missing its sales tax state/);
  f.invoice.fields[I.kind]={name:'Balance Invoice'};
- assert.deepEqual(creditsOf(await f.evaluate('INV-12',second)),[['221.100','10100.00']]);
+ assert.deepEqual(creditsOf(await f.evaluate('INV-12',second)),[['221.100','9400.00'],['212.900','700.00']]);
 });
 test('tax rounds to cents, skips zero invoices, excludes negative coordination and preserves signed credits',async()=>{
  const f=taxableOrder('MN');
  Object.assign(f.invoice.fields,{[I.amount]:0,[I.salesTax]:80.975,[I.coordination]:[-300]});
  assert.equal(await f.evaluate('INV-15'),null);
  f.invoice.fields[I.amount]=200;
- assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['004.003','100.00'],['212.300','80.98'],['004.001','19.02']]);
+ assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['004.003','100.00'],['212.900','80.98'],['004.001','19.02']]);
  Object.assign(f.invoice.fields,{[I.amount]:-200,[I.salesTax]:-80.975,[I.coordination]:[],[I.freight]:0});
- assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['212.300','-80.98'],['004.001','-119.02']]);
+ assert.deepEqual(creditsOf(await f.evaluate('INV-15')),[['212.900','-80.98'],['004.001','-119.02']]);
 });
 
 test('a signed product return has one owner, while linked non-return credits retain their account',async()=>{

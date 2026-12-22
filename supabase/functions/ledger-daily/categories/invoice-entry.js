@@ -1,5 +1,5 @@
 // Invoice Entry categories. The source owns its journal links; the generic writer records final account pairs.
-import { salesTaxPayable } from "../../_shared/sales-tax-accounts.ts";
+import { DEFERRED_SALES_TAX, salesTaxPayable } from "../../_shared/sales-tax-accounts.ts";
 import { combinedInvoiceBranches, invoiceBranches } from "./invoice-branch.ts";
 import { CARD_LIABILITY_ACCOUNTS, CARD_REBATE_INCOME, invoiceWorkerFields as fields } from "../definitions.ts";
 import { OPERATING_EXPENSE_ACCOUNT_MAPPING } from "../rules/expense-accounts.ts";
@@ -25,9 +25,13 @@ export function createCategories(client, customerBalance, readProductHistory) {
         const gross = moneyUnits(invoice.value(I.amount), 2, "Deposit Invoice Amount");
         if (!gross) return;
         const category = "Deposit Invoice Created";
-        // Validate the linked charges now, but keep the gross deposit in the liability until shipment.
-        await invoiceCharges(invoice, gross);
-        await addInvoice(results, data, category, "121.100", "221.100");
+        // Gross AR settles against the payment. Only the pre-tax deposit funds revenue.
+        const { tax } = await invoiceCharges(invoice, gross);
+        const context = invoiceContext(data, [invoice]);
+        const pairs = [];
+        addResult(pairs, category, "121.100", "221.100", gross - tax, context);
+        addResult(pairs, category, "121.100", DEFERRED_SALES_TAX, tax, context);
+        results.push({ category, postings: pairs.flatMap(pair => pair.postings) });
     }
     async function handleDepositPayment(data, results) {
         if (!sent(data)) return;
@@ -79,13 +83,12 @@ export function createCategories(client, customerBalance, readProductHistory) {
         const shippedCents = shipmentValue(history[index]);
         const shippedThrough = checkedTotal(shippedBefore, shippedCents);
         function earnedThrough(billedMerchandise) {
-            if (legacy) return { freight: Math.min(fees.freight, billedMerchandise), coordination: 0, tax: 0, total: Math.min(depositCents, billedMerchandise) };
+            if (legacy) return { freight: Math.min(fees.freight, billedMerchandise), coordination: 0, total: Math.min(depositCents, billedMerchandise) };
             const freight = billedMerchandise > 0 ? fees.freight : 0;
             const coordination = billedMerchandise > 0 ? fees.coordination : 0;
             const charges = checkedTotal(freight, coordination);
-            const tax = billedMerchandise > 0 ? fees.tax : 0;
             const revenue = checkedTotal(Math.min(billedMerchandise, depositCents - charges), charges);
-            return { freight, coordination, tax, total: checkedTotal(revenue, tax) };
+            return { freight, coordination, total: revenue };
         }
         const before = earnedThrough(shippedBefore);
         const through = earnedThrough(shippedThrough);
@@ -99,7 +102,6 @@ export function createCategories(client, customerBalance, readProductHistory) {
             stateRecordIds: [...new Set(mtas.flatMap(mta => ids(mta, M.states)))].sort() };
         addRevenueSplit(results, "Shipment Against Customer Deposit", "221.100", release, {
             freight: freightRelease, coordination: coordinationRelease,
-            tax: through.tax - before.tax, payable: fees.payable,
         }, context);
         results.at(-1).entryKey = JSON.stringify([deposit.id, checkedTotal(shippedCents, legacy ? 0 : checkedTotal(freightRelease, coordinationRelease)), "airtable-history"]);
     }
@@ -166,13 +168,12 @@ export function createCategories(client, customerBalance, readProductHistory) {
         const amount = legacy ? 0 : moneyUnits(invoice.value(I.salesTax) ?? 0, 2, "Total Sales Tax");
         const code = transaction.text(fields.TRANSACTION_FIELDS.taxState);
         if (amount && !code.trim()) throw new Error("Taxable transaction is missing its sales tax state.");
-        const payable = salesTaxPayable(code);
-        const tax = payable ? amount : 0;
+        const tax = salesTaxPayable(code) ? amount : 0;
         if (tax && (Math.sign(tax) !== Math.sign(gross) || Math.abs(tax) > Math.abs(gross)))
             throw new Error("Sales tax must fit on the first customer invoice.");
         if (gross < 0 && !invoice.value(I.freight) && !invoice.value(I.coordination)?.some(value => value))
-            return { freight: 0, coordination: 0, payable, tax };
-        return { ...revenueFees(invoice, gross - tax, !legacy), payable, tax };
+            return { freight: 0, coordination: 0, tax };
+        return { ...revenueFees(invoice, gross - tax, !legacy), tax };
     }
     function recordOrder(a, b) {
         return (a.createdTime ?? "").localeCompare(b.createdTime ?? "") || a.id.localeCompare(b.id);
@@ -195,11 +196,11 @@ export function createCategories(client, customerBalance, readProductHistory) {
             throw new Error("Freight and coordination must both fit on the first customer invoice.");
         return { freight, coordination };
     }
-    function addRevenueSplit(results, category, debit, total, { freight, coordination, tax = 0, payable }, context) {
+    function addRevenueSplit(results, category, debit, total, { freight, coordination, tax = 0 }, context) {
         const pairs = [];
         if (freight) addResult(pairs, category, debit, "004.003", freight, context);
         if (coordination) addResult(pairs, category, debit, "004.002", coordination, context);
-        if (tax) addResult(pairs, category, debit, payable, tax, context);
+        if (tax) addResult(pairs, category, debit, DEFERRED_SALES_TAX, tax, context);
         addResult(pairs, category, debit, "004.001", total - freight - coordination - tax, context);
         if (pairs.length) results.push({ category, postings: pairs.flatMap(pair => pair.postings) });
     }

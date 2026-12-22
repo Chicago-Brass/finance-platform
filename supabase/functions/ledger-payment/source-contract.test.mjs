@@ -132,3 +132,41 @@ test('all bill applications on one payment share one remaining vendor credit',as
   await assert.rejects(()=>use('6.01'),/exceeds the unused/);
   await assert.rejects(()=>use('6.00'),/Ready to post/);
 });
+
+test('stale shipment payloads cannot release state or deferred tax', async () => {
+  const invoice = id(1);
+  const sql = { begin() { throw Error('Unexpected database access'); } };
+  for (const number of ['212.100','212.200','212.300','212.900']) {
+    const event = {
+      shippingRecordId:id(7),eventType:'created',entryDate:'2026-11-01',
+      categories:[{
+        ruleCode:'INV-14',entryKey:JSON.stringify([invoice,100,'airtable-history']),
+        postings:[{debitAccount:{number:'221.100'},creditAccount:{number},invoiceRecordId:invoice,
+          invoiceRecordIds:[invoice],amount:'1.00'}],
+      }]
+    };
+    await assert.rejects(() => postPayment(sql,event), /deposit-linked release split/);
+  }
+});
+
+test('customer billing cannot credit state tax directly through resolved Airtable account IDs', async () => {
+  const sql = {begin:fn=>fn(parts=>{
+    const q=parts.join('?');
+    if (/insert into|update public|delete from/i.test(q)) throw Error('Unexpected write');
+    if (q.includes('from public.accounts')) return [
+      {code:'121.100',is_postable:true},
+      {code:'212.100',airtable_record_id:id(8),is_postable:true},
+    ];
+    if (q.includes('from public.ledger_rules')) return ['INV-12','INV-15'].map(rule_code=>({rule_code,enabled:true}));
+    return [];
+  })};
+  for (const ruleCode of ['INV-12','INV-15']) {
+    const event = {
+      invoiceRecordId:id(1),eventType:'created',entryDate:'2026-11-01',
+      categories:[{ruleCode,transactionType:'Invoice',postings:[{
+        debitAccount:{number:'121.100'},creditAccount:{number:'212.900',recordId:id(8)},amount:'5.00'
+      }]}]
+    };
+    await assert.rejects(() => postPayment(sql,event), /Customer invoices defer tax/);
+  }
+});

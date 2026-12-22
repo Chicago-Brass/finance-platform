@@ -1,4 +1,4 @@
-import { isSalesTaxPayable } from "../_shared/sales-tax-accounts.ts";
+import { DEFERRED_SALES_TAX, isSalesTaxPayable } from "../_shared/sales-tax-accounts.ts";
 import { postedDepositFees, subtractPrepostedFees, verifyDepositFeeCutover } from "../_shared/deposit-fee-cutover.ts";
 import { verifyCustomerSettlement, type CustomerSettlement } from "../_shared/customer-credit.ts";
 // FIN journal service: Airtable supplies final debit/credit pairs; this service validates and writes them atomically.
@@ -248,22 +248,19 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
     let key: unknown;
     try { key = JSON.parse(category?.entryKey ?? ""); }
     catch { throw new PostingError("Shipment requires a deposit invoice and source value."); }
-    const taxPostings = category?.postings?.filter(posting => isSalesTaxPayable(posting?.creditAccount?.number)) ?? [];
     if (event.categories.length !== 1 || category?.ruleCode !== "INV-14" ||
         !Array.isArray(key) || key.length !== 3 || !/^rec[A-Za-z0-9]{14}$/.test(key[0]) || key[2] !== "airtable-history" ||
         !Number.isSafeInteger(key[1]) || key[1] <= 0 || !Array.isArray(category.postings) ||
-        category.postings.length < 1 || category.postings.length > 4 || taxPostings.length > 1 ||
+        category.postings.length < 1 || category.postings.length > 3 ||
         new Set(category.postings.map(posting => posting?.creditAccount?.number)).size !== category.postings.length ||
         category.postings.some(posting => posting?.debitAccount?.number !== "221.100" ||
-          (!["004.001", "004.002", "004.003"].includes(posting.creditAccount?.number ?? "") &&
-            !isSalesTaxPayable(posting.creditAccount?.number)) ||
+          !["004.001", "004.002", "004.003"].includes(posting.creditAccount?.number ?? "") ||
           posting.debitAccount.recordId || posting.creditAccount?.recordId ||
           posting.invoiceRecordId !== key[0] || !posting.invoiceRecordIds?.every(id => id === key[0]) ||
           posting.debitInvoiceRecordId || posting.creditInvoiceRecordId ||
           posting.debitInvoiceRecordIds?.length || posting.creditInvoiceRecordIds?.length ||
           parseCents(posting.amount) <= 0n) ||
-        category.postings.filter(posting => !isSalesTaxPayable(posting.creditAccount.number))
-          .reduce((sum, posting) => sum + parseCents(posting.amount), 0n) > BigInt(key[1]))
+        category.postings.reduce((sum, posting) => sum + parseCents(posting.amount), 0n) > BigInt(key[1]))
       throw new PostingError("Shipment must supply one deposit-linked release split within the shipment value.");
     sourceCalculatedDeposit = key[0];
   }
@@ -303,18 +300,6 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
       throw new PostingError("This loan has a posted opening balance. Review that journal before posting new funding.", "23505");
     if (sourceCalculatedDeposit) {
       await lockLedgerSource(tx, { tableId: INVOICE_TABLE, recordId: sourceCalculatedDeposit });
-      const tax = event.categories[0].postings.find(posting => isSalesTaxPayable(posting.creditAccount.number));
-      if (tax) {
-        const [prior] = await tx<{ found: boolean }[]>`select exists (
-          select from public.journal_entries e join public.journal_lines l on l.entry_id=e.id
-          where ((e.rule_code='INV-12' and e.source_table=${INVOICE_TABLE} and e.source_record_id=${sourceCalculatedDeposit})
-              or (e.rule_code='INV-14' and e.source_table=${SHIPPING_TABLE} and e.source_record_id<>${shippingId!}
-                and ${sourceCalculatedDeposit}=any(l.invoice_ref)))
-            and e.status in ('posted','pending') and l.account_code in ('212.100','212.200','212.300') and l.credit>0
-            and not exists (select from public.journal_entries r where r.reverses_entry_id=e.id and r.status='posted')
-        ) as found`;
-        if (prior.found) throw new PostingError("Sales tax is already recorded on this deposit or another shipment.", "23505");
-      }
       const fee = await postedDepositFees(tx, sourceCalculatedDeposit);
       if (options.approvalRequestId) {
         await verifyDepositFeeCutover(tx, event, options.approvalEntryDate ?? event.entryDate);
@@ -428,6 +413,7 @@ export async function postPayment(sql: Sql, event: LedgerPaymentEvent, options: 
       }
       const resultIdentity = { ruleCode, ...(entryKey ? { entryKey } : {}) };
       const lines = expandPostings(source, category.postings, catalog, auditLink);
+      checkCustomerTaxRouting(ruleCode, lines);
       if (returnPoId) {
         const [dr, cr] = returnPoPairs.get(ruleCode)!;
         if (!lines.length || lines.some((line, i) => line.account_code !== (i % 2 ? cr : dr) ||
@@ -826,6 +812,7 @@ export async function adjustSourceAmount(
       const base = postedGroups.get(key);
       const auditLink = base?.audit_link ?? `${FIN_URL}/${source.tableId}/${source.recordId}`;
       const sourceLines = expandPostings(source, next?.category.postings ?? [], catalog, auditLink);
+      checkCustomerTaxRouting(ruleCode, sourceLines);
       if (postedRules && !base && next) {
         if (fromZero) throw new PostingError("The original journal is required to restore an amount from zero.");
         const { event, category } = next;
@@ -1097,6 +1084,15 @@ function postingHeader(source: LedgerSource, event: LedgerPaymentEvent, category
 }
 
 // ==================== ACCOUNT MAPPING ====================
+
+// Validate resolved account IDs too, including queued events prepared before the cutover.
+export function checkCustomerTaxRouting(rule: string, lines: Pick<JournalLine, "account_code">[]) {
+  if (!["INV-12", "INV-14", "INV-15"].includes(rule)) return;
+  if (lines.some(line => isSalesTaxPayable(line.account_code) ||
+    (rule === "INV-14" && line.account_code === DEFERRED_SALES_TAX))) {
+    throw new PostingError("Customer invoices defer tax. Only the MTA tax rule can release it to state payable.");
+  }
+}
 
 function expandPostings(source: LedgerSource, postings: LedgerPosting[], catalog: Catalog, auditLink: string): JournalLine[] {
   const lines: JournalLine[] = [];

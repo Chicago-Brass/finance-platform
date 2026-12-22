@@ -2,16 +2,15 @@
 
 Source: [live T-Chart](https://chicagobrass.sharepoint.com/:x:/r/Intranet/_layouts/15/Doc.aspx?sourcedoc=%7BF609079B-B392-421C-A170-878D5E60CD60%7D&file=T-Chart.xlsx&action=default&mobileredirect=true), downloaded 13 November 2026.
 
-The daily webhook owns discovery and named category handlers. Its external scheduler remains
-unconfigured. Each rule keeps the existing stable code; deleted rows never reuse earlier codes.
+The daily webhook owns discovery and named category handlers. Production runs nightly. Each rule keeps the existing stable code; deleted rows never reuse earlier codes.
 Payment and Expense business rules are unchanged by this revision.
 
 | Row | Code | Entry record | Final debit / credit | Status |
 | --- | --- | --- | --- | --- |
-| 2 | INV-12 | Invoices | AR 121.100 / Client Deposits 221.100 | Fully |
+| 2 | INV-12 | Invoices | AR 121.100 / Client Deposits 221.100 and Deferred Sales Tax 212.900 | Fully |
 | 3 | INV-13 | Payments | Selected payment account / AR 121.100 | Fully |
-| 4 | INV-14 | Shipping Records | Client Deposits 221.100 / Product Revenue 004.001 | Fully |
-| 5 | INV-15 | Invoices | AR 121.100 / Product Revenue 004.001 | Fully |
+| 4 | INV-14 | Shipping Records | Client Deposits 221.100 / Product Revenue 004.001, Coordination 004.002, Freight 004.003 | Fully |
+| 5 | INV-15 | Invoices | AR 121.100 / Product Revenue 004.001, Coordination 004.002, Freight 004.003, Deferred Sales Tax 212.900 | Fully |
 | 6 | INV-16 | Payments | Selected payment account / AR 121.100 | Fully |
 | 7 | INV-07 | Invoices | Linked asset account / AP 211.100 | Working partial |
 | 8 | INV-17 | Payments | AP 211.100 / Selected payment account | Working partial |
@@ -56,18 +55,26 @@ the migration; non-product handlers resolve the actual selected account rather t
 Miscellaneous Income. FIN 525300 and 922000 also map to their ledger identities 525.300 and
 922.000 when selected dynamically.
 
+The first eligible full or deposit invoice owns the transaction charges. For IL, WI and MN,
+credit billed Total Sales Tax to Deferred Sales Tax (212.900) once. Keep gross AR, payment
+allocation and the invoice snapshot unchanged. Only a full invoice recognizes product, freight
+and positive coordination immediately. A deposit holds the remaining amount in 221.100.
+A balance invoice recognizes only product revenue. A separate MTA rule moves tax to state
+payable using each MTA's Shipped Out Date, independent of INV-14. Compare the deferred balance
+to billed less recognized tax by transaction, including negative items and pre-2026 openings.
+
 Shipping Records requires Ship Out and Ship Out Date, then follows the single Transaction's
 Invoices to its single uncancelled AR Product Deposit Invoice. Records without a deposit skip
 this category. Ambiguous transaction/deposit links fail before posting. The handler sums linked
-MTAs.Extended Sell Price at four decimals before rounding, without multiplying by Quantity.
+MTAs.Extended Price (Extended Sell Price for pre-2026 deposits) at four decimals before
+rounding, without multiplying by Quantity. Negative shipped values require review.
 
-Positive releases are capped at the remaining posted credit-minus-debit balance of 221.100
-referencing that deposit invoice. Signed negative source values remain signed. The original
-uncapped cents and deposit ID form the entry key, so a changed source cannot masquerade as an
-exact replay. The cap is rechecked under the same source lock as the funding invoice and recorded
-inside the shared writer transaction. Different shipping records therefore share one budget.
-Reversals restore the balance through the existing invoice references. Failed confirmed
-writeback rolls back the new release; stale closed-period approvals cannot bypass the cap.
+INV-14 computes the incremental revenue from chronological shipment history up to the net
+deposit cap. Freight and positive coordination release once at the first positive shipment.
+Pre-2026 deposits retain the legacy opening cap. Each source keeps the deposit ID, uncapped
+valuation and history marker in the entry key. The writer locks the funding invoice, checks
+existing fee releases and rejects tax-bearing shipment packets. Pending approvals check
+stored accounts too. Resolve pre-cutover pending deposit splits before enabling the new rule.
 
 The current owning table is Shipping Records (`tblrnXm1HN9y6HPxY`), linked to Transactions and
 MTAs. The removed deprecated table owned no journals when this contract was switched. Vendor,
