@@ -54,11 +54,11 @@ export function incomeStatementPeriods(options: IncomeStatementOptions): Period[
   return result;
 }
 
-// Exclude these state expenses before building any Income Statement rows or totals.
-const excludedSalesTax = new Set(["007.008", "007.009", "007.010"]);
+// Exclude unrecovered return costs and state sales tax from Income Statement rows and totals only.
+const excludedIncomeAccounts = new Set(["004.014", "007.008", "007.009", "007.010"]);
 
 export function getIncomeStatement(options: IncomeStatementOptions, snapshots: Snapshot[], posted: number, overrides?: ReadonlyMap<string, Amounts>): Report {
-  const accounts = snapshots[snapshots.length - 1].accounts.filter(row => !excludedSalesTax.has(row.account_number));
+  const accounts = snapshots[snapshots.length - 1].accounts.filter(row => !excludedIncomeAccounts.has(row.account_number));
   const includeTotal = snapshots.length > 1;
   const keys = snapshots.map(snapshot => snapshot.period.key).concat(includeTotal ? ["total"] : []);
   // Statement presentation only. Keep the posted freight accounts and dates distinct.
