@@ -140,7 +140,7 @@ export function scanPhase(phase, from, to) {
 const taxStates = new Set(["recBmKx69AVyxG2zq", "recXE4yWfx0BOo2r8", "recVTQDzEPNrhDfze"]);
 export function shippedTax({id, fields: f}, from, to) {
   const shipped = f[fields.shipped];
-  if (!shipped || shipped < from || shipped > to || !["Ordered", "Delivered"].includes(f[fields.status])) return [];
+  if (!shipped || shipped < from || shipped > to || !["Order", "Delivered"].includes(f[fields.status])) return [];
   const states = f[fields.states] ?? [];
   const tax = f[fields.tax];
   if (!states.some(state => taxStates.has(state)) || tax == null || tax === 0) return [];

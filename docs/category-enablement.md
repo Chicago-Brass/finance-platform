@@ -49,7 +49,7 @@ was run in this finalization. The default 30-day window and explicit date/source
 ### Shipped item sales tax
 
 TAX-01 runs during the existing nightly ledger-mta-sales scan, outside invoice discovery.
-FIN MTAs own the source IDs. The worker uses Shipped Out Date, Ordered or Delivered status,
+FIN MTAs own the source IDs. The worker uses Shipped Out Date, Order or Delivered status,
 one Illinois, Wisconsin or Minnesota state link, and nonzero signed MTA Sales Tax Amount.
 It reads the item branch separately from the state. Billing, payment and exemption labels
 do not override the signed source amount. Returns swap the debit and credit.
